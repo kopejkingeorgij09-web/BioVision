@@ -35,7 +35,7 @@ public class ZovWidget extends AppWidgetProvider {
         }
         prefs(c).edit().putString("items",clean.toString()).putLong("updated",System.currentTimeMillis()).commit();
     }
-    static void clear(Context c) {prefs(c).edit().clear().commit();refresh(c);}
+    static void clear(Context c) {prefs(c).edit().clear().commit();refresh(c);MonthWidget.refresh(c);}
     static void pin(Context c, boolean agenda) {
         AppWidgetManager m=AppWidgetManager.getInstance(c);
         if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(c,agenda?AgendaWidget.class:TodayWidget.class),null,null);

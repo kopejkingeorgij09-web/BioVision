@@ -1,0 +1,68 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="12dp" android:orientation="horizontal" android:background="@drawable/widget_background">
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/month_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="23sp" android:fontFamily="serif" android:textColor="@color/widget_ink" android:text="Ноябрь" android:singleLine="true" android:ellipsize="end" />
+        <include layout="@layout/month_weekdays" />
+        <LinearLayout android:id="@+id/month_weeks" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="1" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="2" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="3" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="4" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="5" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="6" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="7" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="8" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="9" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="10" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="11" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="12" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="13" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="14" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="15" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="16" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="17" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="18" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_inverse_ink" android:text="19" android:background="@drawable/widget_card_active" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="20" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="21" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="22" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="23" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="24" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="25" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="26" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="27" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="28" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="29" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="30" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:textSize="12sp" android:textColor="@color/widget_ink" android:text="" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/month_agenda" android:orientation="vertical" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.85" android:layout_marginStart="10dp" android:padding="9dp" android:background="@drawable/widget_card">
+        <TextView android:id="@+id/month_agenda_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/widget_accent" android:textSize="13sp" android:textStyle="bold" android:singleLine="true" android:text="Ближайшие дела" />
+        <LinearLayout android:id="@+id/month_entries" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:id="@+id/month_example" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/widget_ink" android:textSize="15sp" android:text="09:00 · Лекция\n\n14:30 · Практикум" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

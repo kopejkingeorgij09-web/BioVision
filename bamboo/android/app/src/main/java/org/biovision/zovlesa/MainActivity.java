@@ -155,6 +155,11 @@ public final class MainActivity extends Activity {
                     ZovWidget.refresh(this);
                     break;
                 case "pinToday": ZovWidget.pin(this, false); break;
+                case "monthSnapshot":
+                    getSharedPreferences("widgets",0).edit().putString("month",packet.getJSONObject("month").toString()).apply();
+                    MonthWidget.refresh(this);
+                    break;
+                case "pinMonth": StudyWidget.pin(this, MonthWidget.class); break;
                 case "pinAgenda": ZovWidget.pin(this, true); break;
                 case "pinShadToday": StudyWidget.pin(this,ShadTodayWidget.class); break;
                 case "pinShadProgress": StudyWidget.pin(this,ShadProgressWidget.class); break;

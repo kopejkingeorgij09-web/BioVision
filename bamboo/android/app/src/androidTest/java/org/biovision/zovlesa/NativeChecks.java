@@ -136,12 +136,12 @@ public final class NativeChecks extends Instrumentation {
         }catch(Throwable e){error.set(e);}});
         if(error.get()!=null)throw new AssertionError(error.get());
     }
-    private void habitPreview(Context c,View widget) {
-        int w=ZovWidget.dp(c,320),h=ZovWidget.dp(c,310);
+    private void savePreview(Context c,View widget,int width,int height,String name) {
+        int w=ZovWidget.dp(c,width),h=ZovWidget.dp(c,height);
         widget.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
         widget.layout(0,0,w,h);
         android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);
-        try(java.io.FileOutputStream file=new java.io.FileOutputStream(new java.io.File(c.getExternalFilesDir(null),"habits.png"))){
+        try(java.io.FileOutputStream file=new java.io.FileOutputStream(new java.io.File(c.getExternalFilesDir(null),name+".png"))){
             widget.draw(new android.graphics.Canvas(image));image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
         }catch(java.io.IOException ex){throw new RuntimeException(ex);}finally{image.recycle();}
     }
@@ -182,9 +182,17 @@ public final class NativeChecks extends Instrumentation {
             check(((TextView)view.get().findViewById(R.id.widget_title)).getText().toString().equals("Ближайшие события"),"Agenda RemoteViews render failed");
             org.json.JSONObject monthData = new org.json.JSONObject(c.getSharedPreferences("widgets",0).getString("month","{}"));
             check(monthData.getJSONObject("days").getJSONObject(date).getInt("count")>0,"Calendar month snapshot missing");
+            java.time.LocalDate fixtureDay=java.time.LocalDate.of(2026,11,19);
+            org.json.JSONObject dayPlan=new org.json.JSONObject().put("count",2).put("rows",new JSONArray()
+                .put(new org.json.JSONObject().put("time","09:00").put("title","Линейная алгебра"))
+                .put(new org.json.JSONObject().put("time","14:30").put("title","Практикум")));
+            org.json.JSONObject sample=new org.json.JSONObject().put("to","2026-12-31").put("days",new org.json.JSONObject().put(fixtureDay.toString(),dayPlan));
             for(int[] size : new int[][]{{200,184},{380,220},{220,400}}){
-                runOnMainSync(()->view.set(MonthWidget.build(c,java.time.LocalDate.of(2026,11,1),monthData,size[0],size[1]).apply(c,null)));
+                runOnMainSync(()->view.set(MonthWidget.build(c,fixtureDay,sample,size[0],size[1]).apply(c,null)));
                 check(((ViewGroup)view.get().findViewById(R.id.month_weeks)).getChildCount()==6,"Six-week month truncated");
+                runOnMainSync(()->savePreview(c,view.get(),size[0],size[1],"month-"+size[0]+"x"+size[1]));
+                ViewGroup weeks=view.get().findViewById(R.id.month_weeks);
+                check(weeks.getChildAt(5).getHeight()>0,"Last week has zero height");
                 boolean expanded=size[0]>300 || size[1]>300;
                 check((view.get().findViewById(R.id.month_agenda).getVisibility()==View.VISIBLE)==expanded,"Month agenda resize failed");
             }
@@ -222,7 +230,7 @@ public final class NativeChecks extends Instrumentation {
             Thread.sleep(350);
             check(HabitWidget.pending(c).length()==1 && HabitWidget.pending(c).getJSONObject(0).getBoolean("checked"),"Home screen tap was not queued");
             String token=HabitWidget.pending(c).getJSONObject(0).getString("token");
-            runOnMainSync(()->habitPreview(c,HabitWidget.buildViews(c,17,320,310).apply(c,null)));
+            runOnMainSync(()->savePreview(c,HabitWidget.buildViews(c,17,320,310).apply(c,null),320,310,"habits"));
             HabitWidget.mark(c,"widgettest",habitDate,true).send();Thread.sleep(200);
             check(token.equals(HabitWidget.pending(c).getJSONObject(0).getString("token")),"Duplicate tap created a second change");
             HabitWidget.mark(c,"widgettest",habitDate,false).send();Thread.sleep(200);

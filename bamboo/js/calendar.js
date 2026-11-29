@@ -681,7 +681,10 @@ async function submitEditor(form){
       if(form.elements.androidAlert?.value && form.elements.androidAlert.value!==form.elements.androidAlert.dataset.current)
         B.eventAlerts.enable();
     }
-    B.closeSheet(); change(d); B.toast(draft.type==='task'?'Задача сохранена':'Событие сохранено');
+    B.closeSheet();
+    if (mode==='week' && B.$('.ac-scroll')) B.render(true);
+    else change(d);
+    B.toast(draft.type==='task'?'Задача сохранена':'Событие сохранено');
   }catch(e){ const err=form.querySelector('.ac-error');err.textContent=e.message;err.hidden=false; }
   finally { submit.disabled=false; }
 }

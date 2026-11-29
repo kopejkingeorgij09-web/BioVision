@@ -95,6 +95,7 @@ public class ZovWidget extends AppWidgetProvider {
     }
     static RemoteViews buildViews(Context c,boolean agenda,int width,int height){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.zov_widget);
+        v.setImageViewResource(R.id.widget_symbol,agenda ? R.drawable.widget_ic_calendar : R.drawable.widget_ic_sun);
         LocalDateTime clock=LocalDateTime.now();LocalDate now=clock.toLocalDate();
         String today=now.toString(),until=now.plusDays(7).toString();
         boolean compact=height<220, narrow=width<225;

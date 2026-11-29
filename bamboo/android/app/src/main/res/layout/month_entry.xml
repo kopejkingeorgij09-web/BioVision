@@ -1,1 +1,4 @@
-<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/month_entry" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/widget_ink" android:textSize="14sp" android:layout_marginTop="5dp" android:ellipsize="end" android:maxLines="2" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/month_entry_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="5dp" android:paddingBottom="3dp">
+    <TextView android:id="@+id/month_time" android:layout_width="52dp" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#D5E2BB" android:fontFamily="sans-serif-medium" android:includeFontPadding="false"/>
+    <TextView android:id="@+id/month_entry" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/widget_inverse_ink" android:textSize="16sp" android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end"/>
+</LinearLayout>

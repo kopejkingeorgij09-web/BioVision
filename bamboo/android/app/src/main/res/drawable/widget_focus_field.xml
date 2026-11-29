@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#173F34"/><corners android:radius="@dimen/widget_radius"/></shape></item>
+    <item android:width="125dp" android:height="90dp" android:right="9dp" android:bottom="7dp" android:gravity="right|bottom" android:drawable="@drawable/widget_focus_art"/>
+</layer-list>

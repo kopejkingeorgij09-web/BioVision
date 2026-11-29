@@ -1,14 +1,14 @@
 <resources>
     <color name="launcher_forest">#091613</color>
     <dimen name="widget_radius">26dp</dimen>
-    <color name="widget_bg">#15392E</color>
-    <color name="widget_ink">#F5F2DC</color>
-    <color name="widget_sub">#C4D7C8</color>
-    <color name="widget_line">#527362</color>
-    <color name="widget_surface">#244B3E</color>
-    <color name="widget_inverse_ink">#183629</color>
-    <color name="widget_inverse_sub">#36563D</color>
-    <color name="widget_accent">#D3E7A7</color>
+    <color name="widget_bg">#FBF8EF</color>
+    <color name="widget_ink">#20392F</color>
+    <color name="widget_sub">#52665B</color>
+    <color name="widget_line">#BFC8B9</color>
+    <color name="widget_surface">#F0F0E4</color>
+    <color name="widget_inverse_ink">#FFFCF2</color>
+    <color name="widget_inverse_sub">#DAE9D6</color>
+    <color name="widget_accent">#275841</color>
     <string name="widget_desc_month">Месяц и расписание. Нажми на число, чтобы открыть день.</string>
     <string name="widget_desc_today">Ближайшие дела и задачи на сегодня</string>
     <string name="widget_desc_agenda">Расписание, аудитория и преподаватель</string>

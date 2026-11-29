@@ -26,6 +26,22 @@
     }
     return {location:text(location), teacher:text(teacher)};
   }
+  let lastMonth = '';
+  function syncMonth(today){
+    if (!B.calendarView) return;
+    const from = today.slice(0,8)+'01';
+    const nextMonth = B.add(from,32).slice(0,8)+'01';
+    const to = B.add(B.add(nextMonth,32).slice(0,8)+'01',-1);
+    const days = {};
+    const entries = B.calendarView.itemsBetween(from,to);
+    for(const [date,items] of B.calendarView.eachDay(entries,from,to)){
+      days[date] = {count:items.length, rows:items.slice(0,8).map(item=>({
+        title:text(item.title,100), time:item.start.startsWith(date+'T') ? item.start.slice(11,16) : ''
+      }))};
+    }
+    const packet = JSON.stringify({op:'monthSnapshot',month:{from,to,days}});
+    if(packet !== lastMonth){bridge.postMessage(packet);lastMonth=packet;}
+  }
   function sync(){
     const today = B.ymd(new Date()), until = B.add(today, 14), items = [];
     const push = (kind, id, date, time, title, extra = {}) => {
@@ -66,6 +82,7 @@
     const packet = JSON.stringify({op:'widgets',items:items.slice(0,300),study,habits,habitAcks,focus:B.focus?.widgetSnapshot()});
     if(habitAcks.length || packet!==last){bridge.postMessage(packet);last=packet;}
     habitAcks=[];
+    syncMonth(today);
   }
   // Commands carry the requested final state. A replay after a process restart is idempotent.
   B.applyWidgetHabits = changes => {

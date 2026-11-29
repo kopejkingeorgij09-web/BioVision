@@ -180,6 +180,14 @@ public final class NativeChecks extends Instrumentation {
             check(((TextView)view.get().findViewById(R.id.widget_title)).getText().toString().equals("Дела на сегодня"),"Today RemoteViews render failed");
             runOnMainSync(()->view.set(ZovWidget.buildViews(c,AppWidgetManager.getInstance(c),999,true).apply(c,null)));
             check(((TextView)view.get().findViewById(R.id.widget_title)).getText().toString().equals("Ближайшие события"),"Agenda RemoteViews render failed");
+            org.json.JSONObject monthData = new org.json.JSONObject(c.getSharedPreferences("widgets",0).getString("month","{}"));
+            check(monthData.getJSONObject("days").getJSONObject(date).getInt("count")>0,"Calendar month snapshot missing");
+            for(int[] size : new int[][]{{200,184},{380,220},{220,400}}){
+                runOnMainSync(()->view.set(MonthWidget.build(c,java.time.LocalDate.of(2026,11,1),monthData,size[0],size[1]).apply(c,null)));
+                check(((ViewGroup)view.get().findViewById(R.id.month_weeks)).getChildCount()==6,"Six-week month truncated");
+                boolean expanded=size[0]>300 || size[1]>300;
+                check((view.get().findViewById(R.id.month_agenda).getVisibility()==View.VISIBLE)==expanded,"Month agenda resize failed");
+            }
             String snapshot=c.getSharedPreferences("widgets",Context.MODE_PRIVATE).getString("items","[]");
             check(snapshot.contains("Кожухарь")&&snapshot.contains("Корпус В-86"),"WebView did not extract calendar details");
             // Fixtures exercise long titles, two subgroups, narrow widgets and large system text.

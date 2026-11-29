@@ -1435,7 +1435,7 @@ B.views = B.views || {};
 B.views.calendar = {title: 'Календарь', render, mount, unmount};
 B.calendarView={render,mount,unmount,deleteKeyItem,itemsBetween,plannerOrigin,plannerEventDays,plannerRow,openReminder,calendarCheck,actionButton,applyPlanSlot,
   canApplyPlanSlot:(item,start,end)=>!!planSlotEntry(item,start,end),
-  selectedDate:()=>date,selectDate,deferRender(){
+  eachDay,selectedDate:()=>date,selectDate,deferRender(){
   if(!dragging&&!weekScrollTimer)return false;
   redrawAfterInteraction=true;
   return true;

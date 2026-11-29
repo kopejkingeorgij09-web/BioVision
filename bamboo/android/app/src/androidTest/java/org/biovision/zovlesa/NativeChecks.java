@@ -187,12 +187,23 @@ public final class NativeChecks extends Instrumentation {
                 .put(new org.json.JSONObject().put("time","09:00").put("title","Линейная алгебра"))
                 .put(new org.json.JSONObject().put("time","14:30").put("title","Практикум")));
             org.json.JSONObject sample=new org.json.JSONObject().put("to","2026-12-31").put("days",new org.json.JSONObject().put(fixtureDay.toString(),dayPlan));
-            for(int[] size : new int[][]{{200,184},{380,220},{220,400}}){
+            JSONArray agenda=dayPlan.getJSONArray("rows");
+            for(String title : new String[]{"Метод математической индукции","Подготовка к практикуму","Занятие по биологии","Разбор задач"}) {
+                agenda.put(new JSONObject().put("time","17:40").put("title",title));
+            }
+            for(int i=1;i<19;i+=2) sample.getJSONObject("days").put(fixtureDay.withDayOfMonth(i).toString(),dayPlan);
+            for(int[] size : new int[][]{{200,184},{380,220},{220,400},{400,400}}){
                 runOnMainSync(()->view.set(MonthWidget.build(c,fixtureDay,sample,size[0],size[1]).apply(c,null)));
                 check(((ViewGroup)view.get().findViewById(R.id.month_weeks)).getChildCount()==6,"Six-week month truncated");
                 runOnMainSync(()->savePreview(c,view.get(),size[0],size[1],"month-"+size[0]+"x"+size[1]));
                 ViewGroup weeks=view.get().findViewById(R.id.month_weeks);
                 check(weeks.getChildAt(5).getHeight()>0,"Last week has zero height");
+                if(size[0]==400) {
+                    View panel=view.get().findViewById(R.id.month_agenda);
+                    check(panel.getTop() >= weeks.getBottom(),"Square calendar needs a full-width agenda below the grid");
+                    check(panel.getWidth() > ZovWidget.dp(c,350),"Square agenda too narrow");
+                    check(visibleText(panel).contains("Линейная алгебра"),"First event lost on resize");
+                }
                 boolean expanded=size[0]>300 || size[1]>300;
                 check((view.get().findViewById(R.id.month_agenda).getVisibility()==View.VISIBLE)==expanded,"Month agenda resize failed");
             }

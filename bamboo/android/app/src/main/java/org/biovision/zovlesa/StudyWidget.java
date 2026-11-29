@@ -162,6 +162,8 @@ public class StudyWidget extends AppWidgetProvider {
         if(book)reading(c,out,data.optJSONObject("alberts"),HabitWidget.day(),bookmark);
         else shad(c,out,data.optJSONObject("shad"),today,mode);
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.study_widget);
+        v.setImageViewResource(R.id.widget_symbol,new int[]{R.drawable.widget_ic_study,R.drawable.widget_ic_growth,R.drawable.widget_ic_book,R.drawable.widget_ic_calendar,R.drawable.widget_ic_bookmark}[mode]);
+        if(book)v.setInt(R.id.widget_root,"setBackgroundResource",R.drawable.widget_book_cover);
         int pad=ZovWidget.dp(c,compact?10:14);v.setViewPadding(R.id.widget_root,pad,pad,pad,pad);
         v.setTextViewText(R.id.widget_title,TITLES[mode]);
         v.setTextViewTextSize(R.id.widget_title,TypedValue.COMPLEX_UNIT_SP,compact?17:21);

@@ -30,6 +30,9 @@ public final class FocusWidget extends AppWidgetProvider {
             long until=s.optLong("until");
             String clock=until>System.currentTimeMillis()?"До "+DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(until)):
                 until>0?"Сеанс завершён":s.optString("clock","25:00");
+            int height=manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,100);
+            views.setTextViewTextSize(R.id.focus_clock,android.util.TypedValue.COMPLEX_UNIT_SP,
+                height<100 || clock.length()>8 ? 24 : 38);
             views.setTextViewText(R.id.focus_clock,clock);
             views.setTextViewText(R.id.focus_title,s.optString("title","Фокус"));
             JSONArray plan=s.optJSONArray("plan"),week=s.optJSONArray("week");
@@ -38,7 +41,7 @@ public final class FocusWidget extends AppWidgetProvider {
             details.append("За 7 дней · ").append(minutes).append(" мин");
             if(plan!=null)for(int i=0;i<Math.min(3,plan.length());i++)details.append("\n").append(plan.optString(i));
             views.setTextViewText(R.id.focus_details,details.toString());
-            views.setViewVisibility(R.id.focus_details,manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)>=100?View.VISIBLE:View.GONE);
+            views.setViewVisibility(R.id.focus_details,height>=100?View.VISIBLE:View.GONE);
             views.setOnClickPendingIntent(R.id.focus_root,ZovWidget.open(c,"page","board/focus",LocalDate.now().toString()));
             manager.updateAppWidget(id,views);
         }

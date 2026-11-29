@@ -89,6 +89,7 @@ public final class HabitWidget extends AppWidgetProvider {
         int total=list.length(),done=0;
         for(int i=0;i<total;i++)if(value(snapshot,queue,list.optJSONObject(i),date)>0)done++;
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.zov_widget);
+        v.setImageViewResource(R.id.widget_symbol,R.drawable.widget_ic_leaf);
         int pad=ZovWidget.dp(c,height<220?10:14);v.setViewPadding(R.id.widget_root,pad,pad,pad,pad);
         PendingIntent all=ZovWidget.open(c,"page","habits","");
         v.setTextViewText(R.id.widget_title,"Привычки");

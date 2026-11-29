@@ -1,7 +1,4 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><shape>
-        <gradient android:angle="315" android:startColor="#204B3C" android:endColor="#102E27"/>
-        <corners android:radius="@dimen/widget_radius"/>
-    </shape></item>
-    <item android:width="108dp" android:height="76dp" android:gravity="bottom|right" android:right="9dp" android:bottom="9dp" android:drawable="@drawable/widget_pines"/>
-</layer-list>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/widget_bg"/>
+    <corners android:radius="@dimen/widget_radius"/>
+</shape>

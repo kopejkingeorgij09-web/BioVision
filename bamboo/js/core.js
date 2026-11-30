@@ -422,9 +422,13 @@ function onPhx(snap){
   if (JSON.stringify(m) !== JSON.stringify(B.phx)){ B.phx = m; changed(); }
 }
 /* сроки ДЗ с Фагов на день. Занятия (ev_) в планер не берём: они часто меняются, их держат только на Фагах (просьба Георгия 4.11.2026) */
+B.phagiPlanDate = x => {
+  const plan=B.get('phplan_'+x.id);
+  return plan?.original===x.due && plan?.due ? plan.due : x.due;
+};
 B.phxOn = date => {
   const out = [];
-  for (const id in B.phx.dl){ const x = B.phx.dl[id]; if (x.due === date) out.push({k: 'dl', id, t: x.title, done: !!x.done, checked: !!x.checked, shad: x.shad, fix: x.fix}); }
+  for (const id in B.phx.dl){ const x = B.phx.dl[id]; if (B.phagiPlanDate(x) === date) out.push({k: 'dl', id, t: x.title, done: !!x.done, checked: !!x.checked, shad: x.shad, fix: x.fix}); }
   return out;
 };
 B.phxDay = date => B.phx.day[date] || null;

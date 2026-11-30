@@ -540,3 +540,20 @@ test('board history only credits work scheduled for the day it was checked',()=>
   assert.deepEqual(rows(tomorrow),['task:moved']);
   assert.deepEqual(stats(tomorrow),['task:moved']);
 });
+
+test('moving a calendar row from the second day moves just its occurrence and board lane', () => {
+  const {B}=linkedPlanner(), day=B.today(), second=B.add(day,1), target=B.add(day,3);
+  const event={id:'gym',title:'Зал',type:'task',start:day+'T23:30',end:second+'T01:00',repeat:{freq:'weekly'}};
+  B.put('e_gym',event);
+  B.boardData.move(B.boardData.get(B.boardData.eventId(event,day)),'active');
+  const attrs={...event,k:'event',on:day};
+  B.calendarView.movePlannerEvent(attrs,second,target);
+  B.calendarView.movePlannerEvent(attrs,second,target);
+  assert.equal(B.boardData.all(day).length,0);
+  const [card]=B.boardData.all(target);
+  assert.equal(card.start,B.add(target,-1)+'T23:30');
+  assert.equal(card.end,target+'T01:00');
+  assert.equal(card.lane,'active');
+  assert.equal(B.boardData.all(B.add(day,7)).length,1);
+  assert.equal(B.calData.events().length,2);
+});

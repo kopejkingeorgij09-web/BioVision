@@ -46,7 +46,8 @@ function all(date=B.today()){
     if(kind==='hw')homework.add(p.n);
   }
   for(const x of B.phxOn(date)){
-    if(x.shad && (x.fix || !homework.has(Number(x.shad))))cards.push(phagi(x));
+    const scheduled=B.phagiPlanDate(B.phx.dl[x.id])!==B.phx.dl[x.id].due;
+    if(scheduled || (x.shad && (x.fix || !homework.has(Number(x.shad)))))cards.push(phagi(x));
   }
   return cards.sort(bySchedule);
 }
@@ -60,7 +61,7 @@ function study(p,part,stage=B.shadStage(p.n),meta=B.get('boardlane_shad:'+part+'
 function phagi(x,meta=B.get('boardlane_phagi:'+x.id)){
   const id='phagi:'+x.id;
   return {id,ref:x.id,source:'phagi',lane:x.done?'done':meta?.lane==='active'?'active':'plan',title:x.t||x.title,
-    on:B.phx.dl[x.id]?.due, time:'', context:x.fix?'ШАД · Работа над ошибками':'ШАД · Срок ДЗ в Фагах'};
+    on:B.phagiPlanDate(B.phx.dl[x.id] || x), time:'', context:x.fix?'ШАД · Работа над ошибками':'ШАД · Срок ДЗ в Фагах'};
 }
 function get(id,meta=B.get('boardlane_'+id)){
   if(id.startsWith('shad:')){
@@ -68,7 +69,7 @@ function get(id,meta=B.get('boardlane_'+id)){
     return p?study(p,part,B.shadStage(n),meta):null;
   }
   if(id.startsWith('phagi:')){
-    const x=B.phx.dl[id.slice(6)];return x?.shad ? phagi(x,meta) : null;
+    const x=B.phx.dl[id.slice(6)];return x && (x.shad || B.phagiPlanDate(x)!==x.due) ? phagi(x,meta) : null;
   }
   if (id.startsWith('task:')) return task(B.task(id.slice(5)));
   if (!id.startsWith('event:')) return null;

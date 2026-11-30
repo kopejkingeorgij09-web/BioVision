@@ -61,8 +61,12 @@ B.setDone = (t, v) => {
   return nt;
 };
 const localISO = d => `${B.ymd(d)}T${B.pad(d.getHours())}:${B.pad(d.getMinutes())}`;
-function createNextRepeat(t, extra={}){
-  const due = B.nextRep(t.due, t.rep);
+B.nextTaskDate = (t, from) => {
+  let date = B.nextRep(from, t.rep);
+  while (date && t.repSkip?.includes(date)) date = B.nextRep(date, t.rep);
+  return date;
+};
+function createNextRepeat(t, extra={}, due=B.nextTaskDate(t,t.due)){
   if (!due) return null;
   let remind = null;
   if (t.remind?.at){
@@ -72,7 +76,7 @@ function createNextRepeat(t, extra={}){
       remind = {at:localISO(d)};
     }
   }
-  const next = B.newTask({title:t.title, proj:t.proj, pri:t.pri, due, time:t.time, color:t.color, rep:t.rep, notes:t.notes,
+  const next = B.newTask({title:t.title, proj:t.proj, pri:t.pri, due, time:t.time, color:t.color, rep:t.rep, est:t.est, repSkip:(t.repSkip || []).filter(d=>d>due), notes:t.notes,
     subs:(t.subs || []).map(s=>({id:B.uid(), t:s.t, done:false})), remind, ord:t.ord, repPristine:true, repFrom:t.id, ...extra});
   B.saveTask(next,true);
   return next.id;
@@ -100,8 +104,8 @@ function ghosts(from, to){
   const out = {};
   B.tasks().forEach(t => {
     if (!t.rep || !t.due || t.done || !inCal(t)) return;
-    let d = B.nextRep(t.due, t.rep), k = 0;
-    while (d && d <= to && k < 400){ if (d >= from) (out[d] = out[d] || []).push(t); d = B.nextRep(d, t.rep); k++; }
+    let d = B.nextTaskDate(t,t.due), k = 0;
+    while (d && d <= to && k < 400){ if (d >= from) (out[d] = out[d] || []).push(t); d = B.nextTaskDate(t,d); k++; }
   });
   return out;
 }
@@ -122,7 +126,7 @@ function row(t, o = {}){
   if (subs.length) ic.push(`<span>${sd}/${subs.length}</span>`);
   const c = hexOf(t.color);
   const proj = S.cal === 'all' && t.proj && t.proj !== 'inbox' && o.dot !== false ? B.proj(t.proj) : null;
-  return `<div class="pl-t ${t.done ? 'done' : ''} ${c ? 'tcol' : ''} ${o.ghost ? 'ghost' : ''} ${t.pri === 1 ? 'p1' : ''}" ${o.ghost ? '' : `data-tid="${esc(t.id)}" data-plan-key="task:${esc(t.id)}" tabindex="-1"`} ${B.taskColorStyle(t)}>
+  return `<div class="pl-t ${t.done ? 'done' : ''} ${c ? 'tcol' : ''} ${o.ghost ? 'ghost' : ''} ${t.pri === 1 ? 'p1' : ''}" ${o.ghost ? `data-repeat-id="${esc(t.id)}"` : `data-tid="${esc(t.id)}" data-plan-key="task:${esc(t.id)}" tabindex="-1"`} ${B.taskColorStyle(t)}>
     <button class="pl-open" data-act="openTask" data-id="${t.id}" title="${esc(t.title)}">
       ${proj ? `<i class="pdot c-${proj.color || 'ink'}" title="${esc(proj.name)}"></i>` : ''}${t.time ? `<span class="pl-time">${t.time}</span>` : ''}<span class="pl-tt">${esc(t.title) || '<span class="muted">без названия</span>'}</span>
     </button>
@@ -148,8 +152,8 @@ B.acts.shadChk = async el => {
 /* занятия и сроки ДЗ с «Фагов»: только для просмотра, открываются на Фагах. ДЗ к вебам ШАДа здесь не дублируются (они в карточках ШАДа),
    кроме работы над ошибками */
 const phList = date => S.cal === 'all' ? B.phxOn(date).filter(x => x.k === 'ev' || !x.shad || x.fix) : [];
-B.phRow = it => `<div class="pl-ph ${it.k} ${it.role || ''} ${it.done ? 'ok' : ''} ${it.cancel ? 'cancel' : ''}">
-    <a class="pl-open" href="${B.PHAGI}" target="_blank" rel="noopener" title="${esc(it.t)} · открыть на Фагах">${it.from ? `<span class="pl-time">${it.from}</span>` : ''}${it.k === 'dl' ? `<span class="pl-phk">${it.fix ? 'РнО' : 'ДЗ'}</span>` : ''}<span class="pl-tt">${esc(it.t)}</span></a>
+B.phRow = it => `<div data-phagi-id="${esc(it.id)}" class="pl-ph ${it.k} ${it.role || ''} ${it.done ? 'ok' : ''} ${it.cancel ? 'cancel' : ''}">
+    <a draggable="false" class="pl-open" href="${B.PHAGI}" target="_blank" rel="noopener" title="${esc(it.t)} · открыть на Фагах">${it.from ? `<span class="pl-time">${it.from}</span>` : ''}${it.k === 'dl' ? `<span class="pl-phk">${it.fix ? 'РнО' : 'ДЗ'}</span>` : ''}<span class="pl-tt">${esc(it.t)}</span></a>
     ${it.k === 'dl' ? `<span class="pl-phs" title="${it.done ? (it.checked ? 'Сдано и проверено' : 'Сдано') : 'Не сдано'}">${it.done ? (it.checked ? '✓✓' : '✓') : ''}</span>` : `<span class="pl-phs" title="${it.role === 'teach' ? 'Урок с ученицей' : 'Занятие'} на Фагах">${it.role === 'teach' ? '👩‍🏫' : '📘'}</span>`}
   </div>`;
 function dayList(date, list, min, gh, events=[]){
@@ -373,7 +377,7 @@ B.views.tasks = {
       });
       inp.addEventListener('blur', () => setTimeout(() => { if (!inp.isConnected) return; addFrom(inp, false); }, 120));
     }
-    B.$$('.pl-t[data-tid],.pl-shad[data-shn]').forEach(el => el.addEventListener('pointerdown', dragStart));
+    B.$$('.planner .pl-list > :is(.pl-t,.pl-shad,[data-phagi-id])').forEach(el => el.addEventListener('pointerdown', dragStart));
     restoreSelection();
   }
 };
@@ -444,11 +448,13 @@ B.acts.plCal = el => { S.cal = el.dataset.c; saveS(); B.closeSheet(); B.render(t
 let drag = null, justDragged = 0;
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function dragStart(e){
-  if (e.button !== 0 || e.target.closest('.pl-chk')) return;
+  if (!e.isPrimary || e.button !== 0 || e.target.closest('.pl-chk,.ac-check')) return;
   const el = e.currentTarget, touch = e.pointerType !== 'mouse';
-  const st = {el, id: el.dataset.tid, shn: +el.dataset.shn || 0, kind: el.dataset.kind, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, touch, timer: null};
+  const from = el.closest('.pl-list').dataset.d;
+  const st = {el, from, event:el.dataset.k==='event', repeat:el.dataset.repeatId, phagi:el.dataset.phagiId, id: el.dataset.tid, shn: +el.dataset.shn || 0, kind: el.dataset.kind, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, touch, timer: null};
   if (touch){ st.timer = setTimeout(() => begin(st, st.x, st.y), 300); el.classList.add('pl-press'); }
   const move = ev => {
+    if (ev.pointerId!==e.pointerId) return;
     st.x = ev.clientX; st.y = ev.clientY;
     if (!st.on){
       if (Math.hypot(ev.clientX - st.x0, ev.clientY - st.y0) > (touch ? 10 : 5)){ if (touch){ cleanup(); return; } begin(st, ev.clientX, ev.clientY); }
@@ -456,7 +462,16 @@ function dragStart(e){
     }
     ev.preventDefault(); over(st, ev.clientX, ev.clientY);
   };
-  const up = ev => { if (st.on){ ev.preventDefault(); finish(st, true); } cleanup(); };
+  const up = ev => {
+    if (ev.pointerId!==e.pointerId) return;
+    if (st.on){
+      ev.preventDefault();
+      const commit=ev.type==='pointerup';
+      if (commit) over(st,ev.clientX,ev.clientY);
+      finish(st,commit);
+    }
+    cleanup();
+  };
   const key = ev => { if (ev.key === 'Escape' && st.on){ ev.preventDefault(); ev.stopPropagation(); finish(st, false); cleanup(); } };
   const noScroll = ev => { if (st.on) ev.preventDefault(); };
   function cleanup(){
@@ -516,7 +531,7 @@ function over(st, x, y){
   // попадание в шапку дня или пустое место клетки тоже считается этим днём
   let list = hit && hit.closest('.pl-list');
   if (!list && hit){ const box = hit.closest('.pl-day,.pl-mc,.pl-mw,.pl-some'); if (box) list = box.querySelector('.pl-list'); }
-  const ok = list && (st.shn || !list.dataset.shbox);
+  const ok = list && (st.shn || !list.dataset.shbox) && (!(st.event || st.phagi || st.repeat) || list.dataset.d);
   B.$$('.pl-over').forEach(b => { if (!ok || !b.contains(list)) b.classList.remove('pl-over'); });
   if (!ok){ st.target = null; st.tag.textContent = ''; st.ghost.classList.add('nope'); return; }
   st.ghost.classList.remove('nope');
@@ -544,7 +559,8 @@ function finish(st, commit){
   const g = st.ghost, ph = st.ph;
   const done = () => {
     g.remove();
-    if (!target){ ph.remove(); st.el.classList.remove('dragging'); return; }
+    ph.remove(); st.el.classList.remove('dragging');
+    if (!target) return;
     drop(st, target);
   };
   if (reduceMotion() || !ph.isConnected) return done();
@@ -556,6 +572,25 @@ function finish(st, commit){
   setTimeout(done, 150);
 }
 function drop(st, target){
+  if (st.event){
+    B.calendarView.movePlannerEvent(st.el.dataset,st.from,target.date);
+    return;
+  }
+  if (st.phagi){
+    const x=B.phx.dl[st.phagi];
+    if (x && B.phagiPlanDate(x)===st.from && target.date!==st.from)
+      B.put('phplan_'+x.id,target.date===x.due ? null : {due:target.date,original:x.due});
+    return;
+  }
+  if (st.repeat){
+    const t=B.task(st.repeat);
+    if (!t || t.deleted || t.done || !t.rep || st.from<=t.due || t.repSkip?.includes(st.from) || target.date===st.from) return;
+    B.historyStep(()=>{
+      createNextRepeat(t,{rep:null,repFrom:null,repPristine:false,repSkip:[]},target.date);
+      B.saveTask({...t,repSkip:[...(t.repSkip || []),st.from]});
+    });
+    return;
+  }
   if (st.shn){
     if (target.date) moveShad(st.shn, st.kind, target.date);
     else B.shadPark(st.shn, st.kind, target.box);
@@ -611,7 +646,7 @@ B.calendarMoveTask = (id,start,end) => {
   else moveTask(t,date,null,slot);
 };
 B.rescheduleTask = (id,date) => {const t=B.task(id);if(t && !t.deleted)moveTask(t,date);};
-document.addEventListener('click', e => { if (Date.now() - justDragged < 350 && e.target.closest('.pl-t,.pl-shad')){ e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener('click', e => { if (Date.now() - justDragged < 350 && e.target.closest('.planner')){ e.stopPropagation(); e.preventDefault(); } }, true);
 
 /* ---------- карточка задачи ---------- */
 let pop = '', wide = false;

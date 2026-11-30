@@ -123,7 +123,7 @@ function plannerEventDays(from,to,accept){
 }
 function plannerRow(e,day){
   const time=e.start.startsWith(day+'T')?e.start.slice(11):'';
-  return `<div class="pl-t ${e.done?'done':''}" data-plan-key="event:${esc(e.id)}:${esc(e.on)}" tabindex="-1">
+  return `<div class="pl-t ${e.done?'done':''}" ${itemAttrs(e)} data-plan-key="event:${esc(e.id)}:${esc(e.on)}" tabindex="-1">
     <button class="pl-open" data-act="acOpen" ${itemAttrs(e)} title="${esc(e.title)}">
       <i class="pdot c-${esc(color(e.proj))}"></i>${time?`<span class="pl-time">${time}</span>`:''}<span class="pl-tt">${esc(e.title)}</span>
     </button>${e.calendarTask?calendarCheck(e,true):''}
@@ -139,7 +139,7 @@ function itemsBetween(from,to,{includeHidden=false}={}){
     const item=taskItem(t,t.due);
     if (inView(item)) items.push(item);
     if (!t.rep || t.done) return;
-    for (let d=B.nextRep(t.due,t.rep), i=0; d && d<=to && i<5000; d=B.nextRep(d,t.rep), i++){
+    for (let d=B.nextTaskDate(t,t.due), i=0; d && d<=to && i<5000; d=B.nextTaskDate(t,d), i++){
       if (d>=from) items.push(taskItem(t,d,true));
     }
   });
@@ -606,6 +606,15 @@ function writeOccurrence(original, on, draft, scope){
     const next={...draft,id:B.uid(),repeat:null,skip:[],seriesId:fresh.id,seriesOn:on};
     save(next);
     C.moveCompletions(fresh,next,on,delta,true);
+    const board=B.boardData;
+    if (board){
+      const oldKey='boardlane_'+board.eventId(fresh,on), lane=B.get(oldKey);
+      if (lane){
+        const card=board.eventId(next,C.dateOf(next.start));
+        B.put('boardlane_'+card,{...lane,card});
+        B.put(oldKey,null);
+      }
+    }
     return;
   }
   const repeat=draft.repeat?{...draft.repeat}:null;
@@ -914,6 +923,13 @@ function moveItem(current,start,end){
       ? {planMinutes:C.span(view.start,view.end)} : {};
     writeOccurrence(record,view.on,{...record,...estimate,start,end},'one');
   }
+}
+function movePlannerEvent(attrs,from,to){
+  if (!C.validDate(from) || !C.validDate(to) || from===to) return;
+  const current=resolveItem({...attrs,kind:attrs.k});
+  if (!current) return;
+  const delta=diff(from,to);
+  B.historyStep(()=>moveItem(current,C.shifted(current.view.start,delta),C.shifted(current.view.end,delta)));
 }
 function planSlotEntry(item,start,end){
   const current=resolveItem(item), on=current?.view.on;
@@ -1436,7 +1452,7 @@ function openReminder(id,on){
 }
 B.views = B.views || {};
 B.views.calendar = {title: 'Календарь', render, mount, unmount};
-B.calendarView={render,mount,unmount,deleteKeyItem,itemsBetween,plannerOrigin,plannerEventDays,plannerRow,openReminder,calendarCheck,actionButton,applyPlanSlot,
+B.calendarView={render,mount,unmount,deleteKeyItem,itemsBetween,plannerOrigin,plannerEventDays,plannerRow,movePlannerEvent,openReminder,calendarCheck,actionButton,applyPlanSlot,
   canApplyPlanSlot:(item,start,end)=>!!planSlotEntry(item,start,end),
   eachDay,selectedDate:()=>date,selectDate,deferRender(){
   if(!dragging&&!weekScrollTimer)return false;

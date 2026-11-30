@@ -557,3 +557,31 @@ test('moving a calendar row from the second day moves just its occurrence and bo
   assert.equal(B.boardData.all(B.add(day,7)).length,1);
   assert.equal(B.calData.events().length,2);
 });
+
+test('full month shows every scheduled item and the unassigned items for each week', () => {
+  const {B,page}=linkedPlanner(), day=B.today(), next=B.add(day,1), week=B.weekStart(day);
+  B.$=()=>null;
+  for(let i=1;i<=6;i++) B.put('e_event'+i,{id:'event'+i,title:'Событие '+i,start:day+'T09:15',end:day+'T10:45'});
+  B.put('e_overnight',{id:'overnight',title:'Ночное занятие',start:day+'T22:10',end:next+'T01:20'});
+  B.shad.plan=[
+    {n:17,t:'Вебинар без дня',w:{date:day},wk:week},
+    {n:18,t:'Следующая неделя',h:{date:B.add(day,7)},hk:B.add(week,7)},
+    {n:19,t:'Отложено',w:{date:day,someday:true},wk:week}
+  ];
+  const render=()=>B.views.calendar.render('month');
+  assert.match(render(),/Ещё 4/);
+  B.acts.acFullMonth();
+  const html=render();
+  assert.doesNotMatch(html,/class="ac-more"/);
+  assert.equal((html.match(/<small class="ac-month-time">09:15–10:45/g)||[]).length,6);
+  assert.match(html,/>С 22:10<\/small>/);
+  assert.match(html,/>До 01:20<\/small>/);
+  const plans=new Map(Array.from(html.matchAll(/class="ac-week-plan" data-week="([^"]+)"[^>]*>([\s\S]*?)<\/section>/g),m=>[m[1],m[2]]));
+  assert.equal(plans.size,6);
+  assert.match(plans.get(week),/Вебинар без дня/);
+  assert.doesNotMatch(plans.get(week),/Следующая неделя|Отложено/);
+  assert.match(plans.get(B.add(week,7)),/Следующая неделя/);
+  assert.equal(JSON.parse(page.localStorage.getItem('bamboo-calendar')).fullMonth,true);
+  B.acts.acFullMonth();
+  assert.match(render(),/Ещё 4/);
+});

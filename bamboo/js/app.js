@@ -2,7 +2,7 @@
 (function(){
 const {esc, icon} = B;
 const NAV = [
-  ['today', 'Сегодня', 'today'], ['tasks', 'Задачи', 'list'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['habits', 'Привычки', 'habit'], ['stats', 'Итоги', 'chart'],
+  ['today', 'Сегодня', 'today'], ['tasks', 'Задачи', 'list'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['habits', 'Привычки', 'habit'], ['sport', 'Тренировки', 'run'], ['stats', 'Итоги', 'chart'],
   ['read', 'Чтение', 'book'], ['forest', 'Лес', 'tree'],
   ['search', 'Поиск', 'search'], ['settings', 'Настройки', 'gear']
 ];
@@ -88,6 +88,7 @@ B.render = force => {
   const view = B.views[r.v];
   B.calendarView?.unmount();
   B.views.board?.unmount();
+  B.views.sport?.unmount();
   try { main.innerHTML = view.render(r.arg); }
   catch (e) { console.error(e); main.innerHTML = `<div class="page"><section class="card"><h2>Что-то сломалось</h2><pre>${esc(e.stack || e)}</pre></section></div>`; }
   if (openFolds?.size) main.querySelectorAll('details[data-fold]').forEach(el => { if (openFolds.has(el.dataset.fold)) el.open = true; });

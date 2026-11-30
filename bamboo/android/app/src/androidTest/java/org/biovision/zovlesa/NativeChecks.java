@@ -91,6 +91,24 @@ public final class NativeChecks extends Instrumentation {
         expectTaskAlarm(context, id, day, false);
     }
 
+    private void checkWorkoutBack(Activity activity) throws Exception {
+        String day="2027-01-15";
+        js("location.hash='#/sport/2027-01';B.render(true);"
+                +"B.$('.sport-date[data-d=\""+day+"\"]').click()");
+        String field="textarea[data-in=sportEntry]";
+        for(int i=0;i<40 && !"true".equals(js("!!B.$('"+field+"')"));i++)Thread.sleep(100);
+        check("true".equals(js("(()=>{const field=B.$('"+field+"');if(!field)return false;"
+                +"field.value='Native workout';field.dispatchEvent(new Event('input',{bubbles:true}));return true;})()")),
+                "Workout day did not open");
+        runOnMainSync(activity::onBackPressed);
+        for(int i=0;i<40 && !"true".equals(js("!B.$('.sport-editor')"));i++)Thread.sleep(100);
+        check("true".equals(js("!!B.$('.sport-date.has-workout[data-d=\""+day+"\"]') && !B.$('.sport-editor')"
+                +" && B.workouts().some(w=>w.date==='"+day+"' && w.note==='Native workout')")),
+                "Android Back must retain the workout and return to its month");
+        js("B.workouts().filter(w=>w.date==='"+day+"' && w.note==='Native workout').forEach(w=>B.put('w_'+w.id,null));"
+                +"location.hash='#/today';true");
+    }
+
     private void checkFocusAlarms(Context context) throws Exception {
         js("B.put('focuspref_notify',{value:true});B.put('focuspref_work',{value:1});"
                 +"location.hash='#/board/focus';B.render(true);true");
@@ -164,6 +182,7 @@ public final class NativeChecks extends Instrumentation {
                 +"B.put('e_nativeboard',null);location.hash='#/today';return copied && linked?.ref===source.id && !B.boardData.get(linked.id);})()")),
                 "Calendar and board must share the same occurrence in the bundled WebView");
             checkCalendarReminder(c);
+            checkWorkoutBack(activity);
             String start=LocalDateTime.now().plusSeconds(90).withSecond(0).withNano(0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
             String date=start.substring(0,10);
             c.getSystemService(NotificationManager.class).cancelAll();

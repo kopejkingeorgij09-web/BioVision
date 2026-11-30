@@ -448,3 +448,34 @@ body:has(#main > .ac) :is(.topbar,.bottom) {position:static;flex:none}
   .ac-toolbar {padding:5px 7px}
   .ac-heading {padding:4px 9px 7px}
 }
+
+.ac-heading .ac-month-toggle {
+  min-height:34px;padding:5px 12px;font-size:13px;border-radius:9px;
+  color:var(--ink);background:var(--sheet);border:1px solid var(--rule-2);
+}
+.ac-heading .ac-month-toggle[aria-pressed=true] {
+  color:var(--accent);background:var(--accent-soft);border-color:var(--accent);
+}
+.ac-month.full { min-width:760px }
+.ac-month.full.with-week-plans :is(.ac-month-labels,.ac-month-days) {
+  grid-template-columns:repeat(8,minmax(0,1fr));
+}
+.ac-month.full .ac-open .ac-title,.ac-month.full .ac-shad-card strong {
+  display:block;white-space:normal;-webkit-line-clamp:unset;overflow-wrap:anywhere;
+}
+.ac-month.full .ac-month-time {
+  white-space:normal;font-variant-numeric:tabular-nums;line-height:1.25;
+}
+.ac-week-plan {
+  min-width:0;padding:4px;border-bottom:1px solid var(--ac-line);
+  background:var(--paper-2);
+}
+.ac-week-dates { display:block;padding:3px 2px 6px;color:var(--ac-muted);font-size:11px }
+.ac-week-plan .ac-shad-card { margin-bottom:3px;border-radius:5px }
+.ac-week-plan .ac-shad-pick { padding:4px;gap:2px }
+.ac-week-plan .ac-shad-meta { white-space:normal;overflow-wrap:anywhere }
+.ac-week-plan .ac-shad-card strong { font-size:var(--ac-card-font,11px) }
+@media(max-width:850px){
+  .ac-month.full { min-width:920px }
+  .ac-heading .ac-month-toggle { min-height:44px }
+}

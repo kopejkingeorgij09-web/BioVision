@@ -222,7 +222,7 @@ B.views.forest = {
     const eta = next && avg > 0 ? Math.ceil(left / avg) : null;
     const act = Object.values(c.days).filter(d => d.result === 'good' || d.result === 'some').length;
     return `<div class="page forest-page">
-      <header class="page-h"><div><div class="eyebrow">Лес · ${prev ? esc(prev[1]) : 'Семечко'}</div><h1>${c.trees ? B.fmtTrees(c.trees) : 'Поляна'}</h1></div></header>
+      <header class="page-h"><div><div class="eyebrow">Лес уровней · ${prev ? esc(prev[1]) : 'Семечко'}</div><h1>${c.trees ? B.fmtTrees(c.trees) : 'Поляна'}</h1></div><a class="btn" href="#/board/focus/studio">${icon('tree')} Лес фокуса</a></header>
       ${richBlock(c)}
       <div class="cols">
         <div class="col fr-small">

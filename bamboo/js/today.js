@@ -451,6 +451,46 @@ function weekStrip(today){
       <small>${wd}</small><b>${B.parse(day).getDate()}</b></button>`;
   }).join('')}</nav>`;
 }
+
+B.acts.dayNotes = el => {
+  const date = el.dataset.d;
+  B.sheet(`<section class="day-notes-editor">
+    <h2>Заметки дня</h2>
+    <label class="field day-notes-date">Дата<input type="date" data-in="dayNotesDate" value="${esc(date)}" min="1900-01-01" max="2199-12-31" required></label>
+    <label class="field">Заметка<textarea id="day-notes-text" data-in="dayNotesText" data-d="${esc(date)}" rows="7" autofocus>
+${esc(B.day(date).notebook || '')}</textarea></label>
+    <footer><small>Автосохранение</small><button type="button" class="btn primary" data-act="closeSheet">Готово</button></footer>
+  </section>`);
+};
+B.inputs.dayNotesDate = (el, event) => {
+  if (event.type !== 'change') return;
+  const field = B.$('#day-notes-text');
+  if (!B.calData.validDate(el.value)){
+    el.value = field.dataset.d;
+    return;
+  }
+  field.dataset.d = el.value;
+  field.value = B.day(el.value).notebook || '';
+};
+B.inputs.dayNotesText = el => {
+  const date = el.dataset.d, text = el.value;
+  if ((B.day(date).notebook || '') === text) return;
+  B.editDay(date, day => {
+    if (text.trim()){
+      const now = Date.now();
+      // У старых записей без метки времени уже засчитана серия за исходную дату.
+      if (day.notebookFirst || day.notebookAt || !(day.notebook || '').trim()){
+        day.notebookFirst = day.notebookFirst || day.notebookAt || now;
+        day.notebookAt = now;
+      }
+    } else {
+      delete day.notebookFirst;
+      delete day.notebookAt;
+    }
+    if (text) day.notebook = text;
+    else delete day.notebook;
+  }, true);
+};
 B.views.today = {
   title: 'Сегодня',
   render(){
@@ -464,9 +504,12 @@ B.views.today = {
     return `<div class="page today">
       <header class="page-h today-h">
         <div><h1>Сегодня</h1><p class="day-date">${B.WDF[B.wd(c.today)]}, ${date.getDate()} ${B.MONG[date.getMonth()]}</p></div>
-        <a class="today-stat" href="#/forest" title="Уровень и опыт за сегодня">
-          <span>${icon('tree')}<b>${c.level}</b> ур.</span><span><b>${r.xp > 0 ? '+' : ''}${r.xp || 0}</b> XP</span>
-        </a>
+        <div class="today-header-actions">
+          <button type="button" class="btn today-notes" data-act="dayNotes" data-d="${c.today}" aria-haspopup="dialog"${(d.notebook || '').trim() ? ' data-filled aria-label="Заметки, есть запись за сегодня"' : ''}>${icon('pen')}Заметки</button>
+          <a class="today-stat" href="#/forest" title="Уровень и опыт за сегодня">
+            <span>${icon('tree')}<b>${c.level}</b> ур.</span><span><b>${r.xp > 0 ? '+' : ''}${r.xp || 0}</b> XP</span>
+          </a>
+        </div>
       </header>
       ${weekStrip(c.today)}
       ${weekCard(c)}

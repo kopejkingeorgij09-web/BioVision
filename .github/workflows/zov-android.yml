@@ -35,6 +35,7 @@ jobs:
           mkdir -p /tmp/zov-release
           cp bamboo/android/app/build/outputs/apk/release/app-release-unsigned.apk /tmp/zov-release/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" /tmp/zov-release/
+          cp "$ANDROID_HOME/build-tools/35.0.0/aapt2" /tmp/zov-release/
       - uses: actions/upload-artifact@v4
         with:
           name: Zov-Lesa-1.5.1-unsigned

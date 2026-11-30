@@ -3,9 +3,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 
-function studio(storage=new Map()){
+function studio(storage=new Map(),native){
   let now=new Date(2026,10,26,8).getTime(),seq=0,tick;
-  const docs=new Map(),messages=[],sources=[],notifications=[],listeners=new Map();
+  const docs=new Map(),messages=[],sources=[],notifications=[],listeners=new Map(),events=new Map();
   class Clock extends Date{
     constructor(...args){super(...(args.length?args:[now]));}
     static now(){return now;}
@@ -24,15 +24,15 @@ function studio(storage=new Map()){
   const B={acts:{},inputs:{},ver:0,esc:String,icon:()=>'',pad:n=>String(n).padStart(2,'0'),cfg:()=>({}),
     clamp:(v,a,b)=>Math.min(b,Math.max(a,v)),uid:()=>String(++seq),today:()=> '2026-11-26',dayOf:()=> '2026-11-26',add:()=> '2026-11-26',
     get:k=>docs.get(k),list:prefix=>[...docs].filter(([k])=>k.startsWith(prefix)).map(x=>x[1]),
-    put(k,v){docs.set(k,v);this.ver++;},on(k,fn){listeners.set(k,fn);},persistLocal(){},render(){},toast:t=>messages.push(t),
+    put(k,v){docs.set(k,v);this.ver++;},on(k,fn){listeners.set(k,fn);},persistLocal(){},render(){},confirm:async()=>true,toast:t=>messages.push(t),
     fmtW:String, boardData:{all:()=>[],completed:()=>[]}};
   const page={B,Date:Clock,location:{hash:'#/board/focus'},document:{addEventListener(){},querySelector(){return null;}},
-    addEventListener(){},setInterval:fn=>{tick=fn;},AudioContext:Audio,ZovDesktop:undefined,
+    addEventListener:(event,fn)=>events.set(event,fn),setInterval:fn=>{tick=fn;},AudioContext:Audio,ZovDesktop:undefined,ZovFocus:native,
     localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
     fetch:async url=>({ok:true,arrayBuffer:async()=>url.split('/').pop().split('.')[0]}),
     Notification:class {static permission='granted';constructor(label){notifications.push(label);}},navigator:{}};
   page.window=page;vm.createContext(page);vm.runInContext(fs.readFileSync('bamboo/js/focus.js','utf8'),page);
-  return {B,page,messages,sources,notifications,pref:(k,v)=>B.put('focuspref_'+k,{value:v}),
+  return {B,page,messages,sources,notifications,events,pref:(k,v)=>B.put('focuspref_'+k,{value:v}),
     receive(k,v){B.put(k,v);listeners.get('change')();},
     advance:ms=>{now+=ms;tick();},tick:()=>tick()};
 }
@@ -41,25 +41,25 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 test('both timer modes notify once, pauses postpone the deadline, a reset cancels the alert',async()=>{
   for(const mode of ['timer','pomo']){
     const {B,pref,advance,tick,messages,sources,notifications}=studio();
-    pref('mode',mode);pref('work',1);pref('notify',true);B.acts.focusToggle();await settle();
+    pref('mode',mode);pref('work',20);pref('notify',true);B.acts.focusToggle();await settle();
     advance(10000);B.acts.focusToggle();advance(120000);
     assert.equal(messages.length,0);assert.equal(B.focus.widgetSnapshot().until,0);
-    B.acts.focusToggle();advance(49999);assert.equal(messages.length,0);advance(1);
+    B.acts.focusToggle();advance(20*60000-10001);assert.equal(messages.length,0);advance(1);
     tick();await settle();
     const label=mode==='timer'?'Таймер завершён':'Интервал помодоро завершён';
     assert.deepEqual(messages,[label]);assert.deepEqual(notifications,[label]);
     assert.equal(sources.filter(s=>s.name==='chime').length,1);
     assert.equal(B.focus.sessions().length,1);
-    B.acts.focusReset();B.acts.focusToggle();B.acts.focusReset();advance(60000);
+    await B.acts.focusReset();B.acts.focusToggle();await B.acts.focusReset();advance(20*60000);
     assert.equal(messages.length,1);assert.equal(B.focus.widgetSnapshot().until,0);
     pref('chimeVolume',0);assert.equal(B.focus.widgetSnapshot().chime,false);
   }
 });
 test('Pomodoro rotation gives the selected short and long breaks and returns to work',()=>{
   const {B,pref,advance}=studio();
-  pref('mode','pomo');pref('work',1);pref('short',2);pref('long',4);pref('every',2);
+  pref('mode','pomo');pref('work',20);pref('short',2);pref('long',4);pref('every',2);
   for(const n of [2,4]){
-    B.focus.append('toggle');assert.equal(B.focus.current().timer.phase,'work');advance(60000);
+    B.focus.append('toggle');assert.equal(B.focus.current().timer.phase,'work');advance(20*60000);
     B.focus.append('toggle');assert.equal(B.focus.current().timer.phase,'break');assert.equal(B.focus.current().timer.total,n*60000);
     advance(n*60000);
   }
@@ -149,4 +149,91 @@ test('history attributes actual work across pauses, switches, restarts and deadl
   assert.equal(totals.size,2);
   assert.equal(totals.get(a.id),25*60000+17000);
   assert.equal(totals.get(b.id),33000);
+});
+
+test('new work is 20–120 min; qualifying legacy completions yield one historical tree without a prompt',()=>{
+  const {B,advance,pref,page}=studio(),f=B.focus,minute=60000;
+  pref('work',1);f.append('start');assert.equal(f.current().timer.total,20*minute);
+  f.append('reset');pref('work',180);f.append('start');assert.equal(f.current().timer.total,120*minute);
+  const legacy=studio(),start=page.Date.now();
+  let sheet;legacy.B.sheet=html=>{sheet=html;};
+  const old=(id,parent,at,minutes)=>({id,parent,at,timer:{id,total:minutes*minute,until:at+minutes*minute,running:true,phase:'work'}});
+  legacy.receive('focusop_a',old('a','',start,10));legacy.advance(11*minute);
+  legacy.receive('focusop_b',old('b','a',start+11*minute,25));legacy.advance(25*minute);
+  assert.equal(legacy.B.focus.sessions().length,2);
+  const forest=legacy.B.focus.planting.model();
+  assert.deepEqual(Array.from(forest.trees,t=>[t.id,t.species,t.coins]),[['b','spruce',5]]);
+  assert.equal(forest.pending.length,0);assert.equal(sheet,undefined);
+});
+
+test('on return an ungraded completion prompts once, survives a new interval, and depth only changes tree size',()=>{
+  const {B,advance,tick,page}=studio(),f=B.focus,minute=60000,sheets=[];
+  f.append('start');const first=f.current().timer;
+  B.sheet=html=>sheets.push(html);B.closeSheet=()=>{};
+  page.document.hidden=true;advance(26*minute);assert.equal(sheets.length,0);
+  f.append('start');
+  page.document.hidden=false;B.sheetOpen=()=>true;tick();assert.equal(sheets.length,0);
+  B.sheetOpen=()=>false;tick();tick();assert.equal(sheets.length,1);assert.match(sheets[0],/Насколько глубокий был фокус/);
+  assert.equal(f.planting.model().trees.length,1);
+  const before=f.planting.model().trees[0];
+  B.acts.focusDepth({dataset:{id:first.id,depth:'4'}});
+  B.acts.focusDepth({dataset:{id:first.id,depth:'1'}});
+  const after=f.planting.model().trees[0];
+  assert.equal(after.depth,4);assert.ok(after.scale>before.scale);
+  assert.equal(after.id,first.id);assert.equal(f.planting.model().coins,5);assert.equal(f.planting.model().pending.length,0);
+});
+
+test('abandoning paused work needs confirmation, earns no coins, and breaks never plant',async()=>{
+  const {B,advance}=studio(),f=B.focus;
+  f.append('start');advance(60000);f.append('toggle');const first=f.current();
+  B.confirm=async()=>false;await B.acts.focusBreak();await B.acts.focusReset();assert.equal(f.current(),first);
+  B.confirm=async()=>true;await B.acts.focusBreak();advance(6*60000);
+  const forest=f.planting.model();assert.equal(forest.coins,0);assert.equal(forest.trees.length,1);
+  assert.equal(forest.trees[0].withered,true);assert.equal(forest.pending.length,0);
+  await B.acts.focusReset();assert.equal(f.planting.model().trees.length,1);
+});
+
+test('a purchase debits coins only once, even across offline purchases; each session keeps the chosen species',async()=>{
+  const {B,page,advance,pref}=studio(),f=B.focus,minute=60000;
+  const pick=id=>B.acts.focusSpecies({dataset:{species:id}});
+  await pick('pine');assert.equal(f.planting.model().selected,'spruce');
+  pref('work',100);f.append('start');advance(100*minute);
+  assert.equal(f.planting.model().coins,20);
+  f.append('start');await pick('pine');await pick('pine');
+  assert.equal(f.current().timer.species,'spruce');assert.equal(f.planting.model().coins,10);
+  const at=page.Date.now();
+  B.put('focusbuy_conflict',{id:'zzz',item:'birch',at});
+  B.put('focusbuy_duplicate',{id:'z',item:'pine',at});
+  assert.deepEqual([...f.planting.model().unlocked],['spruce','pine']);assert.equal(f.planting.model().coins,10);
+  advance(100*minute);f.append('start');assert.equal(f.current().timer.species,'pine');
+  assert.ok(!f.planting.model().unlocked.includes('birch'));
+  await B.acts.focusUnlockSound({dataset:{sound:'stream'}});
+  assert.deepEqual([...f.planting.model().unlockedSounds],['stream']);
+  assert.equal(f.planting.model().coins,12);
+});
+
+test('strict leave belongs to the device and the time of the running segment; late delivery preserves later commands',()=>{
+  const replies=[],storage=new Map([['bamboo-focus-device','home']]);
+  const {B,page,advance,pref,events}=studio(storage,{postMessage:m=>replies.push(m)}),f=B.focus;
+  assert.deepEqual(replies,['ready']);pref('strict',true);f.append('start');
+  const first=f.current(),leftAt=page.Date.now()+60000;
+  assert.equal(f.strictSince(),first.at);assert.equal(f.widgetSnapshot().strictSince,first.at);
+  advance(26*60000);const secondStart=page.Date.now();
+  f.append('start');const second=f.current();
+  const leave=at=>events.get('zov-focus-leave')({detail:{at}});
+  leave(leftAt);leave(leftAt);
+  assert.equal(f.current().timer.id,second.timer.id);
+  assert.equal(f.planting.model().trees.length,1);assert.equal(f.planting.model().trees[0].withered,true);
+  assert.equal(f.planting.model().coins,0);assert.equal(f.sessions().length,0);
+  advance(2000);leave(secondStart+1000);assert.equal(f.current().timer,null);
+  assert.equal(f.strictSince(),0);assert.equal(f.widgetSnapshot().strictSince,0);
+  assert.equal(f.planting.model().trees.length,2);assert.ok(replies.includes('ack:'+leftAt));
+  const other=studio(new Map([['bamboo-focus-device','other']]),{postMessage(){}});
+  other.receive('focusop_'+first.id,first);other.advance(60000);
+  assert.equal(other.B.focus.strictSince(),0);
+  other.events.get('zov-focus-leave')({detail:{at:leftAt}});
+  assert.equal(other.B.focus.current().timer.id,first.timer.id);
+  f.append('start');advance(5000);f.append('toggle');assert.equal(f.strictSince(),0);
+  advance(1000);f.append('toggle');assert.equal(f.strictSince(),page.Date.now());
+  f.append('break');assert.equal(f.strictSince(),0);
 });

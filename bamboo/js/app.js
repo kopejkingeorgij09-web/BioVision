@@ -86,6 +86,7 @@ B.render = force => {
   pending = false;
   const openFolds = same ? new Set([...main.querySelectorAll('details[open][data-fold]')].map(el => el.dataset.fold)) : null;
   const view = B.views[r.v];
+  B.focus?.unmountGrove?.();
   B.calendarView?.unmount();
   B.views.board?.unmount();
   B.views.sport?.unmount();
@@ -93,6 +94,7 @@ B.render = force => {
   catch (e) { console.error(e); main.innerHTML = `<div class="page"><section class="card"><h2>Что-то сломалось</h2><pre>${esc(e.stack || e)}</pre></section></div>`; }
   if (openFolds?.size) main.querySelectorAll('details[data-fold]').forEach(el => { if (openFolds.has(el.dataset.fold)) el.open = true; });
   if (view.mount) try { view.mount(r.arg); } catch (e) { console.error(e); }
+  if (key === 'board/focus') B.focus?.mountGrove?.();
   if (same) scrollTo(0, y); else { scrollTo(0, 0); lastKey = key; }
   shell(r);
 };

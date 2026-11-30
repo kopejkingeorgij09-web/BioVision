@@ -69,6 +69,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var update: [String:Any]?
     private var focusItem: NSStatusItem?
     private var requestedFocus: String?
+    private var focusSwitchArmed = false
+    private var focusListenerReady = false
+    private let focusLeaveKey = "strictFocusLeftAt"
+    private let focusStore = ProcessInfo.processInfo.arguments.contains("--self-test")
+        ? UserDefaults(suiteName:"org.biovision.zovlesa.mac.self-test")! : UserDefaults.standard
+
+    private func recordFocusLeave() {
+        // The first departure must survive quitting or WebKit being suspended until JS acknowledges it.
+        if focusStore.integer(forKey:focusLeaveKey)==0 {
+            focusStore.set(Int(Date().timeIntervalSince1970 * 1000), forKey:focusLeaveKey)
+        }
+        deliverFocusLeave()
+    }
+    private func deliverFocusLeave() {
+        let at = focusStore.integer(forKey:focusLeaveKey)
+        guard focusListenerReady, at>0 else {return}
+        web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('zov-focus-leave',{detail:{at:\(at)}}))", completionHandler:nil)
+    }
+    @objc private func workspaceActivated(_ note:Notification) {
+        guard let app=note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {return}
+        if app.processIdentifier==ProcessInfo.processInfo.processIdentifier {focusSwitchArmed=true;return}
+        guard focusSwitchArmed, app.activationPolicy == .regular,
+              let id=app.bundleIdentifier, id != bundleID, let url=app.bundleURL else {return}
+        // Finder is a user-facing app inside CoreServices. Other system helpers include
+        // loginwindow, screen savers, permission dialogs and the notification panel.
+        if url.path.hasPrefix("/System/Library/") && id != "com.apple.finder" {return}
+        focusSwitchArmed=false
+        recordFocusLeave()
+    }
+    @objc private func workspaceSuspended(_ note:Notification) {focusSwitchArmed=false}
+    @objc private func workspaceResumed(_ note:Notification) {
+        focusSwitchArmed=NSWorkspace.shared.frontmostApplication?.processIdentifier==ProcessInfo.processInfo.processIdentifier
+    }
+
     @objc private func showFocus(){
         openFocus("studio")
     }
@@ -158,10 +192,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let configuration = WKWebViewConfiguration()
         if selfTest { configuration.websiteDataStore = .nonPersistent() }
         configuration.userContentController.add(self, name: "nativeUpdate")
-        configuration.userContentController.addUserScript(WKUserScript(source: "window.ZOV_BUNDLED=true;window.ZovDesktop={postMessage:function(x){window.webkit.messageHandlers.nativeUpdate.postMessage(x)}};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.add(self, name:"focusLeave")
+        configuration.userContentController.addUserScript(WKUserScript(source: "window.ZovFocus={postMessage:x=>window.webkit.messageHandlers.focusLeave.postMessage(x)};window.ZOV_BUNDLED=true;window.ZovDesktop={postMessage:function(x){window.webkit.messageHandlers.nativeUpdate.postMessage(x)}};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self;web.uiDelegate=self
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector:#selector(clockDidWake(_:)), name:NSWorkspace.didWakeNotification, object:nil)
+        let workspaceEvents = NSWorkspace.shared.notificationCenter
+        workspaceEvents.addObserver(self, selector:#selector(clockDidWake(_:)), name:NSWorkspace.didWakeNotification, object:nil)
+        if !selfTest {
+            workspaceEvents.addObserver(self, selector:#selector(workspaceActivated(_:)), name:NSWorkspace.didActivateApplicationNotification, object:nil)
+            for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willPowerOffNotification] {
+                workspaceEvents.addObserver(self, selector:#selector(workspaceSuspended(_:)), name:name, object:nil)
+            }
+            for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+                workspaceEvents.addObserver(self, selector:#selector(workspaceResumed(_:)), name:name, object:nil)
+            }
+        } else {focusStore.removeObject(forKey:focusLeaveKey)}
         window = NSWindow(contentRect: NSRect(x:0,y:0,width:1180,height:820), styleMask:[.titled,.closable,.miniaturizable,.resizable], backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false
         window.title = "Зов леса"; window.minSize = NSSize(width:420,height:600); window.contentView = web; window.center(); window.makeKeyAndOrderFront(nil)
@@ -205,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         web?.evaluateJavaScript("window.dispatchEvent(new Event('zov-clock-resume'));true",completionHandler:nil)
     }
     @objc func clockDidWake(_ notification:Notification){ refreshClock() }
-    func applicationDidBecomeActive(_ notification:Notification){ refreshClock() }
+    func applicationDidBecomeActive(_ notification:Notification){focusSwitchArmed=true; refreshClock(); deliverFocusLeave()}
     private var attempts=0
     func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
         if let section=requestedFocus {openFocus(section)}
@@ -401,8 +446,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         check($('.bd-active .bd-in-focus') && $('.bd-focus-session').textContent.includes('Дело для фокуса'),'linked board session');
         click('.bd-focus-session [data-act=focusToggle]');
         location.hash='#/board/focus/studio'; B.render(true);
-        check(B.focus.current().timer.id===linked && !B.focus.current().timer.running && $('.fr-task-title').textContent.includes('Дело для фокуса'),'linked studio session');
-        click('[data-act=focusReset]'); B.render(true);
+        check(B.focus.current().timer.id===linked && !B.focus.current().timer.running && $('.gr-task [data-act=boardEdit]').textContent.includes('Дело для фокуса'),'linked studio session');
+        const reset = async () => {
+          click('[data-act=focusReset]');
+          click('[data-act=dlgYes]');
+          await new Promise(resolve=>setTimeout(resolve,0));
+          B.render(true);
+        };
+        await reset();
         for (const mode of ['timer', 'pomo']) {
           click('[data-mode="' + mode + '"]');
           click('[data-act=focusToggle]');
@@ -410,7 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           click('[data-act=focusToggle]');
           check(!B.focus.current().timer.running && B.focus.current().timer.left > 0, mode + ' pause');
           B.render(true);
-          click('[data-act=focusReset]');
+          await reset();
           check(!B.focus.current().timer, mode + ' reset');
         }
         click('.fr-quick summary');
@@ -433,19 +484,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             check(audio.duration > 1 && audio.numberOfChannels > 0, channel + ' decode');
           }
         } finally { await ctx.close(); }
-        return true;
+        check(B.focus.planting.model().strictAvailable,'macOS strict focus bridge');
+        B.put('focuspref_strict',{value:true});
+        B.focus.append('start');
+        check(B.focus.current()?.timer.strictOwner,'strict session owner');
+        return B.focus.current().timer.id;
         """#
         web.callAsyncJavaScript(checks, arguments:[:], in:nil, in:.page) { result in
             switch result {
-            case .success(let value) where value as? Bool == true:
-                print("PASS: WKWebView timer and Pomodoro start/pause/reset, quick mixer, themes and bundled Web Audio decoding");exit(0)
+            case .success(let value as String):
+                self.testStrictFocusLeave(value)
             default: fputs("FAIL: macOS focus studio \(result)\n",stderr);exit(1)
             }
         }
     }
+    private func testStrictFocusLeave(_ expected:String) {
+        recordFocusLeave()
+        let checks = #"""
+        for (let i=0;i<100;i++) {
+          if (!B.focus.current()?.timer && B.focus.planting.model().trees.some(t=>t.id===sessionID && t.withered)) return true;
+          await new Promise(resolve=>setTimeout(resolve,20));
+        }
+        return false;
+        """#
+        web.callAsyncJavaScript(checks, arguments:["sessionID":expected], in:nil, in:.page) { result in
+            guard case .success(let value)=result, value as? Bool == true, self.focusStore.integer(forKey:self.focusLeaveKey)==0 else {
+                fputs("FAIL: strict focus departure or durable acknowledgement\n", stderr);exit(1)
+            }
+            print("PASS: WKWebView timer and Pomodoro, audio mixer, orchard and strict focus acknowledgement");exit(0)
+        }
+    }
     private var quitting=false
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply{
+        guard web != nil else {return .terminateNow}
         if quitting{return .terminateLater};quitting=true
+        if focusSwitchArmed && NSApp.isActive {recordFocusLeave()}
         var replied=false
         let reply={if !replied{replied=true;sender.reply(toApplicationShouldTerminate:true)}}
         web.evaluateJavaScript("window.dispatchEvent(new Event('pagehide'));true"){_,_ in reply()}
@@ -457,7 +530,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         let origin=message.frameInfo.securityOrigin
         guard message.frameInfo.isMainFrame, origin.host=="127.0.0.1", origin.port == Int(server.port),
-            let raw=message.body as? String,let bytes=raw.data(using:.utf8),let data=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any] else {return}
+              let raw=message.body as? String else {return}
+        if message.name=="focusLeave" {
+            if raw=="ready" {focusListenerReady=true;deliverFocusLeave()}
+            else if raw=="ack:"+String(focusStore.integer(forKey:focusLeaveKey)) {focusStore.removeObject(forKey:focusLeaveKey)}
+            return
+        }
+        guard let bytes=raw.data(using:.utf8),let data=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any] else {return}
         switch data["op"] as? String {
         case "focusNotifyEnable":
             UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) {granted,_ in

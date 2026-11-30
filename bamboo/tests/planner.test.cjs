@@ -33,6 +33,49 @@ test('evening home omits journal actions and preserves existing entries', () => 
   assert.equal(B.day(B.today()).notebook, 'Сегодня');
 });
 
+test('daily notes use the selected date, survive backup and preserve existing day records', () => {
+  const {B, page} = planner();
+  page.TextEncoder = TextEncoder;
+  vm.runInContext(fs.readFileSync('bamboo/js/calendar-data.js', 'utf8'), page);
+  const today = B.today(), yesterday = B.add(today, -1);
+  const field = {dataset:{d:today}, value:'Первая строка\n</textarea>'};
+  B.$ = () => field;
+  B.editDay(yesterday, day => { day.read = [{min:30}]; });
+  B.inputs.dayNotesText(field);
+  assert.ok(B.reviewDone(today));
+  let sheet;
+  B.sheet = html => { sheet = html; };
+  B.acts.dayNotes({dataset:{d:today}});
+  assert.match(sheet, /Первая строка\n&lt;\/textarea&gt;/);
+  assert.match(B.views.today.render(), /data-act="dayNotes"[^>]*data-filled/);
+
+  const picker = {value:yesterday};
+  B.inputs.dayNotesDate(picker, {type:'change'});
+  assert.equal(field.value, '');
+  assert.equal(field.dataset.d, yesterday);
+  field.value = 'Написано позже';
+  B.inputs.dayNotesText(field);
+  assert.equal(B.reviewDone(yesterday), false);
+  assert.ok(B.persistLocal());
+  assert.equal(JSON.parse(page.localStorage.getItem('bamboo-docs'))['d_' + yesterday].notebook, 'Написано позже');
+  picker.value = '';
+  B.inputs.dayNotesDate(picker, {type:'change'});
+  assert.equal(picker.value, yesterday);
+  const restored = planner().B;
+  restored.importAll(JSON.parse(JSON.stringify(B.exportAll())));
+  assert.equal(restored.day(yesterday).notebook, 'Написано позже');
+  assert.equal(restored.day(today).notebook, 'Первая строка\n</textarea>');
+  field.value = '';
+  B.inputs.dayNotesText(field);
+  assert.equal(B.day(yesterday).notebook, undefined);
+  assert.equal(B.day(yesterday).read[0].min, 30);
+  assert.ok(B.day(today).notebook);
+  B.editDay(yesterday, day => { day.notebook = 'Старая запись без времени'; });
+  field.value = 'Старая запись с правкой';
+  B.inputs.dayNotesText(field);
+  assert.ok(B.reviewDone(yesterday));
+});
+
 test('undo only removes an untouched recurrence, rechecking keeps edited instance', () => {
   const {B} = planner();
   const task = B.newTask({title:'Урок',due:B.today(),rep:{f:'week'}});

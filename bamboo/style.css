@@ -1686,3 +1686,42 @@ a.rf-mt:hover b{text-decoration:underline}
   .entry-editor .entry-grid:has([name=due]) { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) }
   .entry-grid .field:has([name=remindAt]) { grid-column:1/-1 }
 }
+
+/* Тренировки */
+body:has(#main > .sport-month){display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+body:has(#main > .sport-month) :is(.topbar,.bottom){position:static;flex:none}
+#main:has(> .sport-month){flex:1;min-height:0;padding:0}
+.sport-month{height:100%;display:flex;flex-direction:column;padding:clamp(12px,2.4vw,36px);gap:clamp(12px,2vh,24px)}
+.sport-heading,.sport-controls,.sport-editor header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sport-controls h2{justify-content:center;min-width:11ch;font-weight:550}
+.sport-calendar{flex:1;min-height:0;display:flex;flex-direction:column}
+.sport-weekdays,.sport-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.sport-weekdays{text-align:center;padding:4px 0 10px;color:var(--ink-2);font-size:13px}
+.sport-grid{flex:1;min-height:0;grid-template-rows:repeat(var(--weeks),minmax(0,1fr));overflow:hidden;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:var(--r)}
+.sport-date,.sport-spacer{min-width:0;min-height:0;background:var(--sheet)}
+.sport-spacer{background:var(--paper)}
+.sport-date{border:0;display:grid;place-items:center;padding:1px;font:500 clamp(15px,2vw,25px)/1 var(--f-display);font-variant-numeric:tabular-nums}
+.sport-date span{display:grid;place-items:center;aspect-ratio:1;width:min(2em,95%,7vh);border-radius:50%}
+.sport-date[aria-current=date] span{outline:1px solid var(--accent);outline-offset:2px}
+.sport-date.has-workout{background:color-mix(in srgb,var(--sheet) 89%,var(--c-red))}
+.sport-date.has-workout span{background:var(--bad-soft);color:var(--bad);font-weight:700}
+.sport-date[aria-expanded=true],.sport-date:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:0}
+@media (hover:hover){.sport-date:hover{background:var(--paper-2)}}
+.sport-editor{position:fixed;top:var(--sport-top,8px);left:var(--sport-left,8px);z-index:35;background:var(--sheet);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r);box-shadow:var(--shadow-lg);width:min(370px,42vw);max-height:calc(100dvh - 16px);display:flex;flex-direction:column}
+.sport-editor header{padding:16px 18px;border-bottom:1px solid var(--rule)}
+.sport-editor header small,.sport-entry label>span,.sport-planned,.sport-details{color:var(--ink-2);font-size:13px}
+.sport-editor header h2{font-size:22px}
+.sport-editor-body{overflow:auto;overscroll-behavior:contain;padding:18px;display:grid;align-content:start;gap:16px}
+.sport-entry,.sport-entry label{display:grid;gap:6px;min-width:0}
+.sport-entry textarea{background:var(--paper);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r-sm);width:100%;padding:12px;line-height:1.5;resize:vertical}
+.sport-remove{justify-self:start;border:none;background:none;padding:5px 0;color:var(--ink-2);font-size:12px}
+.sport-remove:hover{color:var(--bad)}
+@media(max-width:700px),(max-height:500px) and (pointer:coarse){
+  .sport-heading{align-items:flex-start;flex-direction:column;gap:8px}
+  .sport-controls{width:100%}
+  .sport-editor{inset:0;width:100%;max-height:none;border:0;border-radius:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+  .sport-editor-body{flex:1}
+  .sport-entry textarea{min-height:min(38dvh,300px);font-size:16px;resize:none}
+  body:has(.sport-editor) :is(.topbar,.bottom,.sport-calendar,.sport-heading){visibility:hidden}
+}
+@media(max-height:500px){.sport-month{gap:4px;padding:6px 12px}.sport-heading{flex-direction:row;align-items:center}.sport-controls{width:auto}.sport-weekdays{padding:0}.sport-heading h1{font-size:20px}}

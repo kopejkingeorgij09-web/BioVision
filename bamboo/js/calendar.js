@@ -22,6 +22,8 @@ let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem(prefsKey) || '{}') || {}; } catch (_) {}
 let mode = Object.hasOwn(MODES,prefs.mode) ? prefs.mode : (innerWidth < 650 ? 'day' : 'week');
 let allExpanded = prefs.allExpanded === true;
+let fullMonth = prefs.fullMonth === true;
+let monthScroll;
 let cardFont = cardFontSizes.includes(prefs.cardFont) ? prefs.cardFont : 11;
 function weekTitle(start){
   const end = add(start,6), sameYear = start.slice(0,4) === end.slice(0,4);
@@ -40,7 +42,7 @@ const projectOf = e => {
   return p && !p.arch ? p.id : 'inbox';
 };
 const savePrefs = () => {
-  try { localStorage.setItem(prefsKey, JSON.stringify({mode,side,allExpanded,cardFont,hidden:[...hidden]})); } catch (_) {}
+  try { localStorage.setItem(prefsKey, JSON.stringify({mode,side,allExpanded,fullMonth,cardFont,hidden:[...hidden]})); } catch (_) {}
 };
 let shadTrayOpen = false, shadTab = 'week';
 const visible = key => !hidden.has(key);
@@ -82,6 +84,13 @@ function shadItem(p,part){
 function shadMeta(item){
   return '<span class="ac-shad-meta">'+esc(shadPart(item.part))+' · '+esc(item.course)+'</span>';
 }
+function shadCard({p,kind}){
+  const item={part:kind,course:B.shad.courses[p.c]?.name || p.code || ''};
+  return `<div class="ac-shad-card" data-k="shad" data-id="${p.n}" data-part="${kind}">
+        <button class="ac-shad-pick" data-act="acShadPick" data-id="${p.n}" data-part="${kind}">
+        ${shadMeta(item)}<strong>${esc(p.t)}</strong></button>
+        <span class="ac-grab" aria-hidden="true" title="Перенести на календарь">⠿</span></div>`;
+}
 function shadPanel(){
   if(!visible('@shad'))return {button:'',tray:''};
   const week=B.weekStart(date);
@@ -94,13 +103,7 @@ function shadPanel(){
   return {button, tray:shadTrayOpen?`<section class="ac-shad-tray" aria-label="Планирование ШАД">
     <div class="ac-shad-tabs">${tabs.map(([k,t,n])=>`<button data-act="acShadTab" data-tab="${k}" aria-pressed="${shadTab===k}">${t} · ${n}</button>`).join('')}
     ${shadTab==='week'?`<span>${fmt(week)} – ${fmt(add(week,6))}</span>`:''}</div>
-    <div class="ac-shad-list">${list.map(({p,kind})=>{
-      const it=shadItem(p,kind);
-      return `<div class="ac-shad-card" data-k="shad" data-id="${p.n}" data-part="${kind}">
-        <button class="ac-shad-pick" data-act="acShadPick" data-id="${p.n}" data-part="${kind}">
-        ${shadMeta(it)}<strong>${esc(p.t)}</strong></button>
-        <span class="ac-grab" aria-hidden="true" title="Перенести на календарь">⠿</span></div>`;
-    }).join('') || `<span class="muted">${shadTab==='week'?'На эту неделю нет дел ШАД без даты.':'Отложенных дел ШАД нет.'}</span>`}</div>
+    <div class="ac-shad-list">${list.map(shadCard).join('') || `<span class="muted">${shadTab==='week'?'На эту неделю нет дел ШАД без даты.':'Отложенных дел ШАД нет.'}</span>`}</div>
   </section>`:''};
 }
 B.acts.acShadToggle=()=>{shadTrayOpen=!shadTrayOpen;B.render(true);};
@@ -196,15 +199,23 @@ function actionButton(e){
   return `<button type="button" class="ac-card-menu" data-act="acMenu" ${itemAttrs(e)}
     aria-label="${label}" title="${label}" aria-haspopup="dialog">${icon('dots')}</button>`;
 }
-function chip(e,style='',segment=null){
+function chip(e,style='',segment=null,monthDay=''){
   const attrs = itemAttrs(e);
   const timed = !!segment;
   const title = esc(e.title || 'Без названия');
   const interval = timed ? `${e.start.slice(11)}–${e.end.slice(11)}` : '';
-  const tooltip = timed ? title+' · '+interval : title;
+  let when=interval;
+  if(monthDay){
+    if(e.start.length===10) when='Весь день';
+    else if(C.dateOf(e.start)===C.dateOf(e.end)) when=e.start.slice(11)+'–'+e.end.slice(11);
+    else if(C.dateOf(e.start)===monthDay) when='С '+e.start.slice(11);
+    else if(C.dateOf(e.end)===monthDay) when='До '+e.end.slice(11);
+    else when='Весь день';
+  }
+  const tooltip = when ? title+' · '+when : title;
   const task = e.kind==='task' && !e.ghost;
   const movable=task||e.kind==='event'||e.kind==='shad';
-  const contents = `<span class="ac-title">${title}${e.repeat ? '<span aria-label="Повторяется"> ↻</span>' : ''}</span>${e.kind==='shad'?shadMeta(e):''}${timed ? `<small>${interval}${e.location ? ' · '+esc(e.location) : ''}</small>` : ''}`;
+  const contents = `${monthDay?`<small class="ac-month-time">${when}</small>`: ''}<span class="ac-title">${title}${e.repeat ? '<span aria-label="Повторяется"> ↻</span>' : ''}</span>${e.kind==='shad'?shadMeta(e):''}${timed ? `<small>${interval}${e.location ? ' · '+esc(e.location) : ''}</small>` : ''}`;
   return `<div class="ac-item c-${esc(color(e.proj))}${timed?' timed':''}${e.done?' done':''}${e.ghost?' ghost':''}" ${attrs} ${style? `style="${style}"` : ''}>
     ${e.calendarTask ? calendarCheck(e) : task ? `<button class="ac-check" data-act="toggleTask" data-id="${esc(e.id)}" aria-label="${e.done?'Вернуть задачу':'Выполнить задачу'}" aria-pressed="${!!e.done}">${e.done?'✓':'○'}</button>` : ''}
     ${e.kind==='phagi' ? `<a class="ac-open" href="${esc(phagiHref(e.id))}" title="${tooltip}">${contents}</a>` :
@@ -287,13 +298,19 @@ function timeGrid(ds,byDay){
     </div></div>`;
 }
 function monthView(ds,byDay){
-  return `<div class="ac-month"><div class="ac-month-labels">${labels.map(l=>`<span>${l}</span>`).join('')}</div><div class="ac-month-days">
-    ${ds.map(d=>{ const list=byDay.get(d)||[];
+  const weekPlans=fullMonth && visible('@shad');
+  const headings=weekPlans?[...labels,'На неделю']:labels;
+  return `<div class="ac-month${fullMonth?' full':''}${weekPlans?' with-week-plans':''}"><div class="ac-month-labels">${headings.map(l=>`<span>${l}</span>`).join('')}</div><div class="ac-month-days">
+    ${ds.map((d,i)=>{ const list=byDay.get(d)||[];
+      const ws=ds[i-i%7];
+      const pool=weekPlans && i%7===6 ? `<section class="ac-week-plan" data-week="${ws}" aria-label="Планы на неделю с ${fmt(ws)}">
+        <span class="ac-week-dates">${weekTitle(ws)}</span>${B.shadWeek(ws).map(shadCard).join('')}
+      </section>` : '';
       return `<section class="ac-month-day ${d.slice(0,7)!==date.slice(0,7)?'other':''}" data-all="${d}">
         <button data-act="acDay" data-d="${d}" class="${d===today()?'now ':''}${d===date?'selected':''}" ${d===date?'aria-current="date"':''} aria-label="${esc(fmt(d))}">${+d.slice(8)}</button>
-        ${list.slice(0,3).map(e=>chip(e)).join('')}
-        ${list.length>3?`<button class="ac-more" data-act="acDay" data-d="${d}">Ещё ${list.length-3}</button>`:''}
-      </section>`;
+        ${(fullMonth?list:list.slice(0,3)).map(e=>chip(e,'',null,fullMonth?d:'')).join('')}
+        ${!fullMonth&&list.length>3?`<button class="ac-more" data-act="acDay" data-d="${d}">Ещё ${list.length-3}</button>`:''}
+      </section>${pool}`;
     }).join('')}</div></div>`;
 }
 function yearView(byDay){
@@ -333,6 +350,7 @@ function render(arg){
             ${mode==='year'?'':`<label class="ac-card-font">Текст карточек
               <select data-in="acCardFont">${cardFontSizes.map(size=>option(size,size+' px',cardFont)).join('')}</select>
             </label>`}
+            ${mode==='month'?`<button type="button" class="btn sm ac-month-toggle" data-act="acFullMonth" aria-pressed="${fullMonth}">Полный месяц</button>`:''}
             ${panel.button}
           </div>`:''}
         </div>
@@ -357,6 +375,12 @@ function change(d,m=mode,reset=false){
   if (reset){ scroll=null; scrollLeft=0; }
   savePrefs(); B.render(true);
 }
+B.acts.acFullMonth=()=>{
+  fullMonth=!fullMonth;
+  monthScroll=null;
+  savePrefs(); B.render(true);
+  B.$('[data-act="acFullMonth"]')?.focus({preventScroll:true});
+};
 B.acts.acAllToggle=()=>{
   allExpanded=!allExpanded;
   savePrefs();
@@ -788,14 +812,18 @@ B.acts.acOpen=el=>{
   }
   if(B.$(anchor))anchorEditor(anchor);
 };
-B.acts.acShadPick=el=>shadEditor(el.dataset.id,el.dataset.part);
-function shadEditor(id,part){
+B.acts.acShadPick=el=>{
+  const week=el.closest?.('.ac-week-plan')?.dataset.week;
+  shadEditor(el.dataset.id,el.dataset.part,week);
+  if(week)anchorEditor(`.ac-week-plan[data-week="${week}"] .ac-shad-card[data-id="${el.dataset.id}"][data-part="${el.dataset.part}"]`);
+};
+function shadEditor(id,part,week){
   const p=B.shad.plan.find(p=>p.n===Number(id)), web=part==='web';
   if(!p || !(web?p.w:p.h))return;
   const item=shadItem(p,part), placed=web?p.wp:p.hp;
   const timed=placed && item.start.length>10;
   const duration=timed?C.span(item.start,item.end):shadDuration(part);
-  const day=placed?item.on:date, note=B.shad.marks[p.n]?.note;
+  const day=placed?item.on:(week && B.weekStart(date)!==week?week:date), note=B.shad.marks[p.n]?.note;
   const material=web?(p.lessonId?'https://lms.profimatika.ru/school/lesson/'+encodeURIComponent(p.lessonId):B.shad.lms):
     B.phagiLink({shadHw:p.n,backDay:day});
   B.sheet(`<form class="ac-shad-editor">
@@ -1424,6 +1452,15 @@ function mount(){
       if(!sc.isConnected)return;
       scroll=sc.scrollTop;
       if(mode!=='week')scrollLeft=sc.scrollLeft;
+    },{passive:true});
+  }
+  if(mode==='month' && fullMonth){
+    const month=date.slice(0,7);
+    if(monthScroll?.month===month){
+      sc.scrollTop=monthScroll.top; sc.scrollLeft=monthScroll.left;
+    }
+    sc.addEventListener('scroll',()=>{
+      if(sc.isConnected)monthScroll={month,top:sc.scrollTop,left:sc.scrollLeft};
     },{passive:true});
   }
   mountGestures(sc,mode==='week');

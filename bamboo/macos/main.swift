@@ -382,6 +382,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         await wait();
         B.calendarView.selectDate(day);
         B.acts.acMode({dataset:{v:'day'}});
+        if ($('[data-act=acDayFullscreen]')) throw Error('Android-only calendar control appeared on macOS');
+        B.calendarView.selectDate('2028-02-29');
+        B.acts.acMode({dataset:{v:'year'}});
+        if (document.querySelectorAll('.ac-year-month').length !== 12 || !$('.ac-year-month[aria-label="Февраль, 29 дней"] [data-d="2028-02-29"]')) throw Error('Calendar year overview');
+        $('.ac-year-month [data-act="acMonth"][data-d="2028-02-01"]').click();
+        if (!$('.ac[data-cal-mode="month"] [data-d="2028-02-29"]')) throw Error('Year to month navigation');
+        B.calendarView.selectDate(day);
+        B.acts.acMode({dataset:{v:'day'}});
         const col = $('[data-col="'+day+'"]');
         col.closest('.ac-scroll').scrollTop = col.offsetHeight * 8/24;
         const grid = col.getBoundingClientRect();

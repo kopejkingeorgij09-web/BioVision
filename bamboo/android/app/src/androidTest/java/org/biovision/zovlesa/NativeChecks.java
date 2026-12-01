@@ -93,6 +93,36 @@ public final class NativeChecks extends Instrumentation {
         expectTaskAlarm(context, id, day, false);
     }
 
+    private void checkCalendarFullscreen(Activity activity) throws Exception {
+        js("location.hash='#/calendar';B.calendarView.selectDate('2028-02-29');B.render(true);"
+            +"B.acts.acMode({dataset:{v:'day'}});"
+            +"B.put('e_fullscreen_fixture',{id:'fullscreen_fixture',title:'Событие в календаре',"
+            +"start:'2028-02-29T11:00',end:'2028-02-29T12:00'},true,true);B.render(true);true");
+        try {
+            check("true".equals(js("(()=>{const expand=B.$('.ac-day-expand'),sc=B.$('.ac-scroll');if(!expand)return false;"
+                +"sc.scrollTop=520;window.dayPreview={height:sc.clientHeight,top:sc.scrollTop};expand.click();"
+                +"const full=B.$('.ac-scroll');return !!B.$('.ac[data-day-fullscreen] .ac-item[data-id=fullscreen_fixture]')"
+                +"&&getComputedStyle(B.$('#topbar')).display==='none'&&getComputedStyle(B.$('#bottom')).display==='none'"
+                +"&&full.clientHeight>dayPreview.height+50&&Math.abs(full.scrollTop-dayPreview.top)<2;})()")),
+                "Android day did not expand or lost its event/scroll");
+            js("B.$('.ac-day-date').click();true");
+            runOnMainSync(activity::onBackPressed);
+            for(int i=0;i<30&&"true".equals(js("B.sheetOpen()"));i++)Thread.sleep(70);
+            check("true".equals(js("!B.sheetOpen()&&!!B.$('.ac[data-day-fullscreen]')")),"Back should first close the date picker");
+            runOnMainSync(activity::onBackPressed);
+            for(int i=0;i<30&&"true".equals(js("!!B.$('.ac[data-day-fullscreen]')"));i++)Thread.sleep(70);
+            check("true".equals(js("!!B.$('.ac-day-expand')&&getComputedStyle(B.$('#topbar')).display!=='none'"
+                +"&&Math.abs(B.$('.ac-scroll').scrollTop-dayPreview.top)<2&&location.hash==='#/calendar'")),
+                "Back should restore the ordinary day on the same calendar route");
+            check("true".equals(js("B.$('[data-act=acMode][data-v=year]').click();"
+                +"!!B.$('.ac-year-month[aria-label=\"Февраль, 29 дней\"] [data-d=\"2028-02-29\"]')"
+                +"&&document.querySelectorAll('.ac-year-month').length===12&&!B.$('.ac-day-expand')")),
+                "Android year overview missing leap day");
+        } finally {
+            js("B.put('e_fullscreen_fixture',null);B.acts.acMode({dataset:{v:'day'}});location.hash='#/today';true");
+        }
+    }
+
     private void checkWorkoutBack(Activity activity) throws Exception {
         String day="2027-01-15";
         js("location.hash='#/sport/2027-01';B.render(true);"
@@ -324,6 +354,7 @@ public final class NativeChecks extends Instrumentation {
                 +"B.put('e_nativeboard',null);location.hash='#/today';return copied && linked?.ref===source.id && !B.boardData.get(linked.id);})()")),
                 "Calendar and board must share the same occurrence in the bundled WebView");
             checkCalendarReminder(c);
+            checkCalendarFullscreen(activity);
             checkWorkoutBack(activity);
             checkFocusDeparture(activity);
             String start=LocalDateTime.now().plusSeconds(90).withSecond(0).withNano(0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));

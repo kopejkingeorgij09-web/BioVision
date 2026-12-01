@@ -704,3 +704,21 @@ test('full month shows every scheduled item and the unassigned items for each we
   B.acts.acFullMonth();
   assert.match(render(),/Ещё 4/);
 });
+
+test('year overview shows all twelve months, leap days, and available dates', () => {
+  const {B}=linkedPlanner();
+  B.calendarView.selectDate('2028-02-28');
+  B.put('e_leap',{id:'leap',title:'Событие',start:'2028-02-29',end:'2028-03-01'});
+  const render=()=>B.views.calendar.render('year');
+  const html=render();
+  assert.equal((html.match(/class="ac-year-month"/g)||[]).length,12);
+  assert.match(html,/Февраль, 29 дней/);
+  assert.match(html,/Апрель, 30 дней/);
+  assert.match(html,/Декабрь, 31 день/);
+  assert.match(html,/data-d="2028-02-29"[^>]+записей: 1/);
+  B.acts.acShift({dataset:{n:'1'}});
+  assert.match(render(),/Февраль, 28 дней/);
+  assert.doesNotMatch(render(),/data-d="2029-02-29"/);
+  B.acts.acMonth({dataset:{d:'2029-02-01'}});
+  assert.match(B.views.calendar.render(),/data-cal-mode="month"/);
+});

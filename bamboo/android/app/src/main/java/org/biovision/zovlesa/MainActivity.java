@@ -392,7 +392,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() {
         web.evaluateJavascript("(function(){if (!window.B) return false;"
                 + "if (!document.getElementById('dlgScrim').hidden) {B.closeDialog(false); return true;}"
-                + "if (B.sheetOpen()) {B.closeSheet(); return true;} return !!B.closeSportDay?.();})()", handled -> {
+                + "if (B.sheetOpen()) {B.closeSheet(); return true;} return !!(B.calendarView?.closeDayFullscreen?.() || B.closeSportDay?.());})()", handled -> {
             if ("true".equals(handled)) return;
             if (web.canGoBack()) web.goBack();
             else {

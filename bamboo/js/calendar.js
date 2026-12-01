@@ -23,7 +23,9 @@ try { prefs = JSON.parse(localStorage.getItem(prefsKey) || '{}') || {}; } catch 
 let mode = Object.hasOwn(MODES,prefs.mode) ? prefs.mode : (innerWidth < 650 ? 'day' : 'week');
 let allExpanded = prefs.allExpanded === true;
 let fullMonth = prefs.fullMonth === true;
-let monthScroll;
+let monthScroll, yearScroll;
+let dayFullscreen = false;
+const androidDay = () => mode === 'day' && !!window.ZovAndroid;
 let cardFont = cardFontSizes.includes(prefs.cardFont) ? prefs.cardFont : 11;
 function weekTitle(start){
   const end = add(start,6), sameYear = start.slice(0,4) === end.slice(0,4);
@@ -229,13 +231,15 @@ function chip(e,style='',segment=null,monthDay=''){
 
 function monthGrid(d,counts,mini=false){
   const start = B.weekStart(monthStart(d)), month = d.slice(0,7);
-  const monthDays = days(start,42);
+  const monthDays = days(start,42), current = today();
   return `<div class="ac-mini ${mini?'mini':''}"><div class="ac-mini-labels">${labels.map(s=>`<span>${s}</span>`).join('')}</div>
     <div class="ac-mini-days">${monthDays.map(x=>{
       const other=x.slice(0,7)!==month;
       if (!mini && other) return '<span></span>';
-      return `<button class="${x===today()?'now ':''}${x===date?'selected ':''}${other?'other ':''}${counts?.get(x)?.length?'has':''}"
-        data-act="${mini?'acPick':'acDay'}" data-d="${x}" title="${esc(fmt(x))}" ${x===date?'aria-current="date"':''}>${+x.slice(8)}</button>`;
+      const count = counts?.get(x)?.length || 0;
+      const label = fmt(x)+(mini?'':', записей: '+count);
+      return `<button class="${x===current?'now ':''}${x===date?'selected ':''}${other?'other ':''}${count?'has':''}"
+        data-act="${mini?'acPick':'acDay'}" data-d="${x}" title="${esc(label)}" aria-label="${esc(label)}" ${(mini?x===date:x===current)?'aria-current="date"':''}>${+x.slice(8)}</button>`;
     }).join('')}</div></div>`;
 }
 function sidebar(counts){
@@ -314,10 +318,25 @@ function monthView(ds,byDay){
     }).join('')}</div></div>`;
 }
 function yearView(byDay){
-  return `<div class="ac-year">${Array.from({length:12},(_,i)=>{
-    const d=date.slice(0,4)+'-'+B.pad(i+1)+'-01';
-    return `<section><button data-act="acMonth" data-d="${d}">${B.MONF[i]}</button>${monthGrid(d,byDay)}</section>`;
+  const year = +date.slice(0,4), currentMonth = today().slice(0,7);
+  return `<div class="ac-year" aria-label="Обзор ${year} года">${Array.from({length:12},(_,i)=>{
+    const d = year+'-'+B.pad(i+1)+'-01';
+    const monthLength = new Date(Date.UTC(year,i+1,0)).getUTCDate();
+    const dayLabel = monthLength+' '+B.plural(monthLength,'день','дня','дней');
+    const month = B.MONF[i];
+    return `<section class="ac-year-month" aria-label="${month}, ${dayLabel}" ${currentMonth===d.slice(0,7)?'data-current-month':''}>
+      <button class="ac-year-open" data-act="acMonth" data-d="${d}" aria-label="Открыть месяц ${month}">
+        <strong>${month}</strong><span>${dayLabel}</span>
+      </button>${monthGrid(d,byDay)}</section>`;
   }).join('')}</div>`;
+}
+function compactDayToolbar(title){
+  return `<div class="ac-day-toolbar" role="group" aria-label="Навигация по дням">
+    <button class="icon-btn" data-act="acShift" data-n="-1" aria-label="Предыдущий день">${icon('left')}</button>
+    <button class="ac-day-date" data-act="acGoto" aria-haspopup="dialog" aria-label="${esc(title)}, выбрать дату">${esc(title)}</button>
+    <button class="icon-btn" data-act="acShift" data-n="1" aria-label="Следующий день">${icon('right')}</button>
+    <button class="icon-btn ac-day-exit" data-act="acDayFullscreen" aria-label="Выйти из полноэкранного режима" title="Выйти из полноэкранного режима">${icon('shrink')}</button>
+  </div>`;
 }
 function applyCardFont(root){
   root.style.setProperty('--ac-card-font', cardFont+'px');
@@ -327,25 +346,29 @@ function render(arg){
   if (arg && Object.hasOwn(MODES, arg) && mode !== arg){
     mode = arg; weekFrom = null; weekFraction = 0; scroll = null; scrollLeft = 0; savePrefs();
   }
+  if(!androidDay())dayFullscreen=false;
   const [from,to]=ranges(), byDay=eachDay(itemsBetween(from,to),from,to), ds=days(from,diff(from,to)+1);
-  const panel=shadPanel();
+  const panel=dayFullscreen?{button:'',tray:''}:shadPanel();
   const menuLabel = B.plWide ? 'Показать боковое меню' : 'Скрыть боковое меню';
   const title = mode==='year' ? date.slice(0,4)+' г.' : mode==='day' ? fmt(date)+' '+date.slice(0,4)+' г.' : mode==='week' ? weekTitle(weekFrom||B.weekStart(date)) : monthTitle(date)+' г.';
-  return `<div class="page planner ac" data-cal-mode="${mode}">
-    <div class="ac-shell ${side?'with-side':''}">${side?sidebar(byDay):''}
+  const showSide = side && !dayFullscreen;
+  const previous = mode==='year'?'Предыдущий год':'Назад', next = mode==='year'?'Следующий год':'Вперёд';
+  return `<div class="page planner ac" data-cal-mode="${mode}" ${dayFullscreen?'data-day-fullscreen':''}>
+    <div class="ac-shell ${showSide?'with-side':''}">${showSide?sidebar(byDay):''}
       <div class="ac-main">
-        <div class="ac-toolbar">
+        ${dayFullscreen?compactDayToolbar(title):`<div class="ac-toolbar">
           <div class="ac-controls"><button class="icon-btn" data-act="acSidebar" aria-label="Список календарей" aria-pressed="${side}">${icon('list')}</button>
             <button class="icon-btn ac-add" data-act="acAdd" aria-label="Добавить запись в календарь" aria-haspopup="menu" title="Добавить (N)">${icon('plus')}</button>
             <button class="icon-btn" data-act="acGoto" aria-label="Перейти к дате" title="Перейти к дате">${icon('cal')}</button>
             <button class="icon-btn" data-act="acSearch" aria-label="Поиск по календарю" title="Поиск по календарю (/)">${icon('search')}</button></div>
           <div class="ac-modes" role="group" aria-label="Вид календаря">${Object.entries(MODES).map(([k,v])=>`<button data-act="acMode" data-v="${k}" aria-pressed="${mode===k}">${v}</button>`).join('')}</div>
-          <div class="ac-nav"><button class="icon-btn" data-act="acShift" data-n="-1" aria-label="Назад">${icon('left')}</button>
+          <div class="ac-nav"><button class="icon-btn" data-act="acShift" data-n="-1" aria-label="${previous}">${icon('left')}</button>
             <button class="btn ghost sm" data-act="acToday">Сегодня</button>
-            <button class="icon-btn" data-act="acShift" data-n="1" aria-label="Вперёд">${icon('right')}</button>
+            <button class="icon-btn" data-act="acShift" data-n="1" aria-label="${next}">${icon('right')}</button>
             <button class="icon-btn pl-full" data-act="plFull" title="${menuLabel}" aria-label="${menuLabel}" aria-pressed="${!!B.plWide}">${icon(B.plWide?'shrink':'expand')}</button></div>
         </div>
         <div class="ac-heading"><h1>${esc(title)}</h1>
+          ${androidDay()?`<button class="btn sm ac-day-expand" type="button" data-act="acDayFullscreen">${icon('expand')} На весь экран</button>`:''}
           ${mode!=='year'||panel.button?`<div class="ac-heading-tools">
             ${mode==='year'?'':`<label class="ac-card-font">Текст карточек
               <select data-in="acCardFont">${cardFontSizes.map(size=>option(size,size+' px',cardFont)).join('')}</select>
@@ -354,7 +377,7 @@ function render(arg){
             ${panel.button}
           </div>`:''}
         </div>
-        ${panel.tray}
+        ${panel.tray}`}
         <div class="ac-scroll">${mode==='day'||mode==='week'?timeGrid(ds,byDay):mode==='month'?monthView(ds,byDay):yearView(byDay)}</div>
       </div>
     </div>
@@ -375,6 +398,18 @@ function change(d,m=mode,reset=false){
   if (reset){ scroll=null; scrollLeft=0; }
   savePrefs(); B.render(true);
 }
+function setDayFullscreen(active){
+  if(!androidDay() || !B.$('#main > .ac[data-cal-mode="day"]') || dayFullscreen===active)return false;
+  scroll=B.$('.ac-scroll')?.scrollTop ?? scroll;
+  dayFullscreen=active;
+  B.render(true);
+  B.$('[data-act="acDayFullscreen"]')?.focus({preventScroll:true});
+  return true;
+}
+B.acts.acDayFullscreen=()=>setDayFullscreen(!dayFullscreen);
+window.addEventListener('hashchange',()=>{
+  if(!/^#\/calendar(?:\/day)?$/.test(location.hash))dayFullscreen=false;
+});
 B.acts.acFullMonth=()=>{
   fullMonth=!fullMonth;
   monthScroll=null;
@@ -1463,6 +1498,13 @@ function mount(){
       if(sc.isConnected)monthScroll={month,top:sc.scrollTop,left:sc.scrollLeft};
     },{passive:true});
   }
+  if(mode==='year'){
+    const year=date.slice(0,4);
+    if(yearScroll?.year===year)sc.scrollTop=yearScroll.top;
+    sc.addEventListener('scroll',()=>{
+      if(sc.isConnected)yearScroll={year,top:sc.scrollTop};
+    },{passive:true});
+  }
   mountGestures(sc,mode==='week');
   if(editContext?.selected)markDraft(editContext.e,editContext.task);
   refreshEditorAnchor?.();
@@ -1491,7 +1533,7 @@ B.views = B.views || {};
 B.views.calendar = {title: 'Календарь', render, mount, unmount};
 B.calendarView={render,mount,unmount,deleteKeyItem,itemsBetween,plannerOrigin,plannerEventDays,plannerRow,movePlannerEvent,openReminder,calendarCheck,actionButton,applyPlanSlot,
   canApplyPlanSlot:(item,start,end)=>!!planSlotEntry(item,start,end),
-  eachDay,selectedDate:()=>date,selectDate,deferRender(){
+  eachDay,selectedDate:()=>date,selectDate,closeDayFullscreen:()=>setDayFullscreen(false),deferRender(){
   if(!dragging&&!weekScrollTimer)return false;
   redrawAfterInteraction=true;
   return true;

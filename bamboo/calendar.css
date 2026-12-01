@@ -150,8 +150,6 @@
 .ac-month-day > button:first-child { display:grid;margin-left:auto;font-size:12px }
 .ac-month-day .ac-item { margin-bottom:2px }
 .ac-more { color:var(--ac-muted);font-size:10px;padding:2px }
-.ac-year { display:grid;grid-template-columns:repeat(auto-fit,minmax(172px,1fr));gap:18px;padding:10px 16px }
-.ac-year section > button { font-weight:680;color:var(--ac-today);font-size:14px }
 .ac-editor { display:grid;gap:9px }
 .ac-edit-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px }
 .ac-inline,.ac-weekdays label { display:flex;gap:5px;align-items:center;font-size:13px }
@@ -185,7 +183,6 @@
   .ac-toolbar > .ac-modes { grid-area:2/1/auto/3;justify-self:center }
   .ac-scroll { max-height:calc(100dvh - 246px);min-height:280px }
   .ac-month { min-width:470px }
-  .ac-year { grid-template-columns:repeat(2,minmax(0,1fr));gap:14px }
   .ac-all-new { opacity:.7 }
 }
 
@@ -479,3 +476,49 @@ body:has(#main > .ac) :is(.topbar,.bottom) {position:static;flex:none}
   .ac-month.full { min-width:920px }
   .ac-heading .ac-month-toggle { min-height:44px }
 }
+
+/* The Android day view keeps the schedule and one compact navigation bar. */
+body:has(#main > .ac[data-day-fullscreen]) :is(#topbar,#bottom,#side) {display:none}
+body:has(#main > .ac[data-day-fullscreen]) #main {margin:0}
+#main > .ac[data-day-fullscreen] {padding:0}
+.ac[data-day-fullscreen] .ac-shell {border:0;border-radius:0;box-shadow:none}
+.ac[data-day-fullscreen] .ac-head {display:none}
+.ac[data-day-fullscreen] .ac-axis-label {white-space:normal;line-height:1.15;padding-inline:4px}
+.ac-day-toolbar {
+  display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px;align-items:center;
+  flex:none;min-height:48px;padding:2px 6px;border-bottom:1px solid var(--ac-line);background:var(--ac-bg);
+}
+.ac-day-toolbar .icon-btn,.ac-day-toolbar .ac-day-date {min-height:44px}
+.ac-day-toolbar .icon-btn {width:44px}
+.ac-day-toolbar .ac-day-date {
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;padding:0 2px;
+  font-size:clamp(14px,4vw,16px);font-weight:650;letter-spacing:-.02em;
+}
+.ac-day-toolbar .ac-day-exit {border-radius:8px;background:var(--ac-control);color:var(--accent)}
+.ac-heading .ac-day-expand {
+  flex:none;min-height:38px;gap:6px;padding:5px 10px;
+  color:var(--accent);background:var(--accent-soft);border-color:transparent;
+}
+.ac-heading .ac-day-expand .ic {width:16px;height:16px}
+@media(max-width:560px){
+  .ac[data-cal-mode=day] .ac-heading:has(.ac-day-expand) .ac-heading-tools {width:100%}
+  .ac-heading .ac-day-expand {font-size:12px}
+}
+
+.ac-year {display:grid;grid-template-columns:repeat(auto-fit,minmax(182px,1fr));gap:13px;padding:12px}
+.ac-year-month {
+  min-width:0;padding:9px;border:1px solid var(--ac-line);border-radius:13px;background:var(--ac-bg);
+}
+.ac-year-month[data-current-month] {border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 24%,var(--ac-bg))}
+.ac-year .ac-year-open {
+  display:flex;align-items:baseline;justify-content:space-between;gap:3px 8px;flex-wrap:wrap;width:100%;
+  padding:4px 2px 6px;border-radius:6px;color:var(--ink);font-size:15px;text-align:start;
+}
+.ac-year-open span {font-size:11px;color:var(--ac-muted);font-weight:500;white-space:nowrap}
+.ac-year-month[data-current-month] .ac-year-open strong {color:var(--accent)}
+.ac-year-open:hover,.ac-year .ac-mini-days button:not(.now):hover {background:var(--ac-control)}
+.ac-year .ac-mini-labels {padding:5px 0}
+.ac-year .ac-mini-days button {min-height:24px;padding:3px 0;font-variant-numeric:tabular-nums}
+.ac-year .ac-mini-days button.has::after {bottom:2px}
+.ac-year .ac-mini-days button.now {background:var(--ac-today);color:var(--ac-bg)}
+@media(max-width:560px){.ac-year {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}.ac-year-month {padding:6px}}

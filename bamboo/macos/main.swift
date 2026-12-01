@@ -273,7 +273,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           const check = (ok, why) => { if (!ok) throw Error(why); };
           const date=B.today();
           B.calendarView.selectDate(date);
-          B.put('e_docktest',{id:'docktest',title:'Проверка календаря',start:date,end:B.add(date,1)});
+          B.put('e_meetingtest',{id:'meetingtest',type:'event',title:'Сборы',start:date,end:B.add(date,1)});
+          B.put('e_docktest',{id:'docktest',type:'task',title:'Проверка календаря',start:date,end:B.add(date,1)});
           location.hash='#/tasks/week'; B.render(true);
           function drag(x,y) {
             const h=$('.dock-handle'), r=h.getBoundingClientRect();
@@ -290,11 +291,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           $('.dock-handle').click();
           check(JSON.parse(localStorage.getItem('bamboo-planner')).dock==='left','saved position');
           const plannerEvent=$('.planner [data-act="acOpen"][data-id="docktest"]');
-          check(!!plannerEvent,'calendar event in Tasks');
+          check(!$('.planner [data-id="meetingtest"]'),'calendar-only event hidden in Tasks');
+          check(!!plannerEvent,'calendar task in Tasks');
           plannerEvent.focus();
           const removeKey=new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true});
           plannerEvent.dispatchEvent(removeKey);
-          check(removeKey.defaultPrevented && !B.get('e_docktest') && location.hash==='#/tasks/week','Tasks Backspace consumes native Back and deletes event');
+          check(removeKey.defaultPrevented && !B.get('e_docktest') && location.hash==='#/tasks/week','Tasks Backspace consumes native Back and deletes task');
           $('[data-act="undoHistoryStep"]').click();
           check(!!B.get('e_docktest'),'Tasks deletion can be undone');
           location.hash='#/calendar'; B.render(true);
@@ -400,9 +402,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         await wait();
         const cell = $('[data-all="'+day+'"]');
         cell.dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}));
-        $('.ac-create-menu [data-kind=event]').click();
+        $('.ac-create-menu [data-kind=task]').click();
         const form = $('form.entry-editor');
         form.elements.title.value = 'Тест общей карточки';
+        form.elements.place.value = 'Библиотека';
         form.querySelector('[type=submit]').click();
         await wait();
         const record = B.calData.events().find(e => e.title === 'Тест общей карточки');
@@ -422,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             guard case .success(let value) = result, value as? Bool == true else {
                 fputs("FAIL: macOS shared calendar editor \(result)\n", stderr);exit(1)
             }
-            print("PASS: WKWebView calendar context menu, create event and edit from Tasks")
+            print("PASS: WKWebView calendar context menu, create calendar task and edit from Tasks")
             self.testFocusStudio()
         }
     }

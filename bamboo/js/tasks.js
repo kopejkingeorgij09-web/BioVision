@@ -95,6 +95,7 @@ B.removeCalendarTask = t => {
 /* ---------- выборки ---------- */
 const childIds = id => [id].concat(B.projects().filter(p => p.parent === id).map(p => p.id));
 const inCal = t => S.cal === 'all' || childIds(S.cal).includes(t.proj || 'inbox');
+const plannerTaskDays = (from, to) => B.calendarView?.plannerEventDays?.(from, to, e => B.calData.isTask(e) && inCal(e)) || new Map();
 B.compareTasks = (a, b) => (a.ord ?? 1e9) - (b.ord ?? 1e9) || (a.created || 0) - (b.created || 0);
 B.tasksOnDay = date => B.tasks().filter(t => t.due === date).sort(B.compareTasks);
 const onDate = date => B.tasksOnDay(date).filter(inCal);
@@ -199,7 +200,7 @@ function dayCol(date, min, gh, activeDay, events=[]){
 function weekView(activeDay){
   const ws = B.weekStart(activeDay), days = Array.from({length: 7}, (_, i) => B.add(ws, i));
   const gh = ghosts(days[0], days[6]);
-  const events=B.calendarView?.plannerEventDays?.(days[0],days[6],inCal) || new Map();
+  const events=plannerTaskDays(days[0],days[6]);
   const withShad = (S.cal === 'all' || S.cal === 'shad') && B.shad.plan.length, cols = withShad ? 2 : 3;
   const sd = someday(), count = sd.length + (withShad ? B.shadSomeday().length : 0), rows = innerWidth < 760 ? count + 2 : Math.max(4, Math.ceil((count + 1) / cols) + 1);
   const mobilePool = withShad && innerWidth < 760;
@@ -238,7 +239,7 @@ function monthView(activeDay){
   const last = B.ymd(new Date(a.getFullYear(), a.getMonth() + 1, 0, 12));
   const from = B.weekStart(first), to = B.add(B.weekStart(last), 6), t = B.today(), cw = B.weekStart(t);
   const gh = ghosts(from, to), withShad = (S.cal === 'all' || S.cal === 'shad') && B.shad.plan.length;
-  const eventDays=B.calendarView?.plannerEventDays?.(from,to,inCal) || new Map();
+  const eventDays=plannerTaskDays(from,to);
   let cells = '';
   for (let d = from; d <= to; d = B.add(d, 1)){
     // в прошедших днях сделанные задачи сворачиваются в «✓ N», чтобы зачёркнутое не занимало клетку

@@ -368,6 +368,23 @@ function linkedPlanner() {
   return {B,page};
 }
 
+test('week and month show checkable calendar entries and count only those toward the load', () => {
+  const {B}=linkedPlanner(), day=B.today();
+  const slot={start:day+'T12:00',end:day+'T12:30'};
+  for(const [id,title,type] of [
+    ['vacuum','Пылесос','event'], ['packing','Сборы',undefined], ['travel','Дорога','event'],
+    ['gym','Зал · силовая тренировка',undefined], ['practice','Python','task'], ['errand','Пылесос','task']
+  ]) B.put('e_'+id,{...slot,id,title,type,repeat:{freq:'daily'}});
+  for(const view of ['week','month']){
+    const html=B.views.tasks.render(view);
+    assert.doesNotMatch(html,/data-id="(?:vacuum|packing|travel)"|class="pl-load"|class="pl-md (?:busy|over)"/);
+    for(const id of ['gym','practice','errand']) assert.match(html,new RegExp('data-act="acToggleTask" data-id="'+id+'"'));
+  }
+  assert.equal(B.calendarView.itemsBetween(day,day).length,6);
+  B.put('e_vacuum',{...B.get('e_vacuum'),type:'task'});
+  assert.match(B.views.tasks.render('week'),/data-act="acToggleTask" data-id="vacuum"/);
+});
+
 test('daily history retains earlier lanes and only counts work that ended complete', () => {
   const {B,page}=linkedPlanner(),day=B.today();
   const t=B.newTask({id:'proof',title:'Доказательство',due:day});

@@ -13,6 +13,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import org.json.JSONArray;
+import static org.biovision.zovlesa.WidgetPalette.Field.*;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
@@ -120,6 +121,10 @@ final class ForestPanorama {
     private record Plant(float x,float y,float depth,float height,int row) {}
 
     static Bitmap render(Context context, JSONObject snapshot, long now, boolean interrupted, int width, int height) {
+        return render(context,snapshot,now,interrupted,width,height,new WidgetPalette());
+    }
+    static Bitmap render(Context context, JSONObject snapshot, long now, boolean interrupted, int width, int height,
+                         WidgetPalette colors) {
         load(context);
         Bitmap frame = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(frame);
@@ -129,20 +134,21 @@ final class ForestPanorama {
         float gold = (1-smooth(.09,.56,sun.up))*smooth(-.14,.04,sun.up);
         double heading = sun.heading(), cos = Math.cos(heading), sin = Math.sin(heading);
         float horizon = height*.46f, foot = height*.98f;
-        int zenith = mix(0xff08152b,0xff427fa6,day);
+        int zenith = mix(colors.has(SKY)?mix(0xff08152b,colors.color(SKY,0xff427fa6),.26f):0xff08152b,colors.color(SKY,0xff427fa6),day);
         int haze = mix(mix(0xff273953,0xffcbdedb,day),0xfff0a773,gold*.85f);
         gradient(c,p,0,horizon,zenith,haze);
         Random random = new Random(14);
         if(day<.55f){
             for(int i=0;i<90;i++) {
-                p.setColor(Color.argb((int)((1-day/.55f)*(38+random.nextInt(140))),226,239,250));
+                int star=colors.color(STAR,0xffe2effa);
+                p.setColor((star&0xFFFFFF)|((int)((1-day/.55f)*(38+random.nextInt(140))*Color.alpha(star)/255f)<<24));
                 c.drawCircle(random.nextFloat()*width,random.nextFloat()*horizon*.96f,
                     (i%9==0?1.1f:.46f)*width/520f,p);
             }
         }
         if(clouds!=null){
             p.setColor(Color.WHITE);
-            p.setColorFilter(new LightingColorFilter(mix(mix(0xff233149,0xfff6f7ed,day),0xffffd09b,gold*.7f),0));
+            p.setColorFilter(new LightingColorFilter(mix(mix(0xff233149,colors.color(CLOUDS,0xfff6f7ed),day),0xffffd09b,gold*.7f),0));
             p.setAlpha((int)(76+112*day));
             wrap(c,p,clouds,heading+Math.PI*.61,.39,0,horizon*1.10f);
             p.setAlpha(255);p.setColorFilter(null);
@@ -152,16 +158,16 @@ final class ForestPanorama {
             float x=width*(.5f+(float)(bearing/(TAU*.215)));
             float altitude=(float)(Math.asin(sun.up)/(Math.PI/2));
             float y=horizon*(.88f-.73f*altitude), radius=Math.min(width,height)*.024f;
-            int fringe=mix(0xffffb16b,0xffffefb9,direct);
+            int fringe=colors.color(SUN,mix(0xffffb16b,0xffffefb9,direct));
             p.setShader(new RadialGradient(x,y,radius*(4+2*gold),
                 new int[]{Color.argb(208,Color.red(fringe),Color.green(fringe),Color.blue(fringe)),
                     (fringe&0x00ffffff)|0x44000000,fringe&0x00ffffff},new float[]{0,.32f,1},Shader.TileMode.CLAMP));
             c.drawCircle(x,y,radius*(4+2*gold),p);p.setShader(null);
-            p.setColor(mix(0xffffc887,0xfffff8db,direct));c.drawCircle(x,y,radius,p);
+            p.setColor(colors.color(SUN,mix(0xffffc887,0xfffff8db,direct)));c.drawCircle(x,y,radius,p);
         }
 
-        int far = mix(mix(0xff182940,0xff778e52,day),0xffbfa179,gold*.38f);
-        int near = mix(mix(0xff223747,0xff567148,day),0xff8a8650,gold*.32f);
+        int far = mix(mix(0xff182940,colors.color(GRASS,0xff778e52),day),0xffbfa179,gold*.38f);
+        int near = mix(mix(0xff223747,colors.has(GRASS)?mix(0xff35492f,colors.color(GRASS,0xff567148),.60f):0xff567148,day),0xff8a8650,gold*.32f);
         float turf=horizon-height*.065f;
         gradient(c,p,turf,height,far,near);
         if(ground!=null){
@@ -176,7 +182,7 @@ final class ForestPanorama {
         if(ridges!=null){
             float top=horizon-height*.26f, bottom=horizon+height*.065f;
             p.setColor(Color.WHITE);
-            p.setColorFilter(new LightingColorFilter(mix(mix(0xff3d527b,0xffe6ebda,day),0xfff6cea4,gold*.50f),0));
+            p.setColorFilter(new LightingColorFilter(mix(mix(0xff3d527b,colors.color(RIDGE,0xffe6ebda),day),0xfff6cea4,gold*.50f),0));
             wrap(c,p,ridges,heading+.62,.215,top,bottom-top);
             p.setColorFilter(null);
 
@@ -210,7 +216,8 @@ final class ForestPanorama {
             double farFromCamera = cos*sun.east + sin*sun.south;
             double slope = Math.hypot(eastOnScreen,farFromCamera*.40)/sun.up;
             float bearing = (float)Math.toDegrees(Math.atan2(farFromCamera*.40,-eastOnScreen));
-            p.setColor(Color.argb((int)(77*direct),21,34,32));
+            int shade=colors.color(SHADE,0xff152220);
+            p.setColor((shade&0xFFFFFF)|((int)(77*direct*Color.alpha(shade)/255f)<<24));
             for(Plant t:plants) {
                 float reach=(float)Math.min(width,t.height*slope);
                 c.save();c.translate(t.x,t.y);c.rotate(bearing);
@@ -219,7 +226,7 @@ final class ForestPanorama {
         }
         if(trees!=null){
             p.setColor(Color.WHITE);
-            p.setColorFilter(new LightingColorFilter(mix(mix(0xff546ca3,0xffe2e8cd,day),0xffffd69a,gold*.68f),0));
+            p.setColorFilter(new LightingColorFilter(mix(mix(0xff546ca3,colors.color(TREES,0xffe2e8cd),day),0xffffd69a,gold*.68f),0));
             Rect src=new Rect();
             RectF dst=new RectF();
             for(Plant t:plants){

@@ -9,6 +9,9 @@
         android:textColor="@color/widget_sub" android:textSize="14sp"
         android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" android:layout_marginTop="2dp"/>
         <ProgressBar android:id="@+id/study_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="8dp" android:max="1000" android:progressTint="@color/widget_accent" android:progressBackgroundTint="@color/widget_line"/>
+        <ImageView android:id="@+id/study_custom_bar" android:layout_width="match_parent"
+            android:layout_height="5dp" android:layout_marginTop="8dp" android:scaleType="fitXY"
+            android:importantForAccessibility="no" android:visibility="gone"/>
     </LinearLayout>
     <LinearLayout android:id="@+id/widget_rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical"/>
     <TextView android:id="@+id/widget_empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"

@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
+import static org.biovision.zovlesa.WidgetPalette.Field.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.time.LocalDate;
@@ -41,7 +42,7 @@ public class StudyWidget extends AppWidgetProvider {
         for(int index=0;index<TYPES.length;index++){
             final int mode=index;
             for(int id:m.getAppWidgetIds(new ComponentName(c,TYPES[mode])))
-                WidgetLayout.update(c,m,id,(w,h)->buildViews(c,mode,w,h));
+                WidgetLayout.update(c,m,id,(w,h)->buildViews(c,mode,w,h,WidgetPalette.read(c,id)));
         }
     }
     private static JSONObject saved(Context c){
@@ -54,7 +55,7 @@ public class StudyWidget extends AppWidgetProvider {
         Card(String title,String detail,String kicker,PendingIntent action){
             this.title=title;this.detail=detail;this.kicker=kicker;this.action=action;
         }
-        RemoteViews view(Context c,boolean first){
+        RemoteViews view(Context c){
             RemoteViews row=new RemoteViews(c.getPackageName(),R.layout.zov_widget_row);
             row.setTextViewText(R.id.widget_time,kicker);
             row.setViewVisibility(R.id.widget_time,kicker.isEmpty()?View.GONE:View.VISIBLE);
@@ -64,7 +65,6 @@ public class StudyWidget extends AppWidgetProvider {
             row.setViewVisibility(R.id.widget_teacher,View.GONE);
             row.setContentDescription(R.id.widget_row,kicker+" "+title+". "+detail);
             row.setOnClickPendingIntent(R.id.widget_row,action);
-            if(first)ZovWidget.emphasize(c,row);
             return row;
         }
     }
@@ -154,6 +154,9 @@ public class StudyWidget extends AppWidgetProvider {
         }
     }
     static RemoteViews buildViews(Context c,int mode,int width,int height){
+        return buildViews(c,mode,width,height,new WidgetPalette());
+    }
+    static RemoteViews buildViews(Context c,int mode,int width,int height,WidgetPalette colors){
         boolean book=mode==ALBERTS||mode==BOOKMARK,bookmark=mode==BOOKMARK,compact=height<210;
         LocalDate today=LocalDate.now();Content out=new Content();
         PendingIntent track=ZovWidget.open(c,"page",book?"tasks/alberts":"tasks/shad","");
@@ -162,8 +165,7 @@ public class StudyWidget extends AppWidgetProvider {
         if(book)reading(c,out,data.optJSONObject("alberts"),HabitWidget.day(),bookmark);
         else shad(c,out,data.optJSONObject("shad"),today,mode);
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.study_widget);
-        v.setImageViewResource(R.id.widget_symbol,new int[]{R.drawable.widget_ic_study,R.drawable.widget_ic_growth,R.drawable.widget_ic_book,R.drawable.widget_ic_calendar,R.drawable.widget_ic_bookmark}[mode]);
-        if(book)v.setInt(R.id.widget_root,"setBackgroundResource",R.drawable.widget_book_cover);
+        colors.icon(c,v,R.id.widget_symbol,new int[]{R.drawable.widget_ic_study,R.drawable.widget_ic_growth,R.drawable.widget_ic_book,R.drawable.widget_ic_calendar,R.drawable.widget_ic_bookmark}[mode]);
         int pad=ZovWidget.dp(c,compact?10:14);v.setViewPadding(R.id.widget_root,pad,pad,pad,pad);
         v.setTextViewText(R.id.widget_title,TITLES[mode]);
         v.setTextViewTextSize(R.id.widget_title,TypedValue.COMPLEX_UNIT_SP,compact?17:21);
@@ -180,10 +182,20 @@ public class StudyWidget extends AppWidgetProvider {
         v.setViewVisibility(R.id.study_bar,out.total>0?View.VISIBLE:View.GONE);
         v.setProgressBar(R.id.study_bar,1000,out.total==0?0:(int)(out.count*1000L/out.total),false);
         v.removeAllViews(R.id.widget_rows);
+        colors.header(v,book?R.drawable.widget_book_cover:R.drawable.widget_background);
+        colors.surface(v,R.id.study_metric,METRIC,R.drawable.widget_metric);
+        colors.text(v,R.id.study_value,VALUE);colors.text(v,R.id.study_label,CAPTION);
+        v.setViewVisibility(R.id.study_custom_bar,View.GONE);
+        if(out.total>0&&(colors.has(PROGRESS)||colors.has(TRACK))){
+            v.setViewVisibility(R.id.study_bar,View.GONE);
+            v.setViewVisibility(R.id.study_custom_bar,View.VISIBLE);
+            v.setImageViewBitmap(R.id.study_custom_bar,progressImage(c,colors,out.count/(float)out.total));
+        }
         WidgetLayout layout=new WidgetLayout(c,v,width,height);
         int shown=0;
         for(Card item:out.cards){
-            RemoteViews row=item.view(c,shown==0);
+            RemoteViews row=item.view(c);
+            colors.row(row,shown==0);
             if(!layout.fits(row))break;
             v.addView(R.id.widget_rows,row);if(++shown==6)break;
         }
@@ -194,6 +206,17 @@ public class StudyWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.widget_empty,out.empty);
         return v;
     }
+    private static android.graphics.Bitmap progressImage(Context c,WidgetPalette colors,float fraction){
+        var image=android.graphics.Bitmap.createBitmap(256,12,android.graphics.Bitmap.Config.ARGB_8888);
+        var canvas=new android.graphics.Canvas(image);
+        var paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(colors.color(TRACK,c.getColor(R.color.widget_line)));
+        canvas.drawRoundRect(0,0,256,12,6,6,paint);
+        paint.setColor(colors.color(PROGRESS,c.getColor(R.color.widget_accent)));
+        if(fraction>0)canvas.drawRoundRect(0,0,256*Math.min(1,fraction),12,6,6,paint);
+        return image;
+    }
+    @Override public void onDeleted(Context c,int[] ids){WidgetPalette.remove(c,ids);}
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){refresh(c);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){refresh(c);}
 }

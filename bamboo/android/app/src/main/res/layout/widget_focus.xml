@@ -1,5 +1,11 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/focus_root" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="12dp" android:orientation="vertical" android:background="@drawable/widget_focus_field">
-  <TextView android:id="@+id/focus_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:textColor="#D3E2CB" android:textSize="16sp" android:text="Фокус"/>
-  <TextView android:id="@+id/focus_clock" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFFCF2" android:includeFontPadding="false" android:fontFamily="sans-serif-light" android:textSize="38sp" android:text="25:00"/>
-  <TextView android:id="@+id/focus_details" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#DEEBDA" android:textSize="13sp" android:maxLines="4"/>
-</LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/focus_root"
+  android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_focus_background">
+  <ImageView android:id="@+id/focus_art" android:layout_width="125dp" android:layout_height="90dp"
+    android:layout_gravity="bottom|end" android:layout_marginEnd="9dp" android:layout_marginBottom="7dp"
+    android:src="@drawable/widget_focus_art" android:importantForAccessibility="no"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:padding="12dp" android:orientation="vertical">
+    <TextView android:id="@+id/focus_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:textColor="#D3E2CB" android:textSize="16sp" android:text="Фокус"/>
+    <TextView android:id="@+id/focus_clock" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFFCF2" android:includeFontPadding="false" android:fontFamily="sans-serif-light" android:textSize="38sp" android:text="25:00"/>
+    <TextView android:id="@+id/focus_details" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#DEEBDA" android:textSize="13sp" android:maxLines="4"/>
+  </LinearLayout>
+</FrameLayout>

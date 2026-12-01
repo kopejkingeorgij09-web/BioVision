@@ -7,7 +7,7 @@ from pathlib import Path
 COMPARISON = 'adaptive text reflow; original PDF text checked exactly'
 SCOPE = (
     'Exact text-layer roundtrip on every PDF page. Adaptive text rejoins print wraps '
-    'and places floating section numbers before their headings. Every source line '
+    'and places floating section numbers before their headings. Gaps in the source are marked. Every source line '
     'is accounted for by native text or an original-page graphic crop.'
 )
 END = re.compile(r'([\w−-]+)([-\u00ad])[^\S\n]*$')
@@ -17,7 +17,7 @@ START_MARKUP = re.compile(r'^(?:[^\S\n]|<[^>]+>)*')
 
 
 def read_rules():
-    keep, skip, links = set(), set(), {}
+    keep, skip, gaps, links = set(), set(), set(), {}
     for line in Path(__file__).with_name('alberts-wraps.txt').read_text().splitlines():
         if line.startswith('#') or not line:
             continue
@@ -26,13 +26,15 @@ def read_rules():
             keep.add(fields[0])
         elif action == 'skip':
             skip.add(fields[0])
+        elif action == 'gap':
+            gaps.add(fields[0])
         else:
             right, token = fields
             links[action] = (right, token)
-    return keep, skip, links
+    return keep, skip, gaps, links
 
 
-KEEP, SKIP, CONTINUATIONS = read_rules()
+KEEP, SKIP, GAPS, CONTINUATIONS = read_rules()
 
 
 def strip_leading_markup(line):
@@ -81,6 +83,15 @@ def reflow_chapter(chapter, with_markup=True):
             for i, line_number in enumerate(source['lines']):
                 locations[f'{source["page"]}:{source["block"]}:{line_number}'] = (lines, rich, i)
             entries.append((topic if block is title else None, block, lines, rich, section_line))
+
+    for key in GAPS & locations.keys():
+        lines, rich, i = locations[key]
+        match = END.search(lines[i])
+        if not match:
+            raise ValueError(f'Expected a broken line at {key}')
+        lines[i] = lines[i][:match.start(2)] + '…'
+        if rich is not None:
+            rich[i] = re.sub(r'-[^\S\n]*' + END_MARKUP, '…', rich[i])
 
     for left_key, (right_key, token) in CONTINUATIONS.items():
         if left_key not in locations and right_key not in locations:

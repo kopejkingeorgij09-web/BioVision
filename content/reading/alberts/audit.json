@@ -8,13 +8,13 @@
   "proseAndCaptionCharactersChecked": 1719869,
   "failures": 0,
   "textComparison": "adaptive text reflow; original PDF text checked exactly",
-  "scope": "Exact text-layer roundtrip on every PDF page. Adaptive text rejoins print wraps and places floating section numbers before their headings. Every source line is accounted for by native text or an original-page graphic crop.",
+  "scope": "Exact text-layer roundtrip on every PDF page. Adaptive text rejoins print wraps and places floating section numbers before their headings. Gaps in the source are marked. Every source line is accounted for by native text or an original-page graphic crop.",
   "sourceIssues": [
     "The supplied PDF ends mid-bibliographic-entry on PDF page 796 (printed page 813).",
     "The supplied preliminary edition has inconsistent page references and unfinished publication metadata."
   ],
   "dataSha256": {
-    "chapter-2.json": "d3cc0eae869446e6f7104aff269434f477b4b11f4d089a10ed72540cd6d31761",
+    "chapter-2.json": "4727323d0bc73cf45aba88df3a5f336ea71bb36053da255dc87b38dd96966303",
     "chapter-5.json": "b6a6ae5597451f110963b1953b172bf5f2d86f10e7ea9aafe4e577d995f49870",
     "chapter-7.json": "7a483066270e200f6fd0537abc28c00d3d2aceed6b21ff7ee5f01711ecf14a3c",
     "chapter-0.json": "352cfb851004695cd72dc027e52ed400d647aa257d0b50ed6735559838015ee5",
@@ -23,7 +23,7 @@
     "chapter-3.json": "edfeca3cb69643886cb4b49fc0dd8d0209534836c44f1a0311eb8c69cd298c5a",
     "chapter-1.json": "98772d42c382a3f346f7dd27755044815bf4a9fd3d86d997a2636431e5a6add1",
     "verbatim.json": "e7dc03c2c4e15fef9e464a1c57f0a18fd487e645738a940dd35151e487b5e279",
-    "search.json": "1003cfec1f32037278e7874d12042732030cb0417e3440178555597d2e903814"
+    "search.json": "205038c6f62fc0fca855d4f66d0cdb8c75cebd135ed507d019112fbbff451637"
   },
   "sourceTextLinesTotal": 27680,
   "nativeTextBlocksVerified": 4558,

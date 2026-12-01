@@ -16,12 +16,14 @@
     "work": "Champagne Castle 1 — фактура и контур горного массива, облачный покров"
   },
   {
+    "kind": "audio",
     "title": "Лесной ручей",
     "author": "Зов леса",
     "work": "Синтезированный стереозвук текущей воды",
     "license": "Оригинальный звук приложения"
   },
   {
+    "kind": "audio",
     "title": "Дождь",
     "author": "alex36917",
     "url": "https://freesound.org/people/alex36917/sounds/524605/",
@@ -31,6 +33,7 @@
     "editor": "Porrumentzio (Blanket)"
   },
   {
+    "kind": "audio",
     "title": "Камин",
     "author": "ezwa",
     "url": "https://soundbible.com/1543-Fireplace.html",
@@ -39,6 +42,7 @@
     "work": "Fireplace"
   },
   {
+    "kind": "audio",
     "title": "Лес",
     "author": "kvgarlic",
     "url": "https://freesound.org/people/kvgarlic/sounds/156826/",
@@ -48,6 +52,7 @@
     "editor": "Porrumentzio (Blanket)"
   },
   {
+    "kind": "audio",
     "title": "Океан",
     "author": "Luftrum",
     "url": "https://freesound.org/people/Luftrum/sounds/48412/",
@@ -57,6 +62,7 @@
     "editor": "Porrumentzio (Blanket)"
   },
   {
+    "kind": "audio",
     "title": "Ветер",
     "author": "Félix Blume",
     "url": "https://freesound.org/people/felix.blume/sounds/217506/",
@@ -66,6 +72,7 @@
     "editor": "Porrumentzio (Blanket)"
   },
   {
+    "kind": "audio",
     "title": "Кофейня",
     "author": "stephan",
     "url": "https://soundbible.com/1664-Restaurant-Ambiance.html",

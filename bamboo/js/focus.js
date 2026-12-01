@@ -2,27 +2,18 @@
 // without overwriting each other's documents. Only one successor advances a given state.
 (function(){
 const {esc,icon}=B, minute=60000;
-const scenes={amber_evening:'Янтарный вечер',forest:'Лес',lake_dawn:'Рассвет у озера',alpine_snow:'Альпийский снег',
-  carina:'Космические скалы',quintet:'Квинтет Стефана',polar_night:'Полярная ночь',sea_glass:'Морское стекло',
-  tea_garden:'Чайный сад',terracotta:'Терракота'};
 const channels={rain:'Дождь',fireplace:'Камин',forest:'Лес',brown:'Коричневый шум',white:'Белый шум',ocean:'Океан',wind:'Ветер',cafe:'Кофейня',stream:'Лесной ручей'};
-const defaults={mode:'timer',work:25,short:5,long:15,every:4,scene:'amber_evening',dayScene:'lake_dawn',
-  nightScene:'amber_evening',masterVolume:70,warmth:56,autoScene:false,card:'',sound:false,chime:true,notify:false,chimeVolume:70,rain:35,fireplace:20,
+const defaults={mode:'timer',work:25,short:5,long:15,every:4,masterVolume:70,warmth:56,card:'',sound:false,chime:true,notify:false,chimeVolume:70,rain:35,fireplace:20,
   species:'mixed',strict:false};
 function pref(k){
   const base=defaults[k] ?? 0,raw=B.get('focuspref_'+k)?.value ?? B.cfg().pomo?.[k] ?? base;
   if(k==='mode')return raw==='pomo'?'pomo':'timer';
-  if(k==='scene'||k==='dayScene'||k==='nightScene')return Object.hasOwn(scenes,raw)?raw:base;
   if(k.startsWith('mute_'))return raw===true;
   if(typeof base==='boolean')return raw===true;
   if(typeof base!=='number')return typeof raw==='string'?raw:base;
   if(k==='work')return Number.isFinite(Number(raw))?B.clamp(Math.round(Number(raw)),20,120):base;
   const volume=['masterVolume','warmth','chimeVolume'].includes(k)||Object.hasOwn(channels,k);
   return Number.isFinite(Number(raw))?B.clamp(Math.round(Number(raw)),volume?0:1,volume?100:k==='every'?20:180):base;
-}
-function activeScene(){
-  const hour=new Date().getHours();
-  return pref(pref('autoScene')?(hour>=7 && hour<19?'dayScene':'nightScene'):'scene');
 }
 const set=(k,value)=>B.put('focuspref_'+k,{value});
 const duration=k=>Math.max(1,Math.min(180,Number(pref(k))||defaults[k]))*minute;
@@ -318,7 +309,7 @@ function widgetSnapshot(){
   const now=Date.now(),s=current()?.timer, day=B.today(), list=sessions(now);
   return {title:s?.title || (s?.phase==='break'?'Перерыв':'Фокус'),until:s?.running?s.until:0,strictSince:strictSince(),notify:pref('notify'),
     chime:pref('chime') && pref('chimeVolume')>0,
-    clock:format(s?.running?0:s?.left ?? duration('work')),scene:activeScene(),
+    clock:format(s?.running?0:s?.left ?? duration('work')),scene:'forest',
     plan:activeCards().slice(0,3).map(c=>c.title.slice(0,150)),
     week:Array.from({length:7},(_,i)=>list.filter(x=>x.day===B.add(day,i-6)).reduce((n,x)=>n+x.minutes,0))};
 }
@@ -384,7 +375,6 @@ function offerDepth(now){
   const tree=forestModel(now).pending.find(t=>!offeredDepth.has(t.id));
   if(tree)openDepth(tree);
 }
-let lastScene='';
 function tick(){
   const s=current()?.timer,now=Date.now(),done=expired(s,now);
   const time=format(s?remaining(s,now):duration('work'));
@@ -392,13 +382,7 @@ function tick(){
   const line=document.querySelector('[data-focus-progress]');
   if(line)line.value=s?B.clamp(1-remaining(s,now)/s.total,0,1):0;
   if(isStudio())updateGrowingTree(now);
-  const scene=activeScene();
-  if(scene!==lastScene){
-    lastScene=scene;
-    const room=document.querySelector('.focus-room');
-    if(room && room.dataset.scene!==scene)B.render();
-    syncWidget();
-  }else if(window.ZovDesktop && widgetDay!==B.today())syncWidget();
+  if(window.ZovDesktop && widgetDay!==B.today())syncWidget();
   updateNative(s&&!done?(s.running?'':'Ⅱ ')+time:'');
   offerDepth(now);
   if(!done){lastEnded='';return;}
@@ -437,11 +421,11 @@ function miniPlayer(){
       <strong>${esc(folded)}</strong>${symbol('sliders')}</summary>
       <section class="fr-pop"><div class="fr-card-heading"><h3>Быстрый микшер</h3>${iconButton('focusAudioReset','Сбросить воспроизведение фона','repeat')}</div>
         ${keys.map(k=>fader(k,channels[k],true)).join('')}
-        <a class="fr-pop-link" href="#/board/focus/customize">Весь микшер и темы ${icon('arrow')}</a>
+        <a class="fr-pop-link" href="#/board/focus/customize">Открыть микшер ${icon('arrow')}</a>
       </section></details>
     ${iconButton('focusAudioReset','Сбросить фон к началу','repeat')}</div>`;
 }
-let groveDay='', groveExpanded=false;
+let groveDay='', lastGroveDay='', groveExpanded=false;
 const bySpecies=id=>planting.species.find(species=>species.id===id) || planting.species[0];
 const visibleTrees=forest=>groveDay?forest.trees.filter(tree=>tree.day===groveDay):forest.trees;
 const forestTime=minutes=>minutes<60?minutes+' мин':Math.floor(minutes/60)+' ч'+(minutes%60?' '+minutes%60+' мин':'');
@@ -450,13 +434,19 @@ function speciesMark(id){
   return `<span class="gr-species-mark" data-species="${esc(id)}" aria-hidden="true">${icon(bySpecies(id).conifer?'tree':'leaf')}</span>`;
 }
 B.acts.focusGroveScope=el=>{
-  groveDay=el.dataset.scope==='day'?(groveDay||B.today()):'';
+  groveDay=el.dataset.scope==='day'?(lastGroveDay||B.today()):'';
   B.render(true);
 };
+function chooseGroveDay(day){
+  if(!day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day>B.today() || B.ymd(B.parse(day))!==day)return;
+  lastGroveDay=groveDay=day;
+  B.render(true);
+}
+B.acts.focusGroveDay=el=>chooseGroveDay(el.dataset.day);
 B.inputs.focusGroveDate=(el,event)=>{
   if(event.type!=='change')return;
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(el.value) || !el.validity.valid){el.value=groveDay;return;}
-  groveDay=el.value;B.render(true);
+  if(el.value && el.validity.valid)chooseGroveDay(el.value);
+  el.value=groveDay;
 };
 B.acts.focusGroveExpand=()=>{groveExpanded=!groveExpanded;B.render(true);};
 B.acts.focusDuration=()=>{
@@ -506,27 +496,72 @@ B.acts.focusBuySeedling=async el=>{
     B.persistLocal();B.closeSheet?.();B.toast('Новая посадка · '+item.name);
   }finally{buyingSeedling=false;}
 };
+function groveDayJournal(completed,trees){
+  const today=B.today(), first=B.weekStart(groveDay), days=Array.from({length:7},(_,i)=>B.add(first,i));
+  const minutesByDay=new Map(), forDay=[];
+  for(const session of completed){
+    minutesByDay.set(session.day,(minutesByDay.get(session.day)||0)+session.minutes);
+    if(session.day===groveDay)forDay.push(session);
+  }
+  const maxMinutes=Math.max(1,...days.map(day=>minutesByDay.get(day)||0));
+  const healthy=trees.filter(t=>!t.withered), rated=healthy.filter(t=>t.depth!=null);
+  const meanDepth=rated.length?B.num(rated.reduce((sum,t)=>sum+t.depth,0)/rated.length,1):'';
+  const planted=new Map(trees.map(t=>[t.id,t]));
+  const rows=forDay.map(s=>{
+    const tree=planted.get(s.id), name=tree?bySpecies(tree.species).name:'';
+    const detail=[s.title?name:'',tree?.depth?'Глубина '+tree.depth+'/5':''].filter(Boolean).join(' · ');
+    return {at:s.at,title:s.title||name||'Сеанс фокуса',detail,value:forestTime(s.minutes)};
+  });
+  for(const tree of trees){
+    if(tree.purchased || tree.withered)rows.push({at:tree.at,title:bySpecies(tree.species).name,
+      detail:tree.purchased?'Посадка за монеты':'Сеанс прерван',value:tree.purchased?'+1 дерево':'Саженец увял'});
+  }
+  rows.sort((a,b)=>b.at-a.at);
+  const lastSession=completed.at(-1), nextWeek=B.add(groveDay,7);
+  const weekLabel=B.fmtS(first)+' – '+B.fmtS(days[6])+(days[6].slice(0,4)!==today.slice(0,4)?' '+days[6].slice(0,4):'');
+  const metric=(label,value)=>`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  return `<div class="gr-days-tools"><div class="gr-days-week">
+    <button type="button" data-act="focusGroveDay" data-day="${B.add(groveDay,-7)}" aria-label="Предыдущая неделя">${icon('left')}</button>
+    <strong>${weekLabel}</strong>
+    <button type="button" data-act="focusGroveDay" data-day="${nextWeek>today?today:nextWeek}" aria-label="Следующая неделя" ${days.includes(today)?'disabled':''}>${icon('right')}</button>
+    </div><div class="gr-days-jump">${groveDay!==today?`<button type="button" data-act="focusGroveDay" data-day="${today}">Сегодня</button>`:''}
+    <input type="date" data-in="focusGroveDate" aria-label="Выбрать дату" max="${today}" value="${groveDay}"></div></div>
+    <div class="gr-days-chart" role="group" aria-label="Время в фокусе по дням недели">${days.map((day,i)=>{
+      const minutes=minutesByDay.get(day)||0, label=B.fmtW(day)+', '+forestTime(minutes);
+      const chartTime=minutes>=100?B.num(minutes/60,1)+' ч':minutes+' мин';
+      return `<button type="button" class="gr-days-column" data-act="focusGroveDay" data-day="${day}" aria-pressed="${day===groveDay}" aria-label="${label}" title="${label}" ${day===today?'aria-current="date"':''} ${day>today?'disabled':''}>
+        <span class="gr-days-number">${B.WD[i]} <b>${Number(day.slice(-2))}</b></span>
+        <span class="gr-days-track" aria-hidden="true"><i style="height:${minutes?Math.max(3,minutes/maxMinutes*100):0}%"></i></span>
+        <span class="gr-days-mins">${minutes?chartTime:'—'}</span></button>`;
+    }).join('')}</div>
+    <div class="gr-days-summary"><h3>${groveDay===today?'Сегодня, ':''}${B.fmt(groveDay)}</h3>
+      <dl>${metric('В фокусе',forestTime(minutesByDay.get(groveDay)||0))}${metric('Сеансов',forDay.length)}${metric('Деревьев',healthy.length)}${rated.length?metric('Глубина',meanDepth+'<small> / 5</small>'):''}</dl>
+    </div>
+    ${rows.length?`<details class="gr-days-log" data-fold="grove-day-log"><summary>События дня ${icon('right')}</summary><ol>${rows.map(r=>`<li><time datetime="${new Date(r.at).toISOString()}">${B.hm(r.at)}</time>
+      <span><b>${esc(r.title)}</b>${r.detail?`<small>${esc(r.detail)}</small>`:''}</span><strong>${esc(r.value)}</strong></li>`).join('')}</ol></details>`:
+      `<div class="gr-days-empty"><span>В этот день сеансов и посадок пока нет.</span>${lastSession && lastSession.day!==groveDay?`<button type="button" data-act="focusGroveDay" data-day="${lastSession.day}">Последний сеанс · ${B.fmtS(lastSession.day)} ${icon('right')}</button>`:''}</div>`}`;
+}
 function grovePlot(forest){
-  const trees=visibleTrees(forest), healthy=trees.filter(tree=>!tree.withered);
-  const minutes=healthy.reduce((total,tree)=>total+tree.minutes,0), withered=trees.length-healthy.length;
-  const growing=activeSapling(Date.now());
-  const empty=!trees.length&&!growing;
-  return `<section class="gr-plot" aria-label="Лес по сеансам фокуса">
+  const trees=visibleTrees(forest), healthy=trees.filter(tree=>!tree.withered), completed=sessions();
+  const minutes=completed.reduce((total,s)=>total+s.minutes,0), withered=trees.length-healthy.length;
+  const empty=!trees.length&&!activeSapling(Date.now());
+  return `<section class="gr-plot" data-daily="${!!groveDay}" aria-label="Лес по сеансам фокуса">
     <header class="gr-plot-head"><h2>${groveDay?'Лес за день':'Мой лес'}</h2>
       <div class="gr-scope" role="group" aria-label="Период леса">
         ${act('focusGroveScope','Всё время','','',`data-scope="all" aria-pressed="${!groveDay}"`)}
         ${act('focusGroveScope','По дням','','',`data-scope="day" aria-pressed="${!!groveDay}"`)}</div></header>
+    <div class="gr-days" ${groveDay?'':'hidden'}>${groveDay?groveDayJournal(completed,trees):''}</div>
     <div class="gr-viewport"><div class="gr-stage" data-focus-grove></div>
-      ${groveDay?`<input class="gr-date" type="date" data-in="focusGroveDate" aria-label="Дата посадок" max="${B.today()}" value="${groveDay}">`:''}
       <button type="button" class="gr-expand" data-act="focusGroveExpand" aria-pressed="${groveExpanded}" aria-label="${groveExpanded?'Свернуть лес':'Развернуть лес'}" title="${groveExpanded?'Свернуть лес':'Развернуть лес'}">${icon(groveExpanded?'shrink':'expand')}</button>
+      ${zoomControl()}
       <span class="gr-orbit" aria-hidden="true">${icon('repeat')} Потяни, чтобы повернуть</span>
     </div>
-    <div class="gr-plot-foot"><div class="gr-totals" aria-label="Итоги за выбранный период">
+    ${groveDay?'':`<div class="gr-plot-foot"><div class="gr-totals" aria-label="Итоги за выбранный период">
       <div>${icon('tree')}<span><small>Выращено</small><b>${healthy.length}</b></span></div>
       <div>${icon('timer')}<span><small>В фокусе</small><b>${forestTime(minutes)}</b></span></div>
       ${withered?`<div>${icon('leaf')}<span><small>Засохло</small><b>${withered}</b></span></div>`:''}</div>
       ${act('focusWeek','Неделя','chart','gr-week')}</div>
-    ${empty?`<p class="gr-empty">${groveDay?'За этот день посадок пока нет.':'Заверши сеанс, чтобы вырастить первое дерево.'}</p>`:''}
+      ${empty?`<p class="gr-empty">Заверши сеанс, чтобы вырастить первое дерево.</p>`:''}`}
   </section>`;
 }
 function studio(){
@@ -564,12 +599,6 @@ function studio(){
 function custom(){
   const mixes=B.list('focusmix_').filter(m=>m?.id && m.name).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
   return `<div class="fr-custom">
-    <section class="fr-panel fr-look"><header class="fr-card-heading"><h2>Темы</h2>
-      <button class="fr-text" type="button" data-act="focusSchedule" title="Смена темы по времени">${icon(pref('autoScene')?'sun':'clock')} ${pref('autoScene')?'По времени':'Вручную'}</button></header>
-      <div class="fr-gallery">${Object.entries(scenes).map(([k,name])=>`<button class="fr-scene" type="button" data-act="focusScene" data-scene="${k}" aria-pressed="${activeScene()===k}" style="--thumb:url('focus/scenes/thumbs/${k}.jpg?v=1')"><span>${esc(name)}</span>${activeScene()===k?icon('check'):''}</button>`).join('')}</div>
-      <button type="button" class="fr-credit" data-act="focusCredits">Авторы записей и фотографий</button>
-      ${B.music?.pill() || ''}
-    </section>
     <section class="fr-panel fr-mixer"><header class="fr-card-heading"><h2>Микшер</h2><div class="fr-small-controls">${act('focusSound',soundPlaying()?'Пауза':'Слушать',soundPlaying()?'pause':'play','fr-small-play')+iconButton('focusAudioReset','Сбросить воспроизведение фона','repeat')}</div></header>
       <div class="fr-presets"><label><span>Микс</span><select aria-label="Выбрать звуковой микс" data-in="focusPreset">
         <option value="">Текущий микс</option><optgroup label="Готовые миксы">${options(Object.fromEntries(Object.entries(presets).map(([k,p])=>['base:'+k,p.name])),'')}</optgroup>
@@ -577,28 +606,28 @@ function custom(){
         ${iconButton('focusMixSheet','Сохранить микс или изменить коллекцию','plus')}</div>
       <div class="fr-channel-grid">${Object.entries(channels).map(([k,title])=>channelAvailable(k)?fader(k,title):
         act('focusUnlockSound',title+' · '+sounds[0].price+' монет','lock','fr-locked-channel','data-sound="stream"')).join('')}</div>
+      ${audioError?`<p class="fr-audio-error" role="status">${esc(audioError)}</p>`:''}
+    </section>
+    <section class="fr-panel fr-sound-settings" aria-label="Настройки звука"><header class="fr-card-heading"><h2>Звучание</h2></header>
       <div class="fr-master">${fader('masterVolume','Общая громкость')+fader('warmth','Теплота звука')}</div>
       <div class="fr-mixer-foot">${act('focusSignal','Сигнал завершения','bell','fr-text')+act('focusChime','Прослушать','play','fr-text')}</div>
-      ${audioError?`<p class="fr-audio-error" role="status">${esc(audioError)}</p>`:''}
+      ${B.music?.pill() || ''}
+      <button class="fr-credit" type="button" data-act="focusCredits">Авторы звуков</button>
     </section></div>`;
 }
 let legacyRoute='';
 function render(){
-  const section=location.hash.split('/')[3] || 'studio', scene=activeScene(), view=subpage(), route=location.hash;
+  const section=location.hash.split('/')[3] || 'studio', view=subpage(), route=location.hash;
   if(['week','plan'].includes(section) && legacyRoute!==route){
     legacyRoute=route;
     setTimeout(()=>{if(location.hash===route)(section==='week'?B.acts.focusWeek:B.acts.focusPlan)();},0);
   }else if(!['week','plan'].includes(section))legacyRoute='';
-  const space=scene==='carina'||scene==='quintet';
-  const full=`url('focus/scenes/${scene}.jpg?v=1')`;
-  const previewImage=space?`url('focus/scenes/preview/${scene}.jpg?v=1')`:full;
-  return `<section class="focus-room" aria-labelledby="focus-heading" data-scene="${scene}" data-view="${view}" style="--scene-image:${full};--scene-preview:${previewImage}">
+  return `<section class="focus-room" aria-labelledby="focus-heading" data-view="${view}">
     <header class="fr-top"><h1 id="focus-heading">${view==='studio'?'Лес фокуса':'Атмосфера'}</h1>
       <nav class="fr-nav" aria-label="Разделы фокуса">
-      <a href="#/board/focus/studio" ${view==='studio'?'aria-current="page"':''}>${icon('tree')} Студия</a>
+      <a href="#/board/focus/studio" ${view==='studio'?'aria-current="page"':''}>${icon('tree')} Поляна</a>
       <a href="#/board/focus/customize" ${view==='customize'?'aria-current="page"':''}>${symbol('sliders')} Атмосфера</a></nav>
-      ${view==='studio'?`<button class="gr-wallet" type="button" data-act="focusNursery" title="Монеты · открыть питомник" aria-label="Питомник, монет ${planting.model().coins}">${coinMark}<b>${planting.model().coins}</b></button>`:
-        `<span class="fr-location">${icon('img')}${esc(scenes[scene])}</span>`}</header>
+      ${view==='studio'?`<button class="gr-wallet" type="button" data-act="focusNursery" title="Монеты · открыть питомник" aria-label="Питомник, монет ${planting.model().coins}">${coinMark}<b>${planting.model().coins}</b></button>`:''}</header>
     ${view==='studio'?studio():custom()}</section>`;
 }
 
@@ -641,6 +670,14 @@ function refresh(room){
 }
 
 let groveNode,groveHandle,groveFrame;
+function zoomControl(){
+  return `<label class="gr-zoom" title="Масштаб леса"><span aria-hidden="true">−</span><input type="range" min="0" max="100" step="1" value="${groveHandle?.getZoom()??50}" data-in="groveZoom" aria-label="Масштаб леса"><span aria-hidden="true">+</span></label>`;
+}
+function showZoom(value){
+  const slider=groveNode?.parentElement?.querySelector('[data-in="groveZoom"]');
+  if(slider)slider.value=String(value);
+}
+B.inputs.groveZoom=el=>groveHandle?.setZoom(Number(el.value));
 function activeSapling(now){
   const s=current()?.timer;
   if(s?.phase!=='work' || !s.species || s.total<20*minute || expired(s,now) || groveDay && groveDay!==B.today())return null;
@@ -655,9 +692,9 @@ function mountGrove(){
   if(node!==groveNode)unmountGrove();
   if(!node || !window.FocusGrove)return;
   const now=Date.now(),forest=planting.model(now);
-  groveFrame={trees:visibleTrees(forest),selected:forest.selected,active:activeSapling(now),location:B.groveLocation?.current()};
+  groveFrame={trees:visibleTrees(forest),totalTrees:forest.trees.length,selected:forest.selected,active:activeSapling(now),location:B.groveLocation?.current()};
   if(groveHandle)groveHandle.update(groveFrame);
-  else{groveNode=node;groveHandle=window.FocusGrove.mount(node,groveFrame);}
+  else{groveNode=node;groveHandle=window.FocusGrove.mount(node,groveFrame,showZoom);}
 }
 function updateGrowingTree(now){
   if(!groveHandle || !groveFrame.active)return;
@@ -737,11 +774,6 @@ B.acts.focusSound=async()=>{
 };
 B.acts.focusAudioReset=()=>{setTransport(false,true);B.toast('Воспроизведение сброшено');};
 B.acts.focusMute=el=>{const k=el.dataset.key;if(Object.hasOwn(channels,k))set('mute_'+k,!pref('mute_'+k));};
-B.acts.focusScene=el=>{
-  const scene=el.dataset.scene;if(!Object.hasOwn(scenes,scene))return;
-  if(pref('autoScene'))set('autoScene',false);
-  set('scene',scene);
-};
 B.acts.focusChime=async()=>{await unlock();if(unlocked)await playChime();};
 function input(key,title,max,min=1){
   return `<label class="field">${title}<input type="number" min="${min}" max="${max}" value="${pref(key)}" data-key="${key}" data-in="focusPref"></label>`;
@@ -767,12 +799,6 @@ B.acts.focusSignal=()=>{
     ${canNotify?togglePref('notify','Показывать системное уведомление'):''}
     </div><div class="fr-sheet-foot"><button class="btn" data-act="focusChime">${icon('play')} Прослушать</button><button class="btn primary" data-act="closeSheet">Готово</button></div>`);
 };
-B.acts.focusSchedule=()=>{
-  B.sheet(`<h2>Смена темы</h2>${togglePref('autoScene','Менять тему утром и вечером')}
-    <div class="fr-sheet-fields">${[['dayScene','С 07:00'],['nightScene','С 19:00']].map(([k,title])=>
-      `<label class="field">${title}<select data-in="focusPref" data-key="${k}">${options(scenes,pref(k))}</select></label>`).join('')}</div>
-    <div class="fr-sheet-foot"><button class="btn primary" data-act="closeSheet">Готово</button></div>`);
-};
 B.acts.focusWeek=el=>{
   const today=B.today(),days=Array.from({length:7},(_,i)=>B.add(today,i-6));
   const chosen=days.includes(el?.dataset.day)?el.dataset.day:today,week=sessions().filter(s=>days.includes(s.day)),forDay=week.filter(s=>s.day===chosen);
@@ -794,7 +820,7 @@ function boardSession(){
     <strong class="bd-session-clock" data-focus-clock>${format(left)}</strong>
     ${done?'':`<button type="button" class="btn sm" data-act="focusToggle">${icon(s.running?'pause':'play')}${s.running?'Пауза':'Продолжить'}</button>`}
     ${pending?`<button type="button" class="btn sm" data-act="focusRate" data-id="${esc(s.id)}">Оценить фокус</button>`:''}
-    <a class="btn sm" href="#/board/focus/studio">В студию ${icon('arrow')}</a>
+    <a class="btn sm" href="#/board/focus/studio">На поляну ${icon('arrow')}</a>
   </section>`;
 }
 B.acts.focusPlan=()=>{
@@ -863,10 +889,10 @@ B.acts.focusMixDelete=el=>{B.historyToast('Микс удалён',()=>B.put('foc
 let creditRows;
 B.acts.focusCredits=async()=>{
   try{
-    if(!creditRows){const response=await fetch('focus/credits.json?v=4');if(!response.ok)throw Error();creditRows=await response.json();}
+    if(!creditRows){const response=await fetch('focus/credits.json?v=5');if(!response.ok)throw Error();creditRows=await response.json();}
     const ref=(name,url)=>/^https?:\/\//i.test(url)?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`:esc(name);
-    B.sheet(`<section aria-labelledby="focus-media-credits"><h2 id="focus-media-credits">Авторы записей и фотографий</h2><p class="hint">Звуковые записи адаптированы для непрерывного воспроизведения. Фотографии кадрированы под формат сцен.</p><dl class="fr-credits">
-      ${creditRows.map(c=>`<dt>${ref(c.title,c.url)}</dt><dd>${esc(c.work || c.title)} · ${esc(c.author)}${c.editor?' · монтаж — '+esc(c.editor):''} · ${ref(c.license,c.licenseUrl)}</dd>`).join('')}</dl></section>`);
+    B.sheet(`<section aria-labelledby="focus-media-credits"><h2 id="focus-media-credits">Авторы звуков</h2><p class="hint">Звуковые записи адаптированы для непрерывного воспроизведения.</p><dl class="fr-credits">
+      ${creditRows.filter(c=>c.kind==='audio').map(c=>`<dt>${ref(c.title,c.url)}</dt><dd>${esc(c.work || c.title)} · ${esc(c.author)}${c.editor?' · монтаж — '+esc(c.editor):''} · ${ref(c.license,c.licenseUrl)}</dd>`).join('')}</dl></section>`);
   }catch{B.toast('Не удалось открыть сведения об авторах');}
 };
 B.inputs.focusPref=async(el,ev)=>{

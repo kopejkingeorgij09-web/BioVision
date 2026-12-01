@@ -446,6 +446,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         check(!document.querySelector('a[href="#/forest"]'), 'legacy forest navigation removed');
         check(B.groveLocation.current().latitude > 0, 'solar location available');
         B.render(true);
+        const zoom=$('[data-in=groveZoom]');
+        check(zoom && zoom.type==='range', 'zoom control');
+        zoom.value='72'; zoom.dispatchEvent(new Event('input',{bubbles:true})); B.render(true);
+        check(zoom.value==='72', 'zoom survives refresh');
         check(grove === $('[data-focus-grove] canvas'), 'camera survives timer refresh');
         B.saveTask(B.newTask({id:'focus-link-check',title:'Дело для фокуса',due:B.today()}));
         location.hash='#/board'; B.render(true);
@@ -477,12 +481,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         check($('.fr-quick').open && $('.fr-pop input[type=range]'), 'quick mixer');
         location.hash = '#/board/focus/customize';
         B.render(true);
-        check(document.querySelectorAll('.fr-gallery [data-scene]').length === 10, 'all themes');
-        const gallery=$('.fr-gallery'), space=$('.fr-scene[data-scene=carina]');
-        space.click();
-        click('.fr-channel-grid [data-act=focusMute]');
-        B.render(true);
-        check(gallery===$('.fr-gallery') && space===$('.fr-scene[data-scene=carina]') && space.getAttribute('aria-pressed')==='true','persistent gallery');
+        check(!$('.focus-room [data-scene]') && !$('.fr-gallery'), 'sound-only atmosphere');
+        const mute=$('.fr-channel-grid [data-act=focusMute]'), was=mute.getAttribute('aria-pressed');
+        mute.click(); B.render(true);
+        check(mute===$('.fr-channel-grid [data-act=focusMute]') && was!==mute.getAttribute('aria-pressed'),'persistent audio controls');
         check(document.querySelectorAll('.fr-channel-grid input').length === 8, 'all audio channels');
         const ctx = new AudioContext();
         try {

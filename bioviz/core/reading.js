@@ -4,7 +4,7 @@
 'use strict';
 const { $, $$, esc }=BV, store=BV.personal.store, APP=BV.app, ROOT=BVHOST.root;
 const BASE='content/reading/alberts/', VER=typeof BV_VER==='undefined'?'':BV_VER;
-const css=document.createElement('link');css.rel='stylesheet';css.href='bioviz/core/reading.css?v='+VER;ROOT.appendChild(css);
+BV.learning.dialogStyles();
 const href=t=>'#/reading/alberts/'+t;
 let generation=0, active=null, manifestPromise=null, pdfPromise=null, dbPromise=null, searchPromise=null, questionsPromise=null, verbatimPromise=null;
 const chapterCache=new Map(),revisions=new Map(),questionCache=new Map();

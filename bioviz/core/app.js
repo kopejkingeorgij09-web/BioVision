@@ -58,6 +58,9 @@ const CSS=`
   --ui:#7CC79B;--cut:#6FBF8F;--mark:#FF8A65;--deep:#1D4431;--on-deep:#E6F0E8;--nA:#5BC98A;--nC:#74A9FF;--nG:#F0C04E;--nT:#FF7487;
   --eosin:#F07AA6;--hema:#9A9DFF;--chl:#64C47E;--bio:#64C47E;--ok:#64C47E;--bad:#FF7D8C;--amber:#EDB34A;--sky:#6FB3EE;--on-accent:#0C1710;
   color-scheme:dark}
+:host([data-palette="white"]){--bg:#FFF;--card:#FFF;--surface-2:#F1F4F2;--line:#D5DED8;--grid:transparent}
+:host([data-palette="dark"]){--bg:#18191C;--card:#22242A;--surface-2:#2A2D34;--ink:#EBEDF0;--muted:#AFB5BF;--line:#41454E;--grid:transparent}
+:host([data-palette="black"]){--bg:#000;--card:#101114;--surface-2:#1A1D22;--ink:#F4F6F7;--muted:#AFB5BF;--line:#353940;--grid:transparent}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -355,6 +358,11 @@ main{flex:1;width:100%;max-width:1240px;margin:0 auto;padding:34px max(20px,env(
 .thm .seg{display:flex;width:100%}
 .thm .seg button{flex:1 1 0;display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 6px}
 .thm .seg .i{width:16px;height:16px}
+.lab-app .who{display:flex;max-width:145px}
+.lab-app main{padding-bottom:max(28px,env(safe-area-inset-bottom,0px))}
+.thm.lab-settings .seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.thm.lab-settings .seg button{min-height:44px}
+@media(max-width:360px){.lab-app .bar-r{gap:4px}.lab-app .who{max-width:113px}}
 .thm .sw{display:flex;gap:12px;align-items:flex-start;cursor:pointer;padding:2px 0}
 .thm .sw input{appearance:none;-webkit-appearance:none;flex:none;margin:2px 0 0;width:40px;height:24px;border-radius:12px;background:var(--line);position:relative;cursor:pointer;transition:background .2s}
 .thm .sw input:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
@@ -394,9 +402,15 @@ function locus(){const fl1='TCA',guide='GCTGACGTCAATGGCATCGA',pam='AGG',fl2='CTT
   return `<figure class="locus go" aria-hidden="true" style="margin:0"><div class="lc-h"><span>Cas9 · <b>мишень</b></span><span>${n} п.н.</span></div>
     <div class="lc-g" style="--n:${n}">${h}</div>
     <div class="lc-f"><i style="--c:var(--nA)">A</i><i style="--c:var(--nC)">C</i><i style="--c:var(--nG)">G</i><i style="--c:var(--nT)">T</i><i style="--c:var(--mark);margin-left:auto">разрез</i></div></figure>`}
-const app=document.createElement('div');app.className='app';
+const app=document.createElement('div');app.className=BV_APP_LABS?'app lab-app':'app';
 app.style.setProperty('--read',readGrad('90deg'));app.style.setProperty('--read-v',readGrad('180deg'));
-app.innerHTML=`<header class="bar">
+app.innerHTML=BV_APP_LABS?`<header class="bar">
+  <a class="brand" href="#/labs" aria-label="БиоВиз, лаборатория">${LOGO}<span><b>БиоВиз</b></span></a>
+  <div class="bar-r">
+    <button type="button" class="icb" data-theme-btn aria-label="Оформление" aria-haspopup="true" aria-expanded="false"></button>
+    <a class="who" href="#/me" data-nav="me">${ic('me')}<span>Войти</span></a>
+  </div>
+</header><main id="main"></main>`:`<header class="bar">
   <a class="brand" href="#/" aria-label="БиоВиз, главная курса">${LOGO}<span><b>БиоВиз</b><small>${esc(C.group)}</small></span></a>
   <nav class="tabs" aria-label="Разделы">
     <a href="#/" data-nav="home">Курс</a>
@@ -423,7 +437,7 @@ const pages={};
 function page(id,cls='page'){const s=document.createElement('section');s.className=cls;s.id=id;s.hidden=true;s.tabIndex=-1;main.appendChild(s);return s}
 
 /* лекции: контейнер для движка конспектов. id модуля = id лекции (l01) */
-C.lectures.forEach(L=>{const s=page('m-'+L.id,'module page');
+if(!BV_APP_LABS)C.lectures.forEach(L=>{const s=page('m-'+L.id,'module page');
   s.innerHTML=`<div class="lhead"><nav class="crumbs" aria-label="Путь"><a href="#/">${esc(C.title)}</a><span>Лекция ${L.n}</span></nav>
     <span class="pr-tip">${ic('prompt')}Выдели фрагмент текста, чтобы создать промпт для ИИ</span></div>
     <div class="k-doc"></div><div class="after"></div>`;
@@ -504,15 +518,19 @@ function renderHome(){
    <section class="blk" aria-labelledby="hLab"><h2 id="hLab">Лабы <em data-lw-count></em></h2><div data-lw-home><p class="empty">Загружаю…</p></div></section>`;
   const labs=()=>{if(cur?.kind==='home')BV.labworks.homeBlock($('[data-lw-home]',home),$('[data-lw-count]',home))};if(BV.labworks)labs();else BV_LOAD.ensure('labs').then(labs).catch(()=>{const b=$('[data-lw-home]',home);if(b)b.innerHTML='<a href="#/labs">Открыть лабы →</a>'})}
 /* настройки сайта пришли из облака: перерисовать главную, если она открыта */
-site.load().then(()=>{if(cur&&cur.kind==='home')renderHome()});
+if(!BV_APP_LABS)site.load().then(()=>{if(cur&&cur.kind==='home')renderHome()});
 
 /* ---------- профиль и вход ---------- */
 async function renderMe(){
   if(!A){me.innerHTML='<p class="msg">Облако не загрузилось. Обнови страницу.</p>';return}
-  await A.ready;const u=A.me;
+  await A.ready;if(cur?.kind!=='me')return;const u=A.me;
+  if(BV_APP_LABS&&u?.role==='admin'){
+    me.innerHTML=`<header class="hero"><h1>Управление лабораторией</h1></header>
+    <div class="field"><a class="btn" href="#/labs/new">Новая работа</a><a class="btn ghost" href="#/labs">Все работы</a><button type="button" class="btn ghost" data-labs-logout>Выйти</button></div>`;
+    $('[data-labs-logout]',me).onclick=()=>{A.logout();syncWho();renderMe()};return}
   if(u?.role==='admin'){try{await BV_LOAD.ensure('admin')}catch(e){me.innerHTML='<p class="msg err">Не удалось открыть управление.</p><button class="btn" data-admin-retry>Повторить</button>';$('[data-admin-retry]',me).onclick=renderMe;return}if(A.me!==u||cur?.kind!=='me')return;BV.admin.render(me,{site,NOTE,logout:()=>{A.logout();syncWho();renderMe()}});return}
-  const P=BV.personal,LL=visibleLectures(),unassigned=u&&!P?.connected&&C.lectures.some(L=>store.get('guest:seen:'+L.id,store.get('seen:'+L.id,[])).some(id=>!seenOf(L.id).has(id)));
-  me.innerHTML=`<header class="hero"><p class="eyebrow">Твой профиль</p><h1>Личный код</h1><p class="lead">Создай себе код и используй его на всех своих устройствах — прогресс будет синхронизироваться.</p></header>
+  const P=BV.personal,LL=BV_APP_LABS?[]:visibleLectures(),unassigned=!BV_APP_LABS&&u&&!P?.connected&&C.lectures.some(L=>store.get('guest:seen:'+L.id,store.get('seen:'+L.id,[])).some(id=>!seenOf(L.id).has(id)));
+  me.innerHTML=`<header class="hero"><p class="eyebrow">Твой профиль</p><h1>Личный код</h1><p class="lead">${BV_APP_LABS?'Вход для участников и руководителя.':'Создай себе код и используй его на всех своих устройствах — прогресс будет синхронизироваться.'}</p></header>
    <section class="card"><h2>${P?.connected?'Код подключён':'Синхронизация между устройствами'}</h2><p data-profile-status>${P?.connected?esc(P.message):'Придумай свой код или создай случайный. Для входа с другого устройства понадобится тот же код.'}</p><div class="field"><button type="button" class="btn" data-personal-profile>${P?.connected?'Мой код и синхронизация':'Создать код или войти'}</button></div></section>
    ${LL.length?`<section class="blk"><h2>Мои лекции</h2><ol class="rows">${lectureRows(LL)}</ol></section>`:''}
    ${unassigned?'<section class="card"><p>На устройстве есть отметки чтения без привязки к профилю. Добавь их, если это твои отметки.</p><button type="button" class="btn ghost" id="meImport">Добавить мои отметки</button></section>':''}
@@ -524,18 +542,22 @@ async function renderMe(){
     try{await A.login($('#meCode',me).value);syncWho();syncProgress(true);renderMe()}catch(er){m.className='msg err';m.textContent=er.message}finally{button.disabled=false}}
 }
 addEventListener('bv-personal-status',()=>{const s=$('[data-profile-status]',me);if(s&&BV.personal?.connected)s.textContent=BV.personal.message});
-addEventListener('bv-personal-data',()=>{if(cur?.kind==='home')renderHome();if(cur?.kind==='me'&&!isAdmin())renderMe()});
+addEventListener('bv-personal-data',()=>{syncWho();if(cur?.kind==='home')renderHome();if(cur?.kind==='me'&&!isAdmin())renderMe()});
 
-function syncWho(){const u=A&&A.me,w=$('.who span');if(w)w.textContent=u?(u.role==='admin'?'Управление':(u.name||'Профиль')):'Профиль';
+function syncWho(){const u=A&&A.me,w=$('.who span');if(w)w.textContent=u?(u.role==='admin'?'Управление':(u.name||'Профиль')):BV_APP_LABS&&!BV.personal?.connected?'Войти':'Профиль';
   const d=$('.dock [data-nav="me"] span');if(d)d.textContent=u?(u.role==='admin'?'Управление':'Профиль'):'Профиль';
   if(cur&&cur.kind==='home')renderHome()}
-if(A&&A.ready)A.ready.then(syncWho);
+if(A&&A.ready)A.ready.then(()=>{
+  syncWho();if(isAdmin()&&cur?.x?.key==='labs'&&cur.m.view!=='edit')route()
+});
 
 /* ---------- маршрутизация ---------- */
 /* страницы из других файлов: {key, nav, parse(части адреса) → параметры или null, show(параметры) → заголовок вкладки} */
 const EXT=[];
 let cur=null,curLecture=null,acceptedHash=location.hash||'#/';
-function parse(h){const p=String(h||'').replace(/^#\/?/,'').split('/').filter(Boolean).map(decodeURIComponent);
+function parse(h){const p=String(h||'').replace(/^#\/?/,'').split('/').filter(Boolean);
+  for(let i=0;i<p.length;i++){try{p[i]=decodeURIComponent(p[i])}catch(e){return BV_APP_LABS?{kind:'redirect',to:'#/labs'}:{kind:'home'}}}
+  if(BV_APP_LABS&&!['labs','me'].includes(p[0]))return{kind:'redirect',to:'#/labs'};
   if(!p.length)return{kind:'home'};
   if(p[0]==='l'){const L=C.lectures.find(x=>String(x.n)===p[1]);return L?{kind:'lecture',L,sec:p[2]||null}:{kind:'home'}}
   if(p[0]==='me')return{kind:'me'};
@@ -574,7 +596,8 @@ function show(r){
   /* другие файлы (нижняя навигация по лекции) узнают о смене страницы */
   dispatchEvent(new Event('bv-route'))}
 let routeVersion=0,routeNotice=null;
-async function route(){routeNotice?.remove();const version=++routeVersion,hash=location.hash;let notice;
+async function route(){routeNotice?.remove();const version=++routeVersion;let hash=location.hash,notice;
+ if(BV_APP_LABS&&!/^#\/(?:labs|me)(?:\/|$)/.test(hash)){hash='#/labs';history.replaceState(null,'',hash)}
  try{
   // Keep the current page intact until its successor is ready (including unsaved lab edits).
   const ready=BV_LOAD.route(hash);notice=routeNotice=document.createElement('p');notice.className='msg';notice.setAttribute('role','status');notice.textContent='Открываю раздел…';main.prepend(notice);
@@ -633,19 +656,19 @@ addEventListener('scroll',()=>{if(tm)return;tm=setTimeout(()=>{tm=0;if(!cur||cur
 
 /* ---------- тема ---------- */
 const tb=$('[data-theme-btn]');
-const drawTb=()=>{tb.innerHTML=ic('set');tb.title='Настройки: оформление, лёгкий режим, работа без интернета'};
+const drawTb=()=>{tb.innerHTML=ic('set');tb.title=BV_APP_LABS?'Оформление':'Настройки: оформление, лёгкий режим, работа без интернета'};
 drawTb();
-const MODES=[['auto','Система'],['light','Светлое'],['dark','Тёмное']];
+const MODES=BV_APP_LABS?[['white','Белая'],['black','Чёрная'],['dark','Тёмная'],['forest','Тёмно-зелёная']]:[['auto','Система'],['light','Светлое'],['dark','Тёмное']];
 BV.settings={open:()=>{if(!$('.thm'))tb.click()}};
 function drawThm(m){const v=BV.theme.get(),low=BV.mol&&BV.mol.low;
-  m.innerHTML=`<b>Оформление</b><div class="seg" role="radiogroup" aria-label="Оформление">${MODES.map(([k,t])=>`<button type="button" role="radio" aria-pressed="${k===v}" aria-checked="${k===v}" data-v="${k}">${ic(k==='dark'?'moon':k==='light'?'sun':'auto')}${t}</button>`).join('')}</div>
-    <hr><label class="sw"><input type="checkbox" data-lite${BV.lite?' checked':''}><span>Лёгкий режим<small>Без анимаций и заставки, 3D-модели выключены. Сайт работает быстрее на слабом телефоне или планшете и меньше тратит батарею. Страница перезагрузится.</small></span></label>
+  m.innerHTML=`<b>Оформление</b><div class="seg" role="radiogroup" aria-label="Оформление">${MODES.map(([k,t])=>`<button type="button" role="radio" aria-pressed="${k===v}" aria-checked="${k===v}" data-v="${k}">${ic(['dark','forest','black'].includes(k)?'moon':['white','light'].includes(k)?'sun':'auto')}${t}</button>`).join('')}</div>
+    ${BV_APP_LABS?'':`<hr><label class="sw"><input type="checkbox" data-lite${BV.lite?' checked':''}><span>Лёгкий режим<small>Без анимаций и заставки, 3D-модели выключены. Сайт работает быстрее на слабом телефоне или планшете и меньше тратит батарею. Страница перезагрузится.</small></span></label>
     ${low&&!BV.lite?'<p class="tip">Похоже, это устройство не из быстрых. С лёгким режимом сайт будет листаться плавнее.</p>':''}
-    <hr><b>Без интернета</b><p data-off>${BV.offline?BV.offline.text():'Лекции, которые ты открывал, сохраняются на этом устройстве.'}</p>`;
-  $('[data-lite]',m).addEventListener('change',e=>{store.set('lite',e.target.checked);location.reload()})}
+    <hr><b>Без интернета</b><p data-off>${BV.offline?BV.offline.text():'Лекции, которые ты открывал, сохраняются на этом устройстве.'}</p>`}`;
+  $('[data-lite]',m)?.addEventListener('change',e=>{store.set('lite',e.target.checked);location.reload()})}
 function closeThm(focus){const m=$('.thm');if(!m)return;m.remove();tb.setAttribute('aria-expanded','false');if(focus)tb.focus()}
 tb.addEventListener('click',()=>{if($('.thm')){closeThm();return}
-  const m=document.createElement('div');m.className='thm';m.setAttribute('role','dialog');m.setAttribute('aria-label','Настройки');drawThm(m);
+  const m=document.createElement('div');m.className=BV_APP_LABS?'thm lab-settings':'thm';m.setAttribute('role','dialog');m.setAttribute('aria-label','Настройки');drawThm(m);
   R.appendChild(m);const r=tb.getBoundingClientRect();m.style.top=(r.bottom+8)+'px';m.style.right=Math.max(8,innerWidth-r.right)+'px';
   tb.setAttribute('aria-expanded','true');(m.querySelector('[aria-checked="true"]')||m.querySelector('button')).focus();
   m.addEventListener('click',e=>{const b=BV_ET(e).closest('[data-v]');if(!b)return;BV.theme.set(b.dataset.v);drawTb();closeThm(true)})});

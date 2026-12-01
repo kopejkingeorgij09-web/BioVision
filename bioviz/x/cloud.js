@@ -47,7 +47,7 @@ const AUTH=window.BVAUTH={
   /* только для учителя */
   linkAlberts:async readerCode=>{const linked=await rpc('bv_link_alberts',{p_code:getCode(),p_reader_code:readerCode});if(linked)written();return linked;},
   teachingWeek:day=>rpc('bv_teaching_week',{p_code:getCode(),p_day:day}),
-  activityReport:days=>rpc('bv_activity_report',{p_code:getCode(),p_days:days}),
+  activityReport:days=>rpc('bv_active_usage_report',{p_code:getCode(),p_days:days}),
   codes:()=>rpc('bv_codes',{p_code:getCode()}),
   newCode:name=>rpc('bv_code_new',{p_code:getCode(),p_name:String(name||'')}),
   delCode:id=>rpc('bv_code_delete',{p_code:getCode(),p_id:id}),

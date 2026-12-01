@@ -73,19 +73,22 @@ window.BVHOST={host,root,
   /* «на всё окно» в новой оболочке не нужен: колонка конспекта и так без лишних панелей */
   full:()=>{}};
 
-/* ---------- тема: системная, светлая или тёмная ----------
-   BG — фон страницы [светлый, тёмный], им же красится полоса браузера; должен совпадать с --bg в app.js и с index.html. */
-const BG=['#F2F3EE','#0D1410'];
+/* Android stores its palette independently from the website theme. */
 const mq=matchMedia('(prefers-color-scheme: dark)');
+const themeKey=BV_APP_LABS?'lab-app-theme':'theme';
+const fallback=BV_APP_LABS?'forest':'auto';
+const preference=()=>store.get(themeKey,fallback);
 function applyTheme(){
-  const pref=store.get('theme','auto');
-  const dark=pref==='dark'||(pref==='auto'&&mq.matches);
-  host.dataset.theme=dark?'dark':'light';
-  document.documentElement.dataset.theme=dark?'dark':'light';
-  document.documentElement.style.background=BG[dark?1:0];
-  const m=document.querySelector('meta[name="theme-color"]');if(m)m.content=BG[dark?1:0];
+  const pref=preference();
+  const palette=BV_APP_LABS?(Object.hasOwn(BV_THEME_BACKGROUNDS,pref)?pref:'forest'):
+    (pref==='dark'||(pref==='auto'&&mq.matches)?'forest':'light');
+  const dark=!['light','white'].includes(palette);
+  host.dataset.theme=document.documentElement.dataset.theme=dark?'dark':'light';
+  host.dataset.palette=palette;
+  document.documentElement.style.background=BV_THEME_BACKGROUNDS[palette];
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.content=BV_THEME_BACKGROUNDS[palette];
   themeFns.forEach(f=>{try{f()}catch(e){}})}
-try{mq.addEventListener('change',applyTheme)}catch(e){}
-BV.theme={get:()=>store.get('theme','auto'),set:v=>{store.set('theme',v);applyTheme()},apply:applyTheme};
+mq.addEventListener('change',applyTheme);
+BV.theme={get:preference,set:v=>{store.set(themeKey,v);applyTheme()},apply:applyTheme};
 applyTheme();
 })();

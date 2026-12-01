@@ -22,6 +22,7 @@ import android.window.OnBackInvokedDispatcher;
 public final class MainActivity extends Activity {
     private static final String SITE = "https://kopejkingeorgij09-web.github.io/BioVision/";
     private static final Uri ORIGIN = Uri.parse(SITE);
+    private static final String LAB_SITE = SITE + "?app=labs#/labs";
     private static final int PICK_FILE = 1;
 
     private WebView webView;
@@ -103,15 +104,16 @@ public final class MainActivity extends Activity {
             }
         });
 
-        if (state == null || webView.restoreState(state) == null) {
-            webView.loadUrl(SITE);
+        if (state == null || !state.getBoolean("labMode") || webView.restoreState(state) == null) {
+            webView.loadUrl(LAB_SITE);
         }
     }
 
     private static boolean isCourse(Uri uri) {
         return "https".equals(uri.getScheme()) && ORIGIN.getHost().equals(uri.getHost())
                 && (uri.getPort() == -1 || uri.getPort() == 443)
-                && uri.getPath() != null && uri.getPath().startsWith(ORIGIN.getPath());
+                && (ORIGIN.getPath().equals(uri.getPath()) || (ORIGIN.getPath() + "index.html").equals(uri.getPath()))
+                && "labs".equals(uri.getQueryParameter("app"));
     }
 
     private void openExternal(Uri uri) {
@@ -142,6 +144,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putBoolean("labMode", true);
         webView.saveState(state);
     }
 

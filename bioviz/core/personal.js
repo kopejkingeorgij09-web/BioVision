@@ -52,10 +52,22 @@ async function sync(){if(!session||busy)return;busy=true;const owner=session.own
 async function connect(code,create,importGuest){if(busy)throw Error('Дождись завершения синхронизации');code=code.trim();if(code.length<12||code.length>128)throw Error('Код должен содержать 12–128 символов');const result=await rpc(code,create?'create':'login');const previous=session,course={};if(importGuest&&!previous){for(const L of BV_COURSE.lectures)course['seen:'+L.id]=BV.lectureStore.get('seen:'+L.id,[]);course.last=BV.lectureStore.get('last',null)}session={code,owner:result.owner};
  try{const s=load();if(importGuest&&!previous){const guest=readScope('guest');for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('bv2:reading:')){const id=k.slice(4);if(!guest.records[id])guest.records[id]={value:legacy.get(id,null),rev:0,dirty:true}}}for(const [k,v] of Object.entries(course)){if(v==null||Array.isArray(v)&&!v.length)continue;const id='reading:course:'+k;if(!guest.records[id])guest.records[id]={value:v,rev:0,dirty:true}}for(const [k,r] of Object.entries(guest.records))if(!s.records[k])s.records[k]={value:r.value,rev:0,dirty:true};write(s)}localStorage.setItem(KEY,JSON.stringify(session))}catch(e){session=previous;throw e}await sync();dispatchEvent(new Event('bv-personal-data'))}
 function logout(){if(busy)throw Error('Дождись завершения синхронизации');session=null;localStorage.removeItem(KEY);message='На устройстве';emit();dispatchEvent(new Event('bv-personal-data'))}
-BV.personal={store,sync,connect,logout,get owner(){return session?.owner||null},async sendActivity(device,items,owner){
+const HANDLE=/^@[A-Za-z0-9_]{1,32}$/;
+async function telegram(handle){
+ if(!session||BV.app.isAdmin())throw Error('Сначала войди по личному коду.');
+ const save=handle!==undefined,value=String(handle??'').trim();
+ if(save&&value&&!HANDLE.test(value))throw Error('Введи @username: латинские буквы, цифры и подчёркивания.');
+ const who=session.owner;
+ const res=await fetch(URL.replace(/bv_personal_sync$/,'bv_personal_telegram'),{method:'POST',
+  headers:{'Content-Type':'application/json',apikey:API,Authorization:'Bearer '+API},
+  body:JSON.stringify({p_code:session.code,p_set:save,p_handle:value}),signal:AbortSignal.timeout(15000)});
+ if(!res.ok||session?.owner!==who)throw Error('Не удалось сохранить Telegram. Проверь связь и попробуй ещё раз.');
+ return res.json()
+}
+BV.personal={store,sync,connect,logout,telegram,get owner(){return session?.owner||null},async sendActivity(device,items,owner){
  if(owner!==null&&owner!==(session?.owner||null))throw Error('Профиль изменился');
  const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),15000);
- try{const r=await fetch('https://zonrkvsibojyalhnqutd.supabase.co/rest/v1/rpc/bv_activity_push',{method:'POST',headers:{'Content-Type':'application/json',apikey:API,Authorization:'Bearer '+API},body:JSON.stringify({p_code:owner===null?'':session?.code||'',p_device:device,p_items:items}),signal:abort.signal});
+ try{const r=await fetch('https://zonrkvsibojyalhnqutd.supabase.co/rest/v1/rpc/bv_active_usage_push',{method:'POST',headers:{'Content-Type':'application/json',apikey:API,Authorization:'Bearer '+API},body:JSON.stringify({p_code:owner===null?'':session?.code||'',p_device:device,p_items:items}),signal:abort.signal});
  if(!r.ok)throw Error('Статистика временно недоступна');return await r.json()}finally{clearTimeout(timeout)}
 },copyCode(){return session?BV.copy(session.code):Promise.resolve(false)},keys(prefix){const records=load().records;return Object.keys(records).filter(k=>k.startsWith(prefix)&&records[k].value!=null)},get connected(){return !!session},get message(){return message},get pending(){return Object.values(load().records).filter(r=>r.dirty).length},get conflicts(){return Object.entries(load().records).filter(([k,r])=>k.startsWith('reading:conflict:')&&r.value!=null).map(([,r])=>structuredClone(r.value))},resolve(id,useLocal){const s=load(),entry=s.records['reading:conflict:'+id],c=entry&&entry.value;if(!c)return;if(useLocal){const r=s.records[c.key];s.records[c.key]={value:c.local,rev:r&&r.rev||0,dirty:true}}s.records['reading:conflict:'+id]={value:null,rev:entry.rev,dirty:true};write(s);schedule();emit();dispatchEvent(new Event('bv-personal-data'))}};
 addEventListener('online',sync);addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});addEventListener('storage',e=>{if(e.key===KEY){session=read(KEY,null);dispatchEvent(new Event('bv-personal-data'))}if(!e.key||e.key===STATE+scope()||e.key===META+scope()||e.key.startsWith(prefix(scope()))){cachedState=null;emit();dispatchEvent(new Event('bv-personal-data'))}});setInterval(()=>{if(!document.hidden)sync()},20000);if(session)sync();

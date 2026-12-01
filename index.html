@@ -29,16 +29,26 @@ body{margin:0;min-height:100vh;font-family:"Golos Text",system-ui,-apple-system,
 </style>
 <script>
 /* тема до загрузки, чтобы страница не мигала белым */
-try{const t=JSON.parse(localStorage.getItem('bv2:theme')||'"auto"');const d=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';document.documentElement.style.background=d?'#0D1410':'#F2F3EE'}catch(e){}
+const BV_APP_LABS=new URLSearchParams(location.search).get('app')==='labs';
+const BV_THEME_BACKGROUNDS={light:'#F2F3EE',white:'#FFFFFF',dark:'#18191C',black:'#000000',forest:'#0D1410'};
+try{
+  const fallback=BV_APP_LABS?'forest':'auto';
+  const t=JSON.parse(localStorage.getItem('bv2:'+(BV_APP_LABS?'lab-app-theme':'theme')))||fallback;
+  const palette=BV_APP_LABS?(Object.hasOwn(BV_THEME_BACKGROUNDS,t)?t:'forest'):
+    (t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)?'forest':'light');
+  document.documentElement.dataset.theme=['light','white'].includes(palette)?'light':'dark';
+  document.documentElement.style.background=BV_THEME_BACKGROUNDS[palette];
+  document.querySelector('meta[name="theme-color"]').content=BV_THEME_BACKGROUNDS[palette];
+}catch(e){}
 if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
 </head>
 <body>
-<div class="boot" id="boot" role="status"><i></i>Загружаю курс…</div>
+<div class="boot" id="boot" role="status"><i></i>Загружаю БиоВиз…</div>
 <div id="bvhost"></div>
 <script>
 /* Версия обязательна перед публикацией. Код раздела исполняется один раз за сеанс. */
-const BV_VER='2026-12-01-alberts-reading';
+const BV_VER='2026-12-01-lab-app';
 const CORE=['bioviz/x/cloud.js','bioviz/core/base.js','content/course.js','bioviz/core/app.js','bioviz/core/personal.js','bioviz/core/learning.js','bioviz/core/activity.js'];
 const GROUPS={
  common:['bioviz/core/prompt.js','bioviz/core/search.js','bioviz/core/offline.js'],
@@ -62,8 +72,8 @@ window.BV_LOAD={files,ensure:name=>files(GROUPS[name]||[]),
  async route(hash){const p=String(hash).replace(/^#\/?/,'').split('/');if(p[0]==='reading')await files(GROUPS.reading);else if(p[0]==='labs'||p[0]==='lab'||p[0]==='microlab')await files(GROUPS.labs);else if(p[0]==='l'||p[0]==='bact'){const L=BV_COURSE.lectures.find(L=>String(L.n)===(p[0]==='bact'?'1':p[1]));if(L)await this.lecture(L)}}};
 function fail(msg){const b=document.getElementById('boot');if(b){b.innerHTML=msg+' <button>Обновить</button>';b.querySelector('button').onclick=()=>location.reload()}}
 (async()=>{await files(CORE);document.getElementById('boot')?.remove();
- const ready=BV.start();BV_LOAD.ensure('common').catch(e=>console.warn('Дополнительные функции:',e.message));await ready;
-})().catch(e=>{console.error(e);fail('Курс не запустился. Проверь соединение и обнови страницу.')});
+ const ready=BV.start();if(!BV_APP_LABS)BV_LOAD.ensure('common').catch(e=>console.warn('Дополнительные функции:',e.message));await ready;
+})().catch(e=>{console.error(e);fail('БиоВиз не запустился. Проверь соединение и обнови страницу.')});
 
 </script>
 </body>

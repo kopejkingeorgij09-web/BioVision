@@ -57,7 +57,7 @@ const CSS=`
 .lw-chk{flex-direction:row!important;align-items:center;gap:10px!important;text-transform:none!important;letter-spacing:0!important;font:500 14.5px var(--font-body)!important;color:var(--ink)!important}
 .lw-chk input{width:18px;height:18px;accent-color:var(--cut)}
 .lw-act{display:flex;flex-wrap:wrap;gap:10px;align-items:center;position:sticky;bottom:0;padding:12px 0;background:linear-gradient(transparent,var(--bg) 30%)}
-@media (max-width:760px){.lw-act{bottom:calc(64px + env(safe-area-inset-bottom,0px))}}
+@media (max-width:760px){.lw-act{bottom:calc(64px + env(safe-area-inset-bottom,0px))}.lab-app .lw-act{bottom:0}}
 `;
 {const st=document.createElement('style');st.textContent=CSS;R.appendChild(st)}
 
@@ -111,12 +111,12 @@ const page=APP.add({key:'labs',nav:'labs',
     if(m.view==='edit'){drawEdit(m.id);return m.id?'Редактор работы':'Новая работа'}
     drawWork(m.id);const w=byId(m.id);return w?w.data.title:'Лабораторная работа'}});
 
-const crumbs=(...x)=>`<nav class="crumbs" aria-label="Путь"><a href="#/">${esc(BV_COURSE.title)}</a>${x.map(s=>s[1]?`<a href="${s[1]}">${esc(s[0])}</a>`:`<span>${esc(s[0])}</span>`).join('')}</nav>`;
+const crumbs=(...x)=>`<nav class="crumbs" aria-label="Путь"><a href="${BV_APP_LABS?'#/labs':'#/'}">${BV_APP_LABS?'БиоВиз':esc(BV_COURSE.title)}</a>${x.map(s=>s[1]?`<a href="${s[1]}">${esc(s[0])}</a>`:`<span>${esc(s[0])}</span>`).join('')}</nav>`;
 const fresh=(m)=>{const r=APP.route;return r&&r.kind==='x'&&r.x.key==='labs'&&r.m===m};
 
 async function drawList(){const m=APP.route.m;
-  const head=`${crumbs(['Лабы'])}<header class="hero"><p class="eyebrow">Практика группы</p><h1>Лабы</h1>
-    <p class="lead">Журнал работ группы: цель, ход работы, результаты и выводы. Выдели фрагмент текста, чтобы создать промпт для ИИ.</p></header>`;
+  const head=`${crumbs(['Лабы'])}<header class="hero"><p class="eyebrow">Практика группы</p><h1>Лаборатория</h1>
+    <p class="lead">Журнал работ группы.</p></header>`;
   const tools=APP.isAdmin()?`<div><a class="btn" href="#/labs/new">${ic('plus')}Новая работа</a></div>`:'';
   page.innerHTML=head+tools+(st.list?`<div data-l>${listBody()}</div>`:'<div data-l><p class="empty">Загружаю…</p></div>');
   await load(true);if(!fresh(m))return;
@@ -141,7 +141,9 @@ async function drawWork(id){const m=APP.route.m;
   $$('[data-ph]',page).forEach(b=>b.addEventListener('click',()=>{const p=d.photos[+b.dataset.ph],img=$('img',b);if(img&&img.src)lightbox(img.src,p.cap,b)}))}
 
 function lightbox(src,cap,from){const o=document.createElement('div');o.className='lw-box';o.setAttribute('role','dialog');o.setAttribute('aria-label','Фото');o.tabIndex=-1;
-  o.innerHTML=`<img src="${src}" alt="">${cap?`<p>${esc(cap)}</p>`:''}`;R.appendChild(o);o.focus();
+  const image=document.createElement('img');image.src=src;image.alt=cap||'Фото лабораторной работы';o.append(image);
+  if(cap){const caption=document.createElement('p');caption.textContent=cap;o.append(caption)}
+  R.appendChild(o);o.focus();
   const close=()=>{o.remove();removeEventListener('keydown',k);if(from)from.focus()};const k=e=>{if(e.key==='Escape')close()};
   o.addEventListener('click',close);addEventListener('keydown',k)}
 
@@ -156,13 +158,16 @@ async function shrink(file){const im=await readImg(file);let side=1800,q=.85,out
 
 /* ---------- редактор ---------- */
 async function drawEdit(id){const m=APP.route.m;
-  const back=id?`#/labs/${id}`:'#/labs';
+  const back=id?`#/labs/${encodeURIComponent(id)}`:'#/labs';
+  page.innerHTML='<p class="empty" role="status">Открываю редактор…</p>';
+  await window.BVAUTH.ready;if(!fresh(m))return;
   if(!APP.isAdmin()){page.innerHTML=crumbs(['Лабы','#/labs'],['Редактор'])+'<p class="empty">Редактировать работы может только руководитель. <a href="#/me">Войти</a></p>';return}
   if(id&&!byId(id)){page.innerHTML='<p class="empty">Загружаю…</p>';await load(true);if(!fresh(m))return}
   else if(!st.list){await load();if(!fresh(m))return}
   const w=id?byId(id):null;if(id&&!w){page.innerHTML='<p class="empty">Такой работы нет. <a href="#/labs">Ко всем работам</a></p>';return}
   const d=w?w.data:{n:(visible().reduce((a,x)=>Math.max(a,+x.data.n||0),0)+1),date:new Date().toISOString().slice(0,10),draft:true};
   /* фото в редакторе: старые {id, cap}, новые {src, cap, fresh:true} */
+  const wid=w?.id||newId('w_');
   let ph=(d.photos||[]).map(p=>({...p}));const removed=[];
   page.innerHTML=`${crumbs(['Лабы','#/labs'],[w?'Редактор':'Новая работа'])}
    <header class="hero"><p class="eyebrow">${w?'Редактирование':'Новая работа'}</p><h1>${w?esc(d.title||'Без названия'):'Новая лабораторная работа'}</h1>
@@ -203,26 +208,31 @@ async function drawEdit(id){const m=APP.route.m;
   drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('on');add(e.dataTransfer.files)});
   f.addEventListener('input',()=>{dirty=true});f.addEventListener('change',()=>{dirty=true});
   const del=$('[data-del]',page);
-  if(del)del.addEventListener('click',async()=>{if(!confirm(`Удалить работу «${d.title||'без названия'}» вместе с фотографиями? Вернуть её будет нельзя.`))return;
-    msg.className='msg';msg.textContent='Удаляю…';
-    try{const D=await APP.db();for(const p of (d.photos||[]))await D.doc('labfiles/'+p.id).delete().catch(()=>{});
-      await D.doc('labworks/'+w.id).delete();st.list=st.list.filter(x=>x!==w);dirty=false;location.hash='#/labs'}
-    catch(e){msg.className='msg err';msg.textContent='Не удалось удалить: '+errText(e)}});
+  if(del)del.addEventListener('click',async()=>{
+    if(busy||preparing||!confirm(`Удалить работу «${d.title||'без названия'}» вместе с фотографиями? Вернуть её будет нельзя.`))return;
+    busy=true;f.inert=true;msg.className='msg';msg.textContent='Удаляю…';
+    try{const D=await APP.db();
+      await D.doc('labworks/'+w.id).delete();st.list=(st.list||[]).filter(x=>x.id!==w.id);
+      for(const p of (d.photos||[]))await D.doc('labfiles/'+p.id).delete().catch(()=>{});
+      dirty=false;busy=false;location.hash='#/labs'
+    }catch(e){msg.className='msg err';msg.textContent='Не удалось удалить: '+errText(e)}
+    finally{busy=false;f.inert=false}});
   f.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;
     if(preparing){BV.toast('Дождись подготовки фотографий.');return}
     const v=Object.fromEntries(new FormData(f));const title=String(v.title||'').trim();
     if(!title){msg.className='msg err';msg.textContent='Нужно название работы.';f.elements.title.focus();return}
     busy=true;f.inert=true;msg.className='msg';msg.textContent='Сохраняю…';
-    try{const D=await APP.db(),wid=w?w.id:newId('w_');
+    try{const D=await APP.db();
       const photos=[];let k=0;
-      for(const p of ph){if(p.fresh){k++;msg.textContent=`Загружаю фото ${k}…`;const pid=newId(wid+'.p');await D.doc('labfiles/'+pid).set({src:p.src,cap:p.cap||''});photoCache.set(pid,Promise.resolve({src:p.src}));photos.push({id:pid,cap:p.cap||''})}
+      for(const p of ph){if(p.fresh){k++;msg.textContent=`Загружаю фото ${k}…`;const pid=p.id||(p.id=newId(wid+'.p'));await D.doc('labfiles/'+pid).set({src:p.src,cap:p.cap||''});photoCache.set(pid,Promise.resolve({src:p.src}));photos.push({id:pid,cap:p.cap||''})}
         else photos.push({id:p.id,cap:p.cap||''})}
       const data={n:Math.max(0,parseInt(v.n,10)||0),date:String(v.date||''),title,draft:!!f.elements.draft.checked,photos,
         created:d.created||Date.now(),updated:Date.now()};
       PARTS.forEach(([key])=>{data[key]=String(v[key]||'').replace(/\s+$/,'')});
       await D.doc('labworks/'+wid).set(data);
       for(const pid of removed)await D.doc('labfiles/'+pid).delete().catch(()=>{});
-      if(w)w.data=data;else(st.list=st.list||[]).push({id:wid,data});sortL(st.list);
+      const list=st.list||(st.list=[]),index=list.findIndex(item=>item.id===wid);
+      if(index===-1)list.push({id:wid,data});else list[index]={id:wid,data};sortL(list);
       dirty=false;busy=false;location.hash='#/labs/'+wid}
     catch(er){msg.className='msg err';msg.textContent='Не удалось сохранить. '+errText(er)}
     finally{busy=false;f.inert=false}});

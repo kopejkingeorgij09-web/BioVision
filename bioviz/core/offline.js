@@ -14,11 +14,11 @@ let busy=false;
 let failed=false,pdfSaving=null,saving=null;
 
 const abs=u=>new URL(u,location.href).href;
-const ver=u=>abs(u+'?v='+VER);
+const ver=u=>abs(BV_LOAD.url(u));
 function text(){
   if(!can)return 'Этот браузер не умеет сохранять сайт для работы без интернета.';
   const s=store.get('offline',null);
-  if(busy)return 'Сохраняю лекции для работы без интернета…';
+  if(busy)return 'Сохраняю БиоВиз для работы без интернета…';
   if(failed)return 'Не все файлы удалось сохранить. При восстановлении связи попробую ещё раз. Пока для открытия сайта может понадобиться интернет.';
   if(s&&s.ver===VER)return `Лекции и рисунки сохранены на этом устройстве. Без интернета откроются конспекты, лабораторные работы покажут последнюю загруженную копию. Для видео и 3D-моделей нужен интернет.`;
   if(saveData)return 'Включена экономия трафика, поэтому заранее ничего не скачивается. Без интернета откроется то, что ты уже смотрел.';
@@ -57,17 +57,18 @@ function save(force=false){
 }
 async function saveAll(){
   const s=store.get('offline',null),C=window.BV_COURSE;
-  const scripts=[].concat(typeof CORE!=='undefined'?CORE:[],typeof TAIL!=='undefined'?TAIL:[],C.lectures.flatMap(L=>[L.file,L.practice].filter(Boolean)));
+  const scripts=BV_APP_LABS?[...CORE,...GROUPS.labs]:[...CORE,...TAIL,...C.lectures.flatMap(L=>[L.file,L.practice].filter(Boolean))];
   busy=true;failed=false;paint();
   try{await workerReady();const c=await caches.open(CACHE);
     const shell=[abs('./'),abs('index.html'),abs('manifest.webmanifest'),abs('icons/icon.svg'),abs('icons/icon-192.png')];
-    const list=shell.concat(scripts.map(ver),[ver('bioviz/core/reading.css'),ver('content/reading/alberts/manifest.json')],await pdfFiles(c));
+    const list=shell.concat(scripts.map(ver),ver('bioviz/core/reading.css'));
+    if(!BV_APP_LABS)list.push(ver('content/reading/alberts/manifest.json'),...await pdfFiles(c));
     /* Проверяем каждый обязательный адрес. Иконки не заменяют отсутствующий скрипт. */
     await cachedFiles(c,shell,!(s&&s.ver===VER));
     await cachedFiles(c,list);
     /* рисунки лекций: пути вида bioviz/img/... прямо в файлах лекций (видео пропускаем, оно тяжёлое) */
     const media=new Set();
-    for(const f of C.lectures.map(L=>L.file)){const t=await (await c.match(ver(f))).text();
+    for(const f of BV_APP_LABS?[]:C.lectures.map(L=>L.file)){const t=await (await c.match(ver(f))).text();
       (t.match(/bioviz\/(?:img|vid)\/(?:[\w.-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|svg|gif)/g)||[]).forEach(m=>media.add(m))}
     await cachedFiles(c,[...media].map(abs));
     store.set('offline',{ver:VER,t:Date.now(),n:list.length+media.size});return true}
@@ -98,11 +99,11 @@ if(can){
   }).catch(()=>{});
 }
 /* связь пропала и вернулась */
-addEventListener('offline',()=>BV.toast('Нет интернета. Конспекты открываются из сохранённой копии, прочитанное отправится позже.',5200));
+addEventListener('offline',()=>BV.toast(BV_APP_LABS?'Нет интернета. Доступна последняя сохранённая копия лаборатории.':'Нет интернета. Конспекты открываются из сохранённой копии, прочитанное отправится позже.',5200));
 addEventListener('online',()=>{BV.toast('Интернет снова есть.',2400);BV.progress&&BV.progress.sync(true);setTimeout(save,3000)});
 if(!navigator.onLine)setTimeout(()=>BV.toast('Нет интернета. Конспекты открываются из сохранённой копии.',5200),1200);
 
 const idle=window.requestIdleCallback||(f=>setTimeout(f,1));
-setTimeout(()=>idle(()=>save(),{timeout:8000}),30000);
+setTimeout(()=>idle(()=>save(),{timeout:8000}),BV_APP_LABS?0:30000);
 BV.offline={text,save,preparePDF};
 })();

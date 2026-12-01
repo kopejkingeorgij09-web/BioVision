@@ -76,4 +76,12 @@ with sync_playwright() as p:
  # Concurrent different drafts produce a recoverable conflict, never silent loss.
  pa.evaluate("BV.personal.store.set('reading:answer:concurrent',{draft:'A'});BV.personal.sync()");pb.evaluate("BV.personal.store.set('reading:answer:concurrent',{draft:'B'});BV.personal.sync()");assert pb.evaluate('BV.personal.conflicts.some(c=>c.local.draft===\'B\'&&c.remote.draft===\'A\')')
  a.close();z.close();print('PASS bank sync: unsubmitted MCQ, part-two draft, revealed analysis, unsaved criteria, offline reload, saved grade, history and concurrent conflicts',flush=True)
- c=b.new_context(service_workers='allow');cloud.attach(c);page=c.new_page();ready(page,'#/reading','#rd-alberts');page.wait_for_function('BV.offline && navigator.serviceWorker.controller');assert page.evaluate('BV.offline.save()');page.wait_for_timeout(500);c.set_offline(True);start=time.monotonic();page.reload();expect(page.locator('#rd-alberts')).to_be_visible();elapsed=time.monotonic()-start;assert elapsed<4,elapsed;assert not errors,errors;c.close();print('PASS repeat shell: complete offline reload in %.2f s'%elapsed,flush=True);b.close()
+ c=b.new_context(service_workers='allow');cloud.attach(c);page=c.new_page();ready(page,'#/reading','#rd-alberts');page.wait_for_function('BV.offline && navigator.serviceWorker.controller');assert page.evaluate('BV.offline.save()');page.wait_for_timeout(500);c.set_offline(True);start=time.monotonic();page.reload();expect(page.locator('#rd-alberts')).to_be_visible();elapsed=time.monotonic()-start;assert elapsed<4,elapsed;assert not errors,errors;c.close();print('PASS repeat shell: complete offline reload in %.2f s'%elapsed,flush=True)
+ c=b.new_context(service_workers='allow');cloud.attach(c);page=c.new_page()
+ page.goto(BASE+'?app=labs#/labs');expect(page.get_by_role('heading',name='Лаборатория',exact=True)).to_be_visible()
+ page.wait_for_function('BV.offline && navigator.serviceWorker.controller')
+ assert page.evaluate('BV.offline.save()')
+ assert page.evaluate("""async() => !(await (await caches.open('bioviz-v3')).keys()).some(r=>r.url.includes('/content/lectures/'))""")
+ c.set_offline(True);page.reload();expect(page.get_by_role('heading',name='Лаборатория',exact=True)).to_be_visible()
+ assert 'app=labs' in page.url;c.close();print('PASS offline APK shell: only laboratory assets are cached and reloaded',flush=True)
+ b.close()

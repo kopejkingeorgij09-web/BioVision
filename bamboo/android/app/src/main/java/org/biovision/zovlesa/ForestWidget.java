@@ -107,6 +107,17 @@ public final class ForestWidget extends AppWidgetProvider {
         }
     }
 
+    private static int grownCount(JSONArray trees) {
+        if(trees==null)return 0;
+        int grown=0;
+        for(int i=0;i<trees.length();i++){
+            JSONArray tree=trees.optJSONArray(i);
+            String species=tree==null?"":tree.optString(3);
+            if(!species.isEmpty()&&!"withered".equals(species))grown++;
+        }
+        return grown;
+    }
+
     private static void render(Context c,AppWidgetManager manager,int id,JSONObject snapshot,long now) {
         // One bitmap per widget instance. RemoteViews size maps would send several copies to the launcher.
         Bundle options=manager.getAppWidgetOptions(id);
@@ -131,7 +142,7 @@ public final class ForestWidget extends AppWidgetProvider {
             views.setTextViewTextSize(R.id.forest_detail,TypedValue.COMPLEX_UNIT_SP,13);
         }
         views.setTextViewText(R.id.forest_status,session.status());
-        views.setTextViewText(R.id.forest_detail,session.detail(trees==null?0:trees.length()));
+        views.setTextViewText(R.id.forest_detail,session.detail(grownCount(trees)));
         views.setViewVisibility(R.id.forest_countdown,session.running?View.VISIBLE:View.GONE);
         views.setViewVisibility(R.id.forest_paused_clock,session.paused?View.VISIBLE:View.GONE);
         views.setChronometerCountDown(R.id.forest_countdown,true);

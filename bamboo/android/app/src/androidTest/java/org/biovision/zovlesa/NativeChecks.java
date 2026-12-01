@@ -255,6 +255,13 @@ public final class NativeChecks extends Instrumentation {
                 View nightView=ForestWidget.views(context,scene,night,330,218).apply(context,null);
                 check(visibleText(nightView).contains("48 деревьев"),"Tree count absent");
                 savePreview(context,nightView,330,218,"forest-widget-night");
+                JSONArray witheredOnly=new JSONArray().put(new JSONArray("[0,0,0,\"withered\",0.3,0]"));
+                JSONObject interrupted=new JSONObject().put("trees",witheredOnly);
+                View interruptedView=ForestWidget.views(context,interrupted,night,330,218).apply(context,null);
+                check(visibleText(interruptedView).contains("Деревьев пока нет"),"A withered seedling counted as a grown tree");
+                witheredOnly.put(trees.getJSONArray(0));
+                View mixedView=ForestWidget.views(context,interrupted,night,330,218).apply(context,null);
+                check(visibleText(mixedView).contains("1 дерево"),"The widget must count only the grown tree");
                 session.put("until",0).put("left",719_000);
                 View paused=ForestWidget.views(context,active,day,172,140).apply(context,null);
                 check(visibleText(paused).contains("11:59")&&visibleText(paused).contains("ФОКУС НА ПАУЗЕ"),"Paused focus state");

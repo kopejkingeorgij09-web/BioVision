@@ -15,6 +15,8 @@ from pathlib import Path
 import fitz
 from PIL import Image
 
+from alberts_reflow import COMPARISON, SCOPE, reflow_chapter, search_entries
+
 OUT = Path(__file__).resolve().parents[1] / 'content/reading/alberts'
 OUT.mkdir(parents=True, exist_ok=True)
 (OUT / 'figures').mkdir(exist_ok=True)
@@ -299,6 +301,7 @@ manifest = {'id': 'alberts', 'title': 'Молекулярная биология
             'sha256': hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest(),
             'figures': figure_count, 'chapters': []}
 for ch in chapters:
+    reflow_chapter(ch)
     name = f'chapter-{ch["n"]}.json'
     (OUT / name).write_text(json.dumps(ch, ensure_ascii=False, separators=(',', ':')))
     manifest['chapters'].append({**{k: v for k, v in ch.items() if k != 'topics'}, 'file': name,
@@ -315,20 +318,18 @@ audit = {'sourceSha256': manifest['sha256'], 'sourceBytes': Path(sys.argv[1]).st
          'proseAndCaptionBlocksChecked': len(prose_checks),
          'proseAndCaptionCharactersChecked': sum(v['characters'] for v in prose_checks),
          'failures': 0,
-         'textComparison': 'exact; no ignored or normalized characters',
-         'scope': 'Exact text-layer roundtrip on every PDF page and exact character equality of native text blocks, including spaces and hyphens. Every source line must be accounted for by native text or an original-page graphic crop. Visual glyph mapping and published-edition completeness are not certified.',
+         'textComparison': COMPARISON, 'scope': SCOPE,
+         'questions': len(json.loads((OUT / 'questions.json').read_text())),
          'sourceIssues': ['The supplied PDF ends mid-bibliographic-entry on PDF page 796 (printed page 813).',
                           'The supplied preliminary edition has inconsistent page references and unfinished publication metadata.']}
 (OUT / 'audit.json').write_text(json.dumps(audit, ensure_ascii=False, indent=2))
 # Full text is an independent search index; the reader loads only the active chapter.
-(OUT / 'search.json').write_text(json.dumps([
-    {'id': t['id'], 'title': t['title'], 'chapter': t['chapter'], 'page': t['page'],
-     'text': ' '.join(b.get('text', '') for b in t['blocks'])} for t in topics
-], ensure_ascii=False, separators=(',', ':')))
+(OUT / 'search.json').write_text(json.dumps(search_entries(chapters), ensure_ascii=False, separators=(',', ':')))
 audit['dataSha256'] = {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
                        for f in list(OUT.glob('chapter-*.json')) + [OUT / 'verbatim.json', OUT / 'search.json']}
 (OUT / 'audit.json').write_text(json.dumps(audit, ensure_ascii=False, indent=2))
-shutil.copyfile(sys.argv[1], OUT / 'source.pdf')
+if Path(sys.argv[1]).resolve() != OUT / 'source.pdf':
+    shutil.copyfile(sys.argv[1], OUT / 'source.pdf')
 from verify_reading import verify
 audit.update(verify())
 (OUT / 'audit.json').write_text(json.dumps(audit, ensure_ascii=False, indent=2))

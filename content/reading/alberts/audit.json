@@ -7,28 +7,28 @@
   "proseAndCaptionBlocksChecked": 1900,
   "proseAndCaptionCharactersChecked": 1719869,
   "failures": 0,
-  "textComparison": "exact; no ignored or normalized characters",
-  "scope": "Exact text-layer roundtrip on every PDF page and exact character equality of native text blocks, including spaces and hyphens. Every source line must be accounted for by native text or an original-page graphic crop. Visual glyph mapping and published-edition completeness are not certified.",
+  "textComparison": "adaptive text reflow; original PDF text checked exactly",
+  "scope": "Exact text-layer roundtrip on every PDF page. Adaptive text rejoins print wraps and places floating section numbers before their headings. Every source line is accounted for by native text or an original-page graphic crop.",
   "sourceIssues": [
     "The supplied PDF ends mid-bibliographic-entry on PDF page 796 (printed page 813).",
     "The supplied preliminary edition has inconsistent page references and unfinished publication metadata."
   ],
   "dataSha256": {
-    "chapter-2.json": "864e95e349fe4dc5143ba5265990733b906ed15d9ae4e77303e4a5ba9fe22798",
-    "chapter-5.json": "2b2f1263b9b3c373a918ce9902a1bd5ebb98eb86697efe4bcaf60b235e327f24",
-    "chapter-7.json": "31202c9db9f9a6465194d2279658c40c35e925d8526b7cfbb26a4c914398c2bd",
-    "chapter-0.json": "066f6183bb831e206deb5b612229500faf68ab8a6863187252610ae77928ff6a",
-    "chapter-6.json": "c270d82c9f6dd6b4b0f5da07ed586c55695f3b736465e1e0068f60a7a9c246ff",
-    "chapter-4.json": "a9fed64b3ef0be0f94ad054e51811334b80df67734c999a21aadcfd3f1f70c31",
-    "chapter-3.json": "bdd5fceeb08962d79330ac750611c6de0173304920b90a5ce5310fc7149b92eb",
-    "chapter-1.json": "eb0713b5aa27acda29b2957ead53d5035bb923c1961ae682f8f7bfa78a951c7b",
+    "chapter-2.json": "d3cc0eae869446e6f7104aff269434f477b4b11f4d089a10ed72540cd6d31761",
+    "chapter-5.json": "b6a6ae5597451f110963b1953b172bf5f2d86f10e7ea9aafe4e577d995f49870",
+    "chapter-7.json": "7a483066270e200f6fd0537abc28c00d3d2aceed6b21ff7ee5f01711ecf14a3c",
+    "chapter-0.json": "352cfb851004695cd72dc027e52ed400d647aa257d0b50ed6735559838015ee5",
+    "chapter-6.json": "783eb88b98780bb160d38eff105ec3e39a38c19d6fc59dcd570d518af3febf40",
+    "chapter-4.json": "d7c600e30a712a00012c45c9d18ef90e568c3ae81e87c9f7fba8513015e5f68d",
+    "chapter-3.json": "edfeca3cb69643886cb4b49fc0dd8d0209534836c44f1a0311eb8c69cd298c5a",
+    "chapter-1.json": "98772d42c382a3f346f7dd27755044815bf4a9fd3d86d997a2636431e5a6add1",
     "verbatim.json": "e7dc03c2c4e15fef9e464a1c57f0a18fd487e645738a940dd35151e487b5e279",
-    "search.json": "669e726c78e6d0f076ec7fe13cb375c7e6801f02154c3fca9540485c0bc8b42a"
+    "search.json": "1003cfec1f32037278e7874d12042732030cb0417e3440178555597d2e903814"
   },
   "sourceTextLinesTotal": 27680,
   "nativeTextBlocksVerified": 4558,
   "nativeTextLinesVerified": 26719,
-  "nativeTextCodepointsVerified": 1787492,
+  "nativeTextCodepointsVerified": 1777684,
   "graphicTextLinesVerified": 961,
   "sourceTextLinesAccountedFor": 27680,
   "pdfPagesVerified": 796,
@@ -872,5 +872,6 @@
     "figures/p0795-02.webp": "0501ef5caba0bcb1b7509eae172827811634933c03874c6cca00b98a150a6da6",
     "figures/p0796-00.webp": "7920501d41401589e040207dd7eaf093daac09323be78cbeea66c6b831f096b7",
     "figures/p0796-01.webp": "49e420e6b0dccd95d620c01e9038d7c3047d91ef2ae95ba85046dffd1a3c3800"
-  }
+  },
+  "imageChecksumsVerified": 833
 }

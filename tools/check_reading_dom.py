@@ -4,11 +4,12 @@ Requires Playwright and a local BioVision HTTP server on port 8000.
 No application data is sent to external services. Screenshots are optional.
 """
 import json
+import os
 from playwright.sync_api import sync_playwright
 
 BASE = 'http://127.0.0.1:8000/'
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path='/usr/bin/chromium')
+    browser = p.chromium.launch(executable_path=os.getenv('BIOVIZ_CHROMIUM'))
     context = browser.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark', service_workers='block')
     context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(BASE)
                   and route.request.resource_type != 'image' else route.abort())
@@ -18,6 +19,14 @@ with sync_playwright() as p:
     page.goto(BASE + '#/reading')
     page.locator('.rd-book').wait_for()
     manifest = page.evaluate("fetch('content/reading/alberts/manifest.json').then(r=>r.json())")
+    page.locator('.rd-book a[href="#/reading/alberts/1-intro"]').click()
+    paragraph = page.locator('.rd-text p').filter(has_text='химическими фабриками')
+    paragraph.wait_for()
+    assert 'что-то общее' in paragraph.inner_text()
+    page.locator('[data-rd="search"]:visible').first.click()
+    page.get_by_role('searchbox').fill('фабриками')
+    page.locator('[data-results] a[href="#/reading/alberts/1-intro"]').wait_for()
+    page.keyboard.press('Escape')
     count = 0
     for chapter in manifest['chapters']:
         result = page.evaluate('''async (entry) => {
@@ -57,5 +66,5 @@ with sync_playwright() as p:
     assert count == 401
     assert not errors, errors
     print('PASS: every text block and every figure is rendered across all', count,
-          'outline entries; no character normalization or hyphen exceptions.', flush=True)
+          'outline entries; adaptive DOM matches the verified data.', flush=True)
     browser.close()

@@ -26,3 +26,19 @@ test('solar lighting follows place, date and time across noon, night and the pol
   const west = sunAt('2026-03-20T00:00:00Z',{latitude:0,longitude:0});
   assert.ok(east.sun[1] > .99 && west.sun[1] < -.99);
 });
+
+test('low sun keeps its astronomical direction and the night has only ambient light', () => {
+  const winterDay = Date.parse('2026-12-01T04:00:00Z');
+  const morning = Array.from({length: 240}, (_, minute) =>
+    sunlight(new Date(winterDay + minute * 60000), moscow));
+  const horizon = morning.find(light => light.sun[1] > .007 && light.sun[1] < .035);
+  assert.ok(horizon, 'the sample includes sunrise');
+  assert.ok(horizon.direct > 0 && horizon.direct < 1);
+  assert.deepEqual(horizon.light, horizon.sun, 'no minimum altitude that shortens shadows at sunrise');
+  assert.ok(morning.some(light => light.sun[1] < 0 && light.daylit > 0), 'includes civil twilight');
+  for (const light of morning.filter(light => light.sun[1] <= 0)) {
+    assert.equal(light.direct, 0);
+    assert.ok(light.beam.every(value => value === 0));
+    assert.ok(light.ambient.every(value => value > 0));
+  }
+});

@@ -18,26 +18,22 @@
   function height(x,z){
     const r=Math.hypot(x,z);
     const meadow=(landNoise(x*.065+3,z*.065+7)-.5)*.54+(landNoise(x*.20,z*.20)-.5)*.075;
-    const foothills=smooth(16,90,r)*(landNoise(x*.022,z*.022)*4+landNoise(x*.063+4,z*.063)*.6);
+    const east=.82*x+.57*z,north=.82*z-.57*x;
+    const foothills=smooth(18,115,r)*(landNoise(east*.018,north*.015)*3.2+
+      smooth(75,310,r)*(3+23*landNoise(east*.006+5,north*.006+9)));
     return meadow+foothills;
   }
-  // Surveyed outline of the distant basalt escarpment. Angles in quarter-degrees;
-  // source and licence are listed under media credits. This relief is fixed in world space.
-  const crest=Uint8Array.from(atob('QkE/Pjw7OTg3Nzg4ODk5OTg4NzY1NDQ0NDQzNDQzNDU2NjY2NjY1NTQ0MzM0NDQ1NTU0MzQ0NTc5Ojk6Ojo7PDw8PDw8PDo6NzY4Ojo7OTY0MzIxMjIxMC4tLCsrKysqKysrLC4uLi0tLS0sLCsqKSkpKSkpKSkpKSkqKissLS0uLi4uLy8tLi8wMTEyMzM0NDQ1NTY2NjU0NTY2Nzg3NjY2NTQ0NDMzNDQ0NDQ0NTc3ODk6Ozs8Ozs7Ozo6OTk4Nzg4ODg5Ojs7Ojk4NjU0MzIxMC8vLy4uLSwsKysqKSgnJiYmJiYmJiUlJCQkJCQkIyIhIB8dGxoYGBgWFBMSEhISEhMUFhgYGBobHR8gISIjJCQkJCQkJSUmJiYmJiYmJygpKisrLCwtLi4vLy8wMTIzNDU2ODk6Ozs6OTg4ODg3ODk5Ojo7Ozs7PDs7Ojk4Nzc1NDQ0NDQ0MzM0NDQ1NjY2Nzg3NjY1NDU2NjY1NTQ0NDMzMjExMC8uLS8vLi4uLi0tLCsqKikpKSkpKSkpKSkpKissLC0tLS0uLi4sKysrKisrKyssLS4wMTIyMTIzNDY5Ozo6ODY3Ojo8PDw8PDw8Ozo6Ojk6OTc1NDQzNDU1NTQ0NDMzNDQ1NTY2NjY2NjU0MzQ0MzQ0NDQ0NTY3ODg5OTk4ODg3Nzg5Ozw+P0E='),ch=>ch.charCodeAt(0));
-  function ridgePoint(i,t){
-    const u=i/crest.length,a=u*TAU+1.6;
-    const foot=210+22*Math.cos(4*a), summit=1130+101*Math.sin(3*a)+58*Math.cos(7*a);
-    const r=foot+(summit-foot)*t;
-    const rise=Math.tan((1.6+.58*crest[i%crest.length]/4)*Math.PI/180)*summit;
-    const px=Math.cos(a),pz=Math.sin(a);
-    const y=height(foot*px,foot*pz)-.28+rise*(.53*t+.47*t*t);
-    return [r*px,y,r*pz];
+  // A distant cylinder carries the measured photographic skyline. The transparent sky
+  // and hills use one continuous projection, independent of the meadow camera.
+  const ridgeSegments=256, ridgeRadius=840, ridgeTop=.29, ridgeSpan=.337, ridgeAngle=-.62;
+  function ridgePoint(u,v){
+    const a=u*TAU+ridgeAngle;
+    return [ridgeRadius*Math.cos(a),ridgeRadius*(ridgeTop-ridgeSpan*v),ridgeRadius*Math.sin(a)];
   }
-  // UV belongs to a position on the relief, including when it is seen from above.
-  function ridgeV(p){
-    const elevation=Math.atan2(p[1],Math.hypot(p[0],p[2]))*180/Math.PI;
-    const sourceRow=(.5-(elevation-1.6)/(.58*180))*2048;
-    return clamp((sourceRow-770)/285,0,1);
+  function meadowCover(rnd,scale){
+    // Layered radial samples fall off gradually beyond the central meadow.
+    const a=rnd()*TAU,r=scale*Math.sqrt(rnd())*(.55+1.55*rnd()**2);
+    return [r*Math.cos(a),r*Math.sin(a)];
   }
   // NOAA General Solar Position Calculations; longitude is east-positive, -Z is north.
   function sunlight(date,point){
@@ -49,15 +45,14 @@
     const phi=point.latitude*rad;
     const ha=((date.getUTCHours()*60+date.getUTCMinutes()+date.getUTCSeconds()/60+eq+4*point.longitude)/4-180)*rad;
     const sun=[-cos(decl)*sin(ha),sin(phi)*sin(decl)+cos(phi)*cos(decl)*cos(ha),sin(phi)*cos(decl)*cos(ha)-cos(phi)*sin(decl)];
-    const daylit=smooth(-.11,.22,sun[1]), direct=smooth(-.035,.13,sun[1]);
+    const daylit=smooth(-.11,.22,sun[1]), direct=smooth(0,.13,sun[1]);
     const twilight=(1-smooth(.02,.45,sun[1]))*smooth(-.23,-.025,sun[1]);
     const mix=(a,b,t)=>a.map((n,i)=>n+(b[i]-n)*t);
     const fog=mix(mix([.14,.20,.31],[.73,.80,.83],daylit),[.97,.70,.46],twilight*.72);
     const zenith=mix([.026,.050,.115],[.23,.48,.72],daylit);
     const ambient=mix([.21,.28,.40],[.60,.66,.68],daylit);
-    const beam=mix([.13,.14,.19],mix([1.13,.70,.36],[1.04,.98,.79],smooth(.04,.5,sun[1])),direct);
-    const light=direct>.01?unit([sun[0],Math.max(.055,sun[1]),sun[2]]):unit([.43,.68,-.58]);
-    return {sun,light,fog,zenith,ambient,beam,daylit,twilight};
+    const beam=times(mix([1.13,.70,.36],[1.04,.98,.79],smooth(.04,.5,sun[1])),direct);
+    return {sun,light:sun,fog,zenith,ambient,beam,daylit,twilight,direct};
   }
   const length = v => Math.hypot(...v) || 1;
   const unit = v => v.map(x => x / length(v));
@@ -245,14 +240,15 @@
     attribute vec3 pos, normal, color, tex;
     uniform vec3 eye, rightAxis, upAxis, forwardAxis, lightCenter;
     uniform vec2 lens;
-    uniform float lightRadius, shadowPass, mountainScale;
+    uniform vec3 lightExtent;
+    uniform float shadowPass, mountainScale;
     varying vec3 world, norm, tint, uvMat;
     varying vec4 shadowCoord;
     uniform vec3 lightDir,lightRight,lightUp;
     void main(){
       world=tex.z< -2.5 && tex.z> -3.5?pos*mountainScale:pos;norm=normal;tint=color;uvMat=tex;
       vec3 lp=world-lightCenter;
-      shadowCoord=vec4(dot(lp,lightRight)/lightRadius,dot(lp,lightUp)/lightRadius,-dot(lp,lightDir)/(lightRadius*2.),1.);
+      shadowCoord=vec4(vec3(dot(lp,lightRight),dot(lp,lightUp),-dot(lp,lightDir))/lightExtent,1.);
       if(shadowPass>.5){gl_Position=shadowCoord;return;}
       vec3 d=world-eye;float z=dot(d,forwardAxis);
       gl_Position=vec4(dot(d,rightAxis)*lens.x,dot(d,upAxis)*lens.y,1.00004*z-.360007,z);
@@ -265,7 +261,7 @@
     precision highp float;
     varying vec3 world,norm,tint,uvMat;
     varying vec4 shadowCoord;
-    uniform vec3 eye;
+    uniform vec3 eye,lightExtent;
     uniform sampler2D atlas,sm,soilTex,ridgeTex;
     uniform float hasRidge;
     uniform float hasSoil,shadowPass,hasShadow;
@@ -279,14 +275,19 @@
       return mix(mix(valueHash(i),valueHash(i+vec2(1.,0.)),f.x),
                  mix(valueHash(i+vec2(0.,1.)),valueHash(i+1.),f.x),f.y);
     }
-    float depthAt(vec2 p){vec4 d=texture2D(sm,p);return dot(d.rgb,vec3(1.,1./255.,1./65025.));}
+    float visibilityAt(vec2 p,float receiver){
+      vec4 sampleDepth=texture2D(sm,p);
+      float caster=dot(sampleDepth.rgb,vec3(1.,1./255.,1./65025.));
+      // The clear texel is an unobstructed ray, even for distant receivers beyond the light volume.
+      return mix(1.,step(receiver,caster),sampleDepth.a);
+    }
     void main(){
       float mat=uvMat.z;
 
       vec3 base=tint; float alpha=1.;
       if(mat>.5){
         vec4 leaf=texture2D(atlas,uvMat.xy);
-        if(leaf.a < .20) discard;
+        if(leaf.a < (shadowPass>.5 ? .47 : .20)) discard;
         base*=leaf.rgb/max(.02,leaf.a);
         alpha=smoothstep(.17,.67,leaf.a);
       }
@@ -307,18 +308,22 @@
         base*=.69+.25*grain+.23*strata;
         base=mix(base,vec3(.50,.52,.45),smoothstep(.65,.82,strata)*.31);
       }else if(mat< -2.5){
-        vec3 rock=texture2D(ridgeTex,uvMat.xy).rgb;
-        base=mix(vec3(.32,.36,.33),rock*1.08+.035,hasRidge);
-        base=mix(base,vec3(.29,.34,.25),smoothstep(.72,1.,uvMat.y)*.65);
-        sunlight=.30+.37*max(0.,dot(n,lightDir));
+        vec4 photo=texture2D(ridgeTex,uvMat.xy);
+        if(hasRidge<.5 || photo.a<.05) discard;
+        alpha=smoothstep(.04,.97,photo.a);
+        base=photo.rgb/max(photo.a,.01)*1.06+.018;
+        // The photograph contains the relief's diffuse modelling. Lighting cylinder
+        // normals would introduce a fictitious set of vertical faces on the hills.
+        sunlight=.24+.28*daylit;
       }else if(mat< -1.5){
         vec2 p=world.xz;
         float broad=noise(p*.15+.76)*.56+noise(p*.56)*.30+noise(p*1.7)*.14;
         vec3 meadow=mix(vec3(.27,.33,.23),vec3(.56,.54,.35),broad);
         base=meadow;
         if(hasSoil>.5) {
-          vec3 fine=texture2D(soilTex,p*.46).rgb;
-          vec3 wide=texture2D(soilTex,mat2(.68,.73,-.73,.68)*p*.24).rgb;
+          vec2 bend=vec2(noise(p*.13),noise(p*.13+vec2(12.,7.)))-.5;
+          vec3 fine=texture2D(soilTex,p*.46+bend*.84).rgb;
+          vec3 wide=texture2D(soilTex,mat2(.68,.73,-.73,.68)*p*.24-bend*.61).rgb;
           vec3 soil=mix(wide,fine,.37+.34*noise(p*.34));
           float grey=dot(soil,vec3(.26,.58,.16));
           base=soil*vec3(.83,.82,.78)+meadow*(.24+.32*grey);
@@ -337,13 +342,14 @@
       }
       float sh=1.;
       vec3 st=shadowCoord.xyz*.5+.5;
-      if(hasShadow>.5 && max(abs(shadowCoord.x),abs(shadowCoord.y))<.994){
-        float d=st.z-.00155;
-        vec2 e=vec2(.00091,.00043);
-        sh=.25*(step(d,depthAt(st.xy+e))+step(d,depthAt(st.xy-e))+step(d,depthAt(st.xy+vec2(-e.y,e.x)))+step(d,depthAt(st.xy+vec2(e.y,-e.x))));
+      if(hasShadow>.5 && st.z>0. && all(lessThan(abs(shadowCoord.xy),vec2(.998)))){
+        float grazing=1.-abs(dot(n,lightDir));
+        float d=st.z-(.009+.035*grazing)/(2.*lightExtent.z);
+        vec2 e=vec2(.61,.29)/1024.;
+        vec2 r=vec2(-e.y,e.x);
+        sh=.25*(visibilityAt(st.xy+e,d)+visibilityAt(st.xy-e,d)+visibilityAt(st.xy+r,d)+visibilityAt(st.xy-r,d));
       }
-      sh=mix(sh,1.,smoothstep(.85,.99,max(abs(shadowCoord.x),abs(shadowCoord.y))));
-      vec3 lit=base*(ambientColor+beam*sunlight*(.13+.87*sh));
+      vec3 lit=base*(ambientColor+beam*sunlight*sh);
       float air=1.-exp(-dist*(mat< -2.5?.00056:.0020));
       lit=mix(lit,fogColor,air*air*(2.-air));
       gl_FragColor=vec4(lit,alpha);
@@ -545,6 +551,38 @@
     const plants=Array.isArray(model.plants)?model.plants:[];
     return model.growing?plants.concat([Object.assign({},model.growing,{active:true})]):plants;
   }
+  // In the software renderer, project the vegetation along the sunlight vector onto the terrain.
+  function shadowGroundPoint(p,sun){
+    const floor=height(p[0],p[2]);
+    if(p[1]<=floor)return [p[0],floor,p[2]];
+    const along=t=>difference(p,times(sun,t));
+    const above=t=>{const [x,y,z]=along(t);return y>height(x,z);};
+    // The meadow elevation is bounded below by -1 m. Bracket the ground hit
+    // so even very oblique winter light follows the terrain under the canopy.
+    const limit=(p[1]+1)/sun[1];
+    let near=0,far=Math.min(limit,Math.max(.05,(p[1]-floor)/Math.max(.15,sun[1])*.7));
+    while(far<limit&&above(far)){near=far;far=Math.min(limit,far*1.6);}
+    for(let i=0;i<7;i++){
+      const mid=(near+far)*.5;
+      if(above(mid))near=mid;else far=mid;
+    }
+    const [x,,z]=along((near+far)*.5);
+    return [x,height(x,z),z];
+  }
+  function paintSpray(ctx,img,a,b,r,tile){
+    const dx=r[0]-a[0],dy=r[1]-a[1];
+    ctx.setTransform(dx/TILE,dy/TILE,(a[0]-b[0])/TILE,(a[1]-b[1])/TILE,b[0]-dx*.5,b[1]-dy*.5);
+    ctx.drawImage(img,tile%4*TILE,Math.floor(tile/4)*TILE,TILE,TILE,0,0,TILE,TILE);
+  }
+  function casterBounds(vertices,count,base={radiusSquared:0,bottom:0,top:0}){
+    let {radiusSquared,bottom,top}=base;
+    for(let i=0;i<count*12;i+=12){
+      const x=vertices[i],y=vertices[i+1],z=vertices[i+2];
+      radiusSquared=Math.max(radiusSquared,x*x+z*z);
+      bottom=Math.min(bottom,y);top=Math.max(top,y);
+    }
+    return {radiusSquared,bottom,top};
+  }
   function plantHeight(p){
     const size=clamp(Number(p.size)||1,.26,2.6);
     return (p.withered?2.4:3.45)*size*(p.active?.13+.87*clamp(Number(p.progress)||0,0,1):1);
@@ -565,20 +603,19 @@
       const a=iz*grid.length+ix,b=a+1,d=a+grid.length,c=d+1;
       indices.push(a,c,b,a,d,c);
     }
-    const ranges=geometry(), bands=14;
-    for(let i=0;i<crest.length;i++)for(let j=0;j<bands;j++){
-      const a=ridgePoint(i,j/bands),b=ridgePoint(i+1,j/bands),c=ridgePoint(i+1,(j+1)/bands),d=ridgePoint(i,(j+1)/bands);
-      const n=unit(cross(difference(d,a),difference(b,a)));if(n[1]<0)n.forEach((v,k)=>n[k]=-v);
-      for(const [p,ix] of [[a,i],[d,i],[c,i+1],[a,i],[c,i+1],[b,i+1]]){
-        ranges.vertex(p,n,[1,1,1],ix/crest.length,ridgeV(p),-3);
+    const ranges=geometry();
+    for(let i=0;i<ridgeSegments;i++){
+      const a=i/ridgeSegments,b=(i+1)/ridgeSegments;
+      for(const [u,v] of [[a,0],[a,1],[b,1],[a,0],[b,1],[b,0]]){
+        ranges.vertex(ridgePoint(u,v),[0,1,0],[1,1,1],u,v,-3);
       }
     }
     // Ground cover, granite and meadow flowers can precede the first session; every tree comes from the ledger.
     for(let k=0;k<1960;k++){
-      const a=rnd()*TAU,r=Math.sqrt(rnd())*24, x=r*Math.cos(a),z=r*Math.sin(a), y=height(x,z)-.03;
-      const meadow=Math.sin(x*.82+Math.cos(z*.61))*.5+Math.sin(z*1.47)*.5;
-      if(meadow<-.23 && k%4)continue;
-      const size=(.13+rnd()*.34)*(r>11?1.3:1);
+      const [x,z]=meadowCover(rnd,24), y=height(x,z)-.03;
+      const moisture=landNoise(.20*x+8,.20*z)*.57+landNoise(.083*x,.083*z+4)*.43;
+      if(moisture<.39 && rnd()>.29)continue;
+      const size=(.13+rnd()*.33)*(.85+.42*moisture);
       // Individual grass blades bend above the moss and root at different
       // points. Their shaded bases disappear naturally into the ground.
       for(let j=0;j<11;j++){
@@ -597,8 +634,7 @@
     }
     // Fine, bent meadow grass fills the gaps between close three-dimensional blades.
     for(let i=0;i<5600;i++){
-      const angle=rnd()*TAU, r=Math.sqrt(rnd())*35;
-      const x=Math.cos(angle)*r,z=Math.sin(angle)*r;
+      const [x,z]=meadowCover(rnd,35);
       const patch=landNoise(.20*x,.20*z);
       if(patch<.38 && rnd()>.23)continue;
       const h=.18+.24*patch+.15*rnd(), base=[x,height(x,z)-.04,z],spin=rnd()*TAU;
@@ -608,8 +644,9 @@
         g.card(base,[Math.cos(a+.9)*h*.33,h,Math.sin(a+.9)*h*.33],[Math.cos(a)*l,0,Math.sin(a)*l],4,moss,[.2,.95,.16]);
       }
     }
+    const grassVertexCount=g.data.length/12;
     for(let i=0;i<125;i++){
-      const cx=(rnd()-.5)*42,cz=(rnd()-.5)*42, hue=i%7;
+      const [cx,cz]=meadowCover(rnd,25), hue=i%7;
       const blossom=hue<4?[.94,.90,.70]:hue<6?[.91,.73,.32]:[.68,.64,.85];
       for(let j=0;j<3+rnd()*5;j++){
         const x=cx+(rnd()-.5)*1.3,z=cz+(rnd()-.5)*1.3,y=height(x,z), h=.16+rnd()*.22;
@@ -647,7 +684,7 @@
         g.vertex(...rings[3][j],0,0,-4);g.vertex(top,[0,1,0],c,0,0,-4);g.vertex(...rings[3][(j+1)%sides],0,0,-4);
       }
     }
-    return {ridges:new Float32Array(ranges.data),terrain:new Float32Array(terrain.data),indices:new Uint16Array(indices),cover:new Float32Array(g.data)};
+    return {ridges:new Float32Array(ranges.data),terrain:new Float32Array(terrain.data),indices:new Uint16Array(indices),cover:new Float32Array(g.data),grassVertexCount};
   }
   let landscapeData;
   function plantsGeometry(plants,start=0){
@@ -685,7 +722,7 @@
       const loc=(p,names)=>Object.fromEntries(names.split(' ').map(n=>[n,gl.getUniformLocation(p,n)]));
       const vars='eye rightAxis upAxis forwardAxis lens';
       const lightVars=' sun lightDir fogColor zenith ambientColor beam daylit twilight';
-      const sLoc=loc(sky,vars+lightVars+' vapor cloudDetail hasCloudDetail'), wLoc=loc(world,vars+lightVars+' lightRight lightUp lightCenter lightRadius mountainScale shadowPass atlas sm hasShadow soilTex hasSoil ridgeTex hasRidge');
+      const sLoc=loc(sky,vars+lightVars+' vapor cloudDetail hasCloudDetail'), wLoc=loc(world,vars+lightVars+' lightRight lightUp lightCenter lightExtent mountainScale shadowPass atlas sm hasShadow soilTex hasSoil ridgeTex hasRidge');
       const attrs=['pos','normal','color','tex'].map(a=>gl.getAttribLocation(world,a));
       const skyPos=gl.getAttribLocation(sky,'position');
       const buffer=arr=>{
@@ -697,6 +734,8 @@
       const ridgeBuffer=buffer(landscapeData.ridges),landBuffer=buffer(landscapeData.terrain),coverBuffer=buffer(landscapeData.cover),plantBuffer=buffer(new Float32Array(0)),saplingBuffer=buffer(new Float32Array(0));
       const landIndex=own(gl.createBuffer(),'deleteBuffer');
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,landIndex);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,landscapeData.indices,gl.STATIC_DRAW);
+      const meadowBounds=casterBounds(landscapeData.cover,landscapeData.grassVertexCount);
+      let matureBounds=meadowBounds,bounds=meadowBounds;
       let nPlants=0,nSapling=0,mountainScale=1,storedPlots='',shadowDirty=true,focusPoint=[0,1.3,0],lightKey='',lightState;
       const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
       function improveFilter(){
@@ -732,7 +771,17 @@
       asset('grove-ridges.webp').then(img=>{
         if(disposed||!img||gl.isContextLost())return;
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,ridgeTexture);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);hasRidge=true;refresh();
+        // POT dimensions support trilinear filtering and a seamless longitude wrap on WebGL 1.
+        const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        let source=img;
+        if(img.width>max){
+          source=document.createElement('canvas');source.width=max;source.height=img.height*max/img.width;
+          source.getContext('2d').drawImage(img,0,0,source.width,source.height);
+        }
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+        gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        hasRidge=true;refresh();
       });
       const clouds=own(gl.createTexture(),'deleteTexture');
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,clouds);
@@ -805,14 +854,21 @@
         gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,soil);
         gl.uniform1i(wLoc.soilTex,3);gl.uniform1f(wLoc.hasSoil,hasSoil?1:0);
         gl.uniform1f(wLoc.shadowPass,shadow?1:0);
-        gl.uniform1f(wLoc.hasShadow,shadows&&!shadow?1:0);
-        gl.uniform3fv(wLoc.lightCenter,focusPoint);
-        gl.uniform1f(wLoc.lightRadius,13);gl.uniform1f(wLoc.mountainScale,mountainScale);
+        gl.uniform1f(wLoc.hasShadow,shadows&&!shadow&&lightState.direct>0?1:0);
+        // Bound the light's view by the vegetation, independently of camera tilt and zoom.
+        const radius=Math.sqrt(bounds.radiusSquared)+.8,halfHeight=(bounds.top-bounds.bottom)*.5+.25;
+        const vertical=Math.abs(dir[1]),horizontal=Math.hypot(dir[0],dir[2]);
+        gl.uniform3f(wLoc.lightCenter,0,(bounds.top+bounds.bottom)*.5,0);
+        gl.uniform3f(wLoc.lightExtent,radius,radius*vertical+halfHeight*horizontal,radius*horizontal+halfHeight*vertical);
+        gl.uniform1f(wLoc.mountainScale,mountainScale);
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(wLoc.atlas,0);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadow?tex:depth);gl.uniform1i(wLoc.sm,1);
-        if(!shadow)drawMesh(ridgeBuffer,landscapeData.ridges.length/12);
-        drawMesh(landBuffer,landscapeData.indices.length,landIndex);
-        drawMesh(coverBuffer,landscapeData.cover.length/12);drawMesh(plantBuffer,nPlants);drawMesh(saplingBuffer,nSapling);
+        if(!shadow){
+          drawMesh(ridgeBuffer,landscapeData.ridges.length/12);
+          drawMesh(landBuffer,landscapeData.indices.length,landIndex);
+        }
+        drawMesh(coverBuffer,shadow?landscapeData.grassVertexCount:landscapeData.cover.length/12);
+        drawMesh(plantBuffer,nPlants);drawMesh(saplingBuffer,nSapling);
         attrs.forEach(a=>gl.disableVertexAttribArray(a));
       }
       return {
@@ -824,11 +880,13 @@
             const plants=plantsGeometry(model.plants);
             gl.bindBuffer(gl.ARRAY_BUFFER,plantBuffer);gl.bufferData(gl.ARRAY_BUFFER,plants,gl.STATIC_DRAW);
             nPlants=plants.length/12;
+            matureBounds=casterBounds(plants,nPlants,meadowBounds);
           }
           const growing=model.growing?[Object.assign({},model.growing,{active:true})]:[];
           const sapling=plantsGeometry(growing,model.plants.length);
           gl.bindBuffer(gl.ARRAY_BUFFER,saplingBuffer);gl.bufferData(gl.ARRAY_BUFFER,sapling,gl.DYNAMIC_DRAW);
           nSapling=sapling.length/12;shadowDirty=true;
+          bounds=casterBounds(sapling,nSapling,matureBounds);
           focusPoint=model.focusPoint;
         },
         draw(c){
@@ -836,10 +894,11 @@
           const now=new Date(), point=c.location, stamp=Math.floor(now.getTime()/60000)+':'+point.latitude+':'+point.longitude;
           if(stamp!==lightKey){lightKey=stamp;lightState=sunlight(now,point);shadowDirty=true;}
           gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-          if(shadows&&shadowDirty){
-            gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,1024,1024);gl.clearColor(1,1,1,1);
+          if(shadows&&shadowDirty&&lightState.direct>0){
+            gl.disable(gl.DITHER);
+            gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,1024,1024);gl.clearColor(0,0,0,0);
             gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(world);drawWorld(true);shadowDirty=false;
-            gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+            gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.enable(gl.DITHER);
           }
           gl.viewport(0,0,canvas.width,canvas.height);
           gl.clearColor(.72,.81,.78,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -859,49 +918,200 @@
     } catch(error){dispose.reverse().forEach(f=>f());throw error;}
   }
 
-  // A perspective software renderer for devices that decline a WebGL context. It uses
-  // the same world positions, camera and sun; there is no screen-space landscape photograph.
+  // Inverse-project the photographic ring into one surface. Sampling every screen pixel
+  // once avoids seams from Canvas antialiasing adjoining triangle clip paths.
+  function drawDistantHills(ctx,layer,brush,photo,w,h,lens,eye,forward,right,up,radius,sun){
+    const tilt=Math.asin(-forward[1]),near=Math.max(radius*.5,radius-Math.hypot(eye[0],eye[2]));
+    const top=(radius*ridgeTop-eye[1])/near,bottom=(radius*(ridgeTop-ridgeSpan)-eye[1])/near;
+    const edge=(q,side)=>h*.5-lens*Math.tan(tilt+Math.atan(q*side));
+    // The projected rim bends upward at the sides of a wide perspective view.
+    const side=1+Math.hypot(w*.5/lens,1),y0=Math.max(0,Math.floor(edge(Math.max(0,top),side))-2);
+    const y1=tilt+Math.atan(Math.max(0,top)*side)>=Math.PI/2 ? h : Math.min(h,Math.ceil(edge(Math.min(0,bottom),side))+2);
+    if(y0>=y1 || tilt>Math.PI/2-.01)return;
+    const iw=Math.min(w,Math.max(768,Math.ceil(w/2))),ih=Math.max(1,Math.ceil((y1-y0)*iw/w));
+    if(layer.width!==iw||layer.height!==ih){layer.width=iw;layer.height=ih;}
+    const out=brush.createImageData(iw,ih),to=out.data,src=photo.data,pw=photo.width,ph=photo.height;
+    const mist=(1-Math.exp(-radius*.00056))**2*(1+Math.exp(-radius*.00056));
+    const light=sun.ambient.map((v,k)=>(v+sun.beam[k]*(.24+.28*sun.daylit))*(1-mist)*1.06);
+    const haze=sun.fog.map(v=>255*(v*mist+.015));
+    const c=eye[0]*eye[0]+eye[2]*eye[2]-radius*radius;
+    for(let y=0;y<ih;y++){
+      const py=(h*.5-y0-(y+.5)*(y1-y0)/ih)/lens;
+      const lx=forward[0]+up[0]*py,ly=forward[1]+up[1]*py,lz=forward[2]+up[2]*py;
+      for(let x=0;x<iw;x++){
+        const px=((x+.5)*w/iw-w*.5)/lens,dx=lx+right[0]*px,dz=lz+right[2]*px;
+        const a=dx*dx+dz*dz,b=eye[0]*dx+eye[2]*dz,disc=b*b-a*c;
+        if(disc<=0 || a<1e-8)continue;
+        const distance=(Math.sqrt(disc)-b)/a,sy=(ridgeTop-(eye[1]+distance*ly)/radius)/ridgeSpan*ph-.5;
+        if(distance<=0 || sy<0 || sy>=ph-1)continue;
+        const angle=Math.atan2(eye[2]+distance*dz,eye[0]+distance*dx)-ridgeAngle;
+        const sx=((angle/TAU+2)%1)*pw-.5,ix=Math.floor(sx),iy=Math.floor(sy);
+        const left=(ix+pw)%pw,rightPixel=(left+1)%pw,fx=sx-ix,fy=sy-iy;
+        const p=(iy*pw+left)*4,q=(iy*pw+rightPixel)*4,row=pw*4,idx=(y*iw+x)*4;
+        for(let k=0;k<4;k++){
+          const t=src[p+k]+fx*(src[q+k]-src[p+k]),u=src[p+row+k]+fx*(src[q+row+k]-src[p+row+k]);
+          const value=t+(u-t)*fy;to[idx+k]=k===3?value:value*light[k]+haze[k];
+        }
+      }
+    }
+    brush.putImageData(out,0,0);ctx.drawImage(layer,0,y0,w,y1-y0);
+  }
+
+  // Interpolate light and perspective-correct ground coordinates across shared edges.
+  // Canvas gradients per face cannot filter a soil texture consistently at grazing angles.
+  function rasterSoil(target,a,b,c,levels){
+    const width=target.width,height=target.height,pixels=target.data;
+    const dx1=b[0]-a[0],dy1=b[1]-a[1],dx2=c[0]-a[0],dy2=c[1]-a[1];
+    const det=dx1*dy2-dy1*dx2;
+    if(Math.abs(det)<.001)return;
+    const x0=Math.max(0,Math.ceil(Math.min(a[0],b[0],c[0])-.5)),x1=Math.min(width-1,Math.floor(Math.max(a[0],b[0],c[0])-.5));
+    const y0=Math.max(0,Math.ceil(Math.min(a[1],b[1],c[1])-.5)),y1=Math.min(height-1,Math.floor(Math.max(a[1],b[1],c[1])-.5));
+    const du=dy2/det,dv=-dy1/det;
+    for(let y=y0;y<=y1;y++){
+      const dy=y+.5-a[1],dx=x0+.5-a[0];
+      let u=dx*du-dy*dx2/det,v=dx*dv+dy*dx1/det;
+      for(let x=x0;x<=x1;x++,u+=du,v+=dv){
+        const t=1-u-v;if(Math.min(t,u,v)<-.000001)continue;
+        let grain=1;
+        if(levels.length){
+          const depth=1/(t*a[2]+u*b[2]+v*c[2]);
+          // Select a prefiltered tile from continuous camera depth, so there is no per-face LOD boundary.
+          const lod=clamp(Math.log2(Math.max(1,depth*.075)),0,levels.length-1);
+          const level=Math.floor(lod), px=(t*a[3]+u*b[3]+v*c[3])*depth,pz=(t*a[4]+u*b[4]+v*c[4])*depth;
+          const px2=.51*px-.58*pz+3.1,pz2=.58*px+.51*pz-7.3;
+          grain=.55*soilSample(levels[level],px,pz)+.45*soilSample(levels[level],px2,pz2);
+          if(level+1<levels.length){
+            const coarse=.55*soilSample(levels[level+1],px,pz)+.45*soilSample(levels[level+1],px2,pz2);
+            grain+=(coarse-grain)*(lod-level);
+          }
+        }
+        const index=(y*width+x)*4;
+        for(let k=0;k<3;k++)pixels[index+k]=(a[5+k]*t+b[5+k]*u+c[5+k]*v)*grain;
+        pixels[index+3]=255;
+      }
+    }
+  }
+  function soilSample(level,x,z){
+    const {size,tone}=level, fx=(x*.408+z*.135)*size,fz=(z*.408-x*.135)*size;
+    const ix=Math.floor(fx),iz=Math.floor(fz),mx=size-1,l=ix&mx,r=(ix+1)&mx;
+    const top=(iz&mx)*size,bottom=((iz+1)&mx)*size,s=fx-ix,t=fz-iz;
+    const a=tone[top+l]+s*(tone[top+r]-tone[top+l]), b=tone[bottom+l]+s*(tone[bottom+r]-tone[bottom+l]);
+    return a+(b-a)*t;
+  }
+
+  // Perspective fallback with the same world positions, camera and sunlight.
   function rasterRenderer(canvas,refresh){
     const ctx=canvas.getContext('2d');
-    let model,disposed=false,sprays=makeAtlas(),ridgePhoto;
-    asset('grove-ridges.webp').then(img=>{if(!disposed&&img){ridgePhoto=img;refresh();}});
+    let model,disposed=false,sprays=makeAtlas(),ridgePixels;
+    const horizon=document.createElement('canvas'), horizonContext=horizon.getContext('2d');
+    asset('grove-ridges.webp').then(img=>{
+      if(disposed||!img)return;
+      const map=document.createElement('canvas');map.width=img.width;map.height=img.height;
+      const brush=map.getContext('2d');brush.drawImage(img,0,0);
+      ridgePixels=brush.getImageData(0,0,map.width,map.height);refresh();
+    });
     asset('grove-boughs.webp').then(b=>{
       if(disposed||!b)return;
       if(b!==boughImage){boughImage=b;foliageAtlas=null;}
       sprays=makeAtlas();refresh();
     });
+    const soilLayer=document.createElement('canvas'), soilContext=soilLayer.getContext('2d');
+    const soilLevels=[];
+    asset('grove-ground.jpg').then(photo=>{
+      if(disposed||!photo)return;
+      const tile=document.createElement('canvas'), brush=tile.getContext('2d',{willReadFrequently:true});
+      for(let size=256;size>=1;size/=2){
+        tile.width=tile.height=size;brush.drawImage(photo,0,0,size,size);
+        const source=brush.getImageData(0,0,size,size).data,tone=new Float32Array(size*size);
+        let mean=0;
+        for(let i=0;i<tone.length;i++){tone[i]=source[i*4]*.29+source[i*4+1]*.55+source[i*4+2]*.16;mean+=tone[i];}
+        mean/=tone.length;
+        for(let i=0;i<tone.length;i++)tone[i]=1+.75*(tone[i]/mean-1);
+        soilLevels.push({size,tone});
+      }
+      refresh();
+    });
     const terrain=[], grasses=[], rnd=random(23032), grid=[0];
     for(let d=0;d<560;){d+=d<17?2:d<60?5:d<310?12:30;grid.push(d);}
     const steps=grid.slice(1).reverse().map(v=>-v).concat(grid);
     const points=steps.map(z=>steps.map(x=>[x,height(x,z),z]));
-    const ridges=[];
-    for(let i=0;i<crest.length;i+=4)for(let band=0;band<3;band++){
-      const u1=i/crest.length,u2=(i+4)/crest.length;
-      const a=ridgePoint(i,band/3),b=ridgePoint(i+4,band/3),c=ridgePoint(i+4,(band+1)/3),d=ridgePoint(i,(band+1)/3);
-      const lower=p=>Math.min(.999-band*.003,ridgeV(p)),upper=p=>Math.min(.996-band*.003,ridgeV(p));
-      ridges.push([[a,b,c],[[u1,lower(a)],[u2,lower(b)],[u2,upper(c)]]],[[a,c,d],[[u1,lower(a)],[u2,upper(c)],[u1,upper(d)]]]);
-    }
     for(let iz=0;iz+1<steps.length;iz++)for(let ix=0;ix+1<steps.length;ix++){
       const a=points[iz][ix],b=points[iz][ix+1],c=points[iz+1][ix+1],d=points[iz+1][ix];
       for(const tri of [[a,c,b],[a,d,c]]){
         const center=times(add(add(tri[0],tri[1]),tri[2]),1/3);
-        const rock=smooth(58,190,Math.hypot(center[0],center[2]));
-        const speck=landNoise(center[0]*.1,center[2]*.1);
-        const base=[.32+.14*speck,.40+.12*speck,.20+.10*speck+rock*.22];
-        terrain.push({tri,center,normal:unit(cross(difference(tri[1],tri[0]),difference(tri[2],tri[0]))),base});
+        terrain.push({tri,center});
       }
     }
     for(let i=0;i<1150;i++){
-      const a=rnd()*TAU,r=Math.sqrt(rnd())*25,x=Math.cos(a)*r,z=Math.sin(a)*r;
+      const [x,z]=meadowCover(rnd,25);
       grasses.push({p:[x,height(x,z),z],h:.15+rnd()*.23,spin:rnd()*TAU,tile:i%12===0?5:4});
+    }
+    const cover=grasses.map(({p,h,spin,tile})=>[
+      p,add(p,[.06,h,.04]),add(p,[h*Math.cos(spin)*.87,0,h*Math.sin(spin)*.87]),tile
+    ]);
+    const shadowLayer=document.createElement('canvas'), mask=shadowLayer.getContext('2d');
+    let vegetation=[],shadowKey='',footprints=[];
+    function rebuildPlants(next){
+      model=next;shadowKey='';vegetation=cover.slice();
+      function card(p,d,side,tile){vegetation.push([p,add(p,d),add(p,side),tile]);}
+      const mesh={card};
+      currentPlants(model).forEach((p,i)=>{
+        const [x,z]=location(i,p.id);
+        if(Math.hypot(x,z)>22&&!p.active){distantTree(mesh,p,x,z);return;}
+        const y=height(x,z),H=plantHeight(p),[family,width,base]=varieties[species(p.species)];
+        vegetation.push([[x,y,z],[x,y+H,z],H*.034,-1]);
+        if(p.withered)return;
+        const randomTree=random(hash(p.id)),conifer=family==='pine'||family==='spruce';
+        const tile=['spruce','pine','birch','oak'].indexOf(family),tiers=conifer?8:6;
+        for(let j=0;j<tiers;j++)for(let k=0;k<6;k++){
+          const f=j/tiers,angle=k*TAU/6+j*2.39+randomTree()*.63;
+          const crown=conifer?(1-f)**.68:Math.sin((.12+.80*f)*Math.PI)**.62;
+          const l=H*width*(.24+.88*crown)*(.89+randomTree()*.22);
+          const d=[Math.cos(angle)*l,(conifer?.04:.36)*l,Math.sin(angle)*l];
+          const side=[-Math.sin(angle)*l*.97,(randomTree()-.5)*l*.75,Math.cos(angle)*l*.97];
+          card([x,y+H*(base+(1-base)*f),z],d,side,tile);
+        }
+      });
+    }
+    function trunk(brush,a,b,width,color){
+      brush.setTransform(1,0,0,1,0,0);brush.lineWidth=width;brush.strokeStyle=color;
+      brush.beginPath();brush.moveTo(a[0],a[1]);brush.lineTo(b[0],b[1]);brush.stroke();
+    }
+    function paintShadows(sun,project,lens,w,h){
+      const strength=sun.beam[1]*Math.max(0,sun.sun[1]);
+      if(strength<1/255)return;
+      const key=sun.sun.join('/');
+      if(key!==shadowKey){
+        shadowKey=key;footprints=[];
+        const ground=p=>shadowGroundPoint(p,sun.sun);
+        for(const [p,tip,edge,tile] of vegetation){
+          if(tile===5)continue; // Meadow flowers are decorative.
+          footprints.push([ground(p),ground(tip),tile===-1?edge:ground(edge),tile]);
+        }
+      }
+      if(shadowLayer.width!==w||shadowLayer.height!==h){shadowLayer.width=w;shadowLayer.height=h;}
+      mask.clearRect(0,0,w,h);
+      for(const [p,tip,edge,tile] of footprints){
+        const a=project(p),b=project(tip);
+        if(Math.min(a[2],b[2])<.24)continue;
+        if(tile===-1)trunk(mask,a,b,Math.max(.15,edge*lens/a[2]),'#000');
+        else {
+          const r=project(edge);
+          if(r[2]>=.24)paintSpray(mask,sprays,a,b,r,tile);
+        }
+      }
+      mask.setTransform(1,0,0,1,0,0);mask.globalCompositeOperation='source-in';
+      mask.fillStyle='#000';mask.fillRect(0,0,w,h);mask.globalCompositeOperation='source-over';
+      ctx.globalAlpha=strength/(sun.ambient[1]+strength);
+      ctx.drawImage(shadowLayer,0,0);ctx.globalAlpha=1;
     }
     const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
     const rgb=c=>'rgb('+c.map(v=>Math.round(clamp(v,0,1)*255)).join(',')+')';
     return {
-      update(m){model=m;},
+      update:rebuildPlants,
       draw(c){
         const w=canvas.width,h=canvas.height;if(!w||!h||!ctx)return;
-        const sun=sunlight(new Date(),c.location), ca=Math.cos(c.angle),sa=Math.sin(c.angle);
+        const minute=Math.floor(Date.now()/60000),sun=sunlight(new Date(minute*60000),c.location), ca=Math.cos(c.angle),sa=Math.sin(c.angle);
         const fwd=[-sa*Math.cos(c.tilt),-Math.sin(c.tilt),-ca*Math.cos(c.tilt)],right=[ca,0,-sa],up=cross(right,fwd);
         const eye=difference(model.focusPoint,times(fwd,c.distance)), lens=h*.865;
         const project=p=>{const d=difference(p,eye),z=dot(d,fwd);return [w*.5+dot(d,right)*lens/z,h*.5-dot(d,up)*lens/z,z];};
@@ -914,7 +1124,25 @@
           glow.addColorStop(0,'rgba(255,235,174,.85)');glow.addColorStop(.12,'rgba(255,216,151,.37)');glow.addColorStop(1,'rgba(255,207,130,0)');
           ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
         }
-        const faces=[];
+        if(ridgePixels){
+          const radius=ridgeRadius*Math.max(1,(2.86*Math.sqrt(model.plants.length)+100)/180);
+          drawDistantHills(ctx,horizon,horizonContext,ridgePixels,w,h,lens,eye,fwd,right,up,radius,sun);
+        }
+        const scale=Math.min(1,Math.sqrt(1000000/(w*h))),iw=Math.round(w*scale),ih=Math.round(h*scale);
+        if(soilLayer.width!==iw||soilLayer.height!==ih){soilLayer.width=iw;soilLayer.height=ih;}
+        const soilFrame=soilContext.createImageData(iw,ih), projected=new Map(), faces=[];
+        function ground(p){
+          if(projected.has(p))return projected.get(p);
+          const [sx,sy,depth]=project(p),x=p[0],z=p[2],d=.8;
+          const n=unit([height(x-d,z)-height(x+d,z),2*d,height(x,z-d)-height(x,z+d)]);
+          const moisture=.68*landNoise(x*.064+2,z*.064+7)+.32*landNoise(x*.20,z*.20);
+          const base=[.43-.12*moisture,.43+.025*moisture,.265-.045*moisture];
+          const direct=Math.max(0,dot(n,sun.light)),mist=(1-Math.exp(-depth*.0015))**2;
+          const color=base.map((v,k)=>255*(v*(sun.ambient[k]+sun.beam[k]*direct)*(1-mist)+sun.fog[k]*mist));
+          const soilX=x+2.6*(landNoise(x*.13,z*.13)-.5),soilZ=z+2.6*(landNoise(x*.13+5,z*.13+8)-.5);
+          const point=[sx*iw/w,sy*ih/h,1/depth,soilX/depth,soilZ/depth,...color];
+          projected.set(p,point);return point;
+        }
         for(const t of terrain){
           const depth=dot(difference(t.center,eye),fwd);if(depth<-.4)continue;
           let clipped=[];
@@ -926,75 +1154,29 @@
           if(clipped.length<3)continue;
           const p=clipped.map(project);
           if(p.every(t=>t[0]<-2)||p.every(t=>t[0]>w+2)||p.every(t=>t[1]<-2)||p.every(t=>t[1]>h+2))continue;
-          faces.push([depth,t,p]);
-        }
-        const rim=Math.max(1,(2.86*Math.sqrt(model.plants.length)+100)/180);
-        for(const [tri,uv] of ridges){
-          const p=tri.map(t=>project(times(t,rim)));
-          if(p.some(t=>t[2]<.24)||p.every(t=>t[0]<0)||p.every(t=>t[0]>w)||p.every(t=>t[1]>h)||p.every(t=>t[1]<0))continue;
-          faces.push([(p[0][2]+p[1][2]+p[2][2])/3,{ridge:true,uv},p]);
+          faces.push([depth,clipped]);
         }
         faces.sort((a,b)=>b[0]-a[0]);
-        ctx.lineWidth=.85;
-        for(const [z,t,p] of faces){
-          if(t.ridge){
-            const x=(p[0][0]+p[1][0]+p[2][0])/3,y=(p[0][1]+p[1][1]+p[2][1])/3;
-            const cover=p.map(([px,py])=>{const f=1.2/(Math.hypot(px-x,py-y)||1);return [px+(px-x)*f,py+(py-y)*f];});
-            ctx.save();ctx.beginPath();ctx.moveTo(...cover[0]);ctx.lineTo(...cover[1]);ctx.lineTo(...cover[2]);ctx.closePath();ctx.clip();
-            ctx.fillStyle=rgb(sun.fog);ctx.fillRect(0,0,w,h);
-            if(ridgePhoto){
-              const [[a,b],[c,d],[e,f]]=t.uv.map(([u,v])=>[u*ridgePhoto.width,v*ridgePhoto.height]);
-              const det=(c-a)*(f-b)-(e-a)*(d-b);
-              if(Math.abs(det)<.00001){ctx.restore();continue;}
-              const x1=p[1][0]-p[0][0],x2=p[2][0]-p[0][0],y1=p[1][1]-p[0][1],y2=p[2][1]-p[0][1];
-              const xx=(x1*(f-b)-x2*(d-b))/det,xy=(-x1*(e-a)+x2*(c-a))/det;
-              const yx=(y1*(f-b)-y2*(d-b))/det,yy=(-y1*(e-a)+y2*(c-a))/det;
-              ctx.setTransform(xx,yx,xy,yy,p[0][0]-xx*a-xy*b,p[0][1]-yx*a-yy*b);
-              ctx.globalAlpha=.35+.52*sun.daylit;ctx.drawImage(ridgePhoto,0,0);
-            }
-            ctx.restore();continue;
-          }
-          const direct=Math.max(0,dot(t.normal,sun.light)),mist=(1-Math.exp(-z*.004))**1.5;
-          const color=t.base.map((v,i)=>v*(sun.ambient[i]+sun.beam[i]*direct)*(1-mist)+sun.fog[i]*mist);
-          ctx.fillStyle=ctx.strokeStyle=rgb(color);ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);
-          for(const corner of p.slice(1))ctx.lineTo(corner[0],corner[1]);
-          ctx.closePath();ctx.fill();ctx.stroke();
+        for(const [,corners] of faces){
+          const p=corners.map(ground);
+          for(let k=2;k<p.length;k++)rasterSoil(soilFrame,p[0],p[k-1],p[k],soilLevels);
         }
+        soilContext.putImageData(soilFrame,0,0);ctx.drawImage(soilLayer,0,0,w,h);
+        paintShadows(sun,project,lens,w,h);
         const objects=[];
-        function spray(p,d,side,tile){
-          const a=project(p),b=project(add(p,d)),r=project(add(p,side));
-          if(Math.min(a[2],b[2],r[2])<.24 || a[0]<-w*.2 || a[0]>w*1.2 || a[1]<-h*.2 || a[1]>h*1.4)return;
-          objects.push([a[2],a,b,r,tile]);
+        for(const [p,tip,edge,tile] of vegetation){
+          const a=project(p),b=project(tip);
+          if(Math.min(a[2],b[2])<.24 || a[0]<-w*.2 || a[0]>w*1.2 || a[1]<-h*.2 || a[1]>h*1.4)continue;
+          if(tile===-1){objects.push([a[2]+.01,a,b,clamp(edge*lens/a[2],.7,30),tile]);continue;}
+          const r=project(edge);
+          if(r[2]>=.24)objects.push([a[2],a,b,r,tile]);
         }
-        for(const {p,h,spin,tile} of grasses)
-          spray(p,[.06,h,.04],[h*Math.cos(spin)*.87,0,h*Math.sin(spin)*.87],tile);
-        currentPlants(model).forEach((p,i)=>{
-          const [x,z]=location(i,p.id),y=height(x,z),H=plantHeight(p),[family,width,base]=varieties[species(p.species)];
-          const randomTree=random(hash(p.id)),conifer=family==='pine'||family==='spruce';
-          const a=project([x,y,z]),tip=project([x,y+H,z]);if(Math.max(a[2],tip[2])<.24)return;
-          const thickness=clamp(H*.034*lens/Math.max(.24,a[2]),.7,30);
-          objects.push([a[2]+.01,a,tip,thickness,-1]);
-          if(p.withered)return;
-          const tile=['spruce','pine','birch','oak'].indexOf(family);
-          const tiers=conifer?8:6;
-          for(let j=0;j<tiers;j++)for(let k=0;k<6;k++){
-            const f=j/tiers,angle=k*TAU/6+j*2.39+randomTree()*.63;
-            const crown=conifer?(1-f)**.68:Math.sin((.12+.80*f)*Math.PI)**.62;
-            const l=H*width*(.24+.88*crown)*(.89+randomTree()*.22);
-            const d=[Math.cos(angle)*l,(conifer?.04:.36)*l,Math.sin(angle)*l];
-            const side=[-Math.sin(angle)*l*.97,(randomTree()-.5)*l*.75,Math.cos(angle)*l*.97];
-            spray([x,y+H*(base+(1-base)*f),z],d,side,tile);
-          }
-        });
         objects.sort((a,b)=>b[0]-a[0]);
         for(const [,a,b,r,tile] of objects){
           if(tile===-1){
-            ctx.setTransform(1,0,0,1,0,0);ctx.lineWidth=r;ctx.strokeStyle=rgb([.42,.34,.25].map((v,i)=>v*(sun.ambient[i]+sun.beam[i]*.42)));
-            ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();continue;
+            trunk(ctx,a,b,r,rgb([.42,.34,.25].map((v,i)=>v*(sun.ambient[i]+sun.beam[i]*.42))));continue;
           }
-          const dx=r[0]-a[0],dy=r[1]-a[1];
-          ctx.setTransform(dx/TILE,dy/TILE,(a[0]-b[0])/TILE,(a[1]-b[1])/TILE,b[0]-dx*.5,b[1]-dy*.5);
-          ctx.drawImage(sprays,tile%4*TILE,Math.floor(tile/4)*TILE,TILE,TILE,0,0,TILE,TILE);
+          paintSpray(ctx,sprays,a,b,r,tile);
         }
         ctx.setTransform(1,0,0,1,0,0);
         if(sun.daylit<.9){ctx.fillStyle='rgba(15,29,53,'+(.34*(1-sun.daylit))+')';ctx.fillRect(0,0,w,h);}
@@ -1010,21 +1192,28 @@
     const loc=model.location, valid=loc&&Number.isFinite(loc.latitude)&&Number.isFinite(loc.longitude)&&Math.abs(loc.latitude)<=90&&Math.abs(loc.longitude)<=180;
     const location=valid?loc:{latitude:55.7558,longitude:37.6173};
     // Keep the pivot in world space when a timer ticks, sync adds a tree, or the sun moves.
-    return {plants,growing,anchor:[0,0],focusPoint:[0,1.35,0],location};
+    return {plants,growing,totalTrees:Math.max(plants.length,Number(model.totalTrees)||0),anchor:[0,0],focusPoint:[0,1.35,0],location};
   }
   let rememberedCamera;
-  function mount(container,initial={}){
+  function mount(container,initial={},onZoom=()=>{}){
     let model=normalized(initial), scene, canvas, frame=0, dead=false, lost=false;
     let signature='', observer;
     let moved=false;
     const c={angle:-2.67,tilt:.10,distance:11.2,location:model.location};
+    const near=3.6;
+    const far=()=>Math.max(45,Math.sqrt(model.totalTrees)*5.2);
+    function getZoom(){return Math.round(100*Math.log(far()/c.distance)/Math.log(far()/near));}
+    function setDistance(distance){
+      c.distance=clamp(distance,near,far());moved=true;onZoom(getZoom());schedule();
+    }
     function framePlot(m){
       if(moved)return;
       c.distance=clamp(9.4+Math.sqrt(m.plants.length)*2.65,9.4,1400);
       c.tilt=m.plants.length>1?.17+.19*smooth(22,400,m.plants.length):.085;
     }
     framePlot(model);
-    if(rememberedCamera){Object.assign(c,rememberedCamera);moved=true;}
+    if(rememberedCamera){Object.assign(c,rememberedCamera);c.distance=clamp(c.distance,near,far());moved=true;}
+    onZoom(getZoom());
     const pointers=new Map(), unsubscribe=[];
     const listen=(el,event,fn,opts)=>{
       el.addEventListener(event,fn,opts);unsubscribe.push(()=>el.removeEventListener(event,fn,opts));
@@ -1065,7 +1254,7 @@
         const next=[e.clientX,e.clientY], others=[...pointers.entries()].filter(([id])=>id!==e.pointerId);
         if(others.length){
           const q=others[0][1], was=Math.hypot(p[0]-q[0],p[1]-q[1]),now=Math.hypot(next[0]-q[0],next[1]-q[1]);
-          if(Math.min(was,now)>4)c.distance=clamp(c.distance*was/now,3.6,Math.max(45,Math.sqrt(model.plants.length)*5.2));
+          if(Math.min(was,now)>4)setDistance(c.distance*was/now);
         } else {
           c.angle-=(next[0]-p[0])*.008;
           c.tilt=clamp(c.tilt+(next[1]-p[1])*.005,.045,Math.PI/2-.012);
@@ -1074,14 +1263,14 @@
       };
       listen(canvas,'pointerdown',start);listen(canvas,'pointermove',move);
       for(const ev of ['pointerup','pointercancel','lostpointercapture'])listen(canvas,ev,e=>pointers.delete(e.pointerId));
-      listen(canvas,'wheel',e=>{e.preventDefault();moved=true;c.distance=clamp(c.distance*Math.exp(clamp(e.deltaY,-180,180)*.0017),3.6,Math.max(45,Math.sqrt(model.plants.length)*5.2));schedule();},{passive:false});
+      listen(canvas,'wheel',e=>{e.preventDefault();moved=true;setDistance(c.distance*Math.exp(clamp(e.deltaY,-180,180)*.0017));schedule();},{passive:false});
       listen(canvas,'keydown',e=>{
         if(e.key==='ArrowLeft')c.angle-=.16;
         else if(e.key==='ArrowRight')c.angle+=.16;
         else if(e.key==='ArrowUp')c.tilt=clamp(c.tilt+.07,.045,Math.PI/2-.012);
         else if(e.key==='ArrowDown')c.tilt=clamp(c.tilt-.07,.045,Math.PI/2-.012);
-        else if(e.key==='+'||e.key==='=')c.distance=clamp(c.distance*.85,3.6,Math.max(45,Math.sqrt(model.plants.length)*5.2));
-        else if(e.key==='-')c.distance=clamp(c.distance/.85,3.6,Math.max(45,Math.sqrt(model.plants.length)*5.2));
+        else if(e.key==='+'||e.key==='=')setDistance(c.distance*.85);
+        else if(e.key==='-')setDistance(c.distance/.85);
         else return;
         e.preventDefault();moved=true;schedule();
       });
@@ -1089,7 +1278,7 @@
     // Re-render on interactions and meaningful growth only. The timer remains
     // quiet when left running for hours and there is no automatic camera motion.
     function key(m){
-      return JSON.stringify([m.plants.map(p=>[p.id,p.species,p.size,!!p.withered]),
+      return JSON.stringify([m.totalTrees,m.plants.map(p=>[p.id,p.species,p.size,!!p.withered]),
         m.growing&&[m.growing.id,m.growing.species,m.growing.size,Math.floor((m.growing.progress||0)*100)]]);
     }
     signature=key(model);setScene();schedule();
@@ -1098,12 +1287,16 @@
     if('ResizeObserver' in window){observer=new ResizeObserver(schedule);observer.observe(container);}
     else listen(window,'resize',schedule);
     return {
+      getZoom,
+      setZoom(value){
+        if(!dead && Number.isFinite(value))setDistance(far()*Math.pow(near/far(),clamp(value,0,100)/100));
+      },
       update(next={}){
         if(dead)return;
         const m=normalized(next),s=key(m);
         if(m.location.latitude!==c.location.latitude||m.location.longitude!==c.location.longitude){c.location=m.location;schedule();}
         if(s===signature)return;
-        signature=s;model=m;framePlot(m);
+        signature=s;model=m;framePlot(m);c.distance=clamp(c.distance,near,far());onZoom(getZoom());
         if(!lost)scene.update(model);
         schedule();
       },

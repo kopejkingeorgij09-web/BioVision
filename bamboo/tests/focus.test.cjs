@@ -110,7 +110,8 @@ test('new and legacy focus routes consistently expose exactly two tabs',()=>{
     const nav=html.match(/<nav class="fr-nav"[^>]*>([\s\S]*?)<\/nav>/)[1];
     assert.equal((nav.match(/<a /g)||[]).length,2);assert.equal((nav.match(/aria-current="page"/g)||[]).length,1);
     if(B.focus.isStudio())assert.match(html,/Быстрый микшер/);
-    else{assert.equal((html.match(/class="fr-scene"/g)||[]).length,10);assert.match(html,/Теплота звука/);}
+    else{assert.doesNotMatch(html,/data-scene|focusSchedule|focusScene/);assert.match(html,/Теплота звука/);}
+    assert.match(nav,/Поляна/);
   }
 });
 

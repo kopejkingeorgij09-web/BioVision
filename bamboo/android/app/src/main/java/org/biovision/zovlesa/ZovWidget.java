@@ -57,12 +57,12 @@ public class ZovWidget extends AppWidgetProvider {
         return PendingIntent.getActivity(c,0,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
     }
     private static void render(Context c,AppWidgetManager m,int id,boolean agenda) {
-        WidgetLayout.update(c,m,id,(width,height)->buildViews(c,agenda,width,height));
+        WidgetLayout.update(c,m,id,(width,height)->buildViews(c,agenda,width,height,WidgetPalette.read(c,id)));
     }
     static RemoteViews buildViews(Context c,AppWidgetManager m,int id,boolean agenda) {
         android.os.Bundle options=m.getAppWidgetOptions(id);
         return buildViews(c,agenda,options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,320),
-            options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,300));
+            options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,300),WidgetPalette.read(c,id));
     }
     private static String text(JSONObject x,String key){return x.optString(key, "").trim();}
     private static boolean ended(JSONObject x,LocalDateTime now){
@@ -87,15 +87,12 @@ public class ZovWidget extends AppWidgetProvider {
         return label;
     }
     static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
-    static void emphasize(Context c,RemoteViews row) {
-        row.setInt(R.id.widget_row,"setBackgroundResource",R.drawable.widget_card_active);
-        row.setTextColor(R.id.widget_event_title,c.getColor(R.color.widget_inverse_ink));
-        for(int field:new int[]{R.id.widget_time,R.id.widget_location,R.id.widget_teacher})
-            row.setTextColor(field,c.getColor(R.color.widget_inverse_sub));
-    }
     static RemoteViews buildViews(Context c,boolean agenda,int width,int height){
+        return buildViews(c,agenda,width,height,new WidgetPalette());
+    }
+    static RemoteViews buildViews(Context c,boolean agenda,int width,int height,WidgetPalette colors){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.zov_widget);
-        v.setImageViewResource(R.id.widget_symbol,agenda ? R.drawable.widget_ic_calendar : R.drawable.widget_ic_sun);
+        colors.icon(c,v,R.id.widget_symbol,agenda ? R.drawable.widget_ic_calendar : R.drawable.widget_ic_sun);
         LocalDateTime clock=LocalDateTime.now();LocalDate now=clock.toLocalDate();
         String today=now.toString(),until=now.plusDays(7).toString();
         boolean compact=height<220, narrow=width<225;
@@ -125,6 +122,7 @@ public class ZovWidget extends AppWidgetProvider {
         rows.sort(Comparator.comparingInt((JSONObject x)->!agenda&&text(x,"date").compareTo(today)<0?1:0)
             .thenComparing(x->text(x,"date"))
             .thenComparing(x->text(x,"time").isEmpty()?"99:99":text(x,"time")));
+        colors.header(v,R.drawable.widget_background);
         WidgetLayout layout = new WidgetLayout(c,v,width,height);
         int shown=0;
         v.removeAllViews(R.id.widget_rows);
@@ -144,7 +142,8 @@ public class ZovWidget extends AppWidgetProvider {
             }
             card.setViewVisibility(R.id.widget_location,location.isEmpty()?View.GONE:View.VISIBLE);
             card.setViewVisibility(R.id.widget_teacher,teacher.isEmpty()?View.GONE:View.VISIBLE);
-            if(shown==0 || ongoing(x,clock)) emphasize(c,card);
+            boolean active=shown==0||ongoing(x,clock);
+            colors.row(card,active);
             card.setContentDescription(R.id.widget_row,time+". "+title+". "+location+". "+teacher);
             card.setOnClickPendingIntent(R.id.widget_row,open(c,text(x,"kind"),text(x,"id"),text(x,"date")));
             if(!layout.fits(card)){
@@ -171,6 +170,7 @@ public class ZovWidget extends AppWidgetProvider {
         v.setContentDescription(R.id.widget_open,footer+(updated==0?"":". Данные обновлены "+java.time.Instant.ofEpochMilli(updated).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d.MM HH:mm"))));
         return v;
     }
+    @Override public void onDeleted(Context c,int[] ids){WidgetPalette.remove(c,ids);}
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){refresh(c);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){refresh(c);}
     @Override public void onReceive(Context c,Intent i){super.onReceive(c,i);if(!AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(i.getAction()))refresh(c);}

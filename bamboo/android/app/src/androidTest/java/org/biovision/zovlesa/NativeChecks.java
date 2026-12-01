@@ -275,6 +275,36 @@ public final class NativeChecks extends Instrumentation {
         if(error.get()!=null)throw new AssertionError(error.get());
     }
 
+    private void checkWidgetColors(Context context) throws Exception {
+        final int fakeId=9001,otherId=9002, plum=0xFF68456F, mint=0xFFC9DED1;
+        var colors=new WidgetPalette();
+        colors.change(WidgetPalette.Field.TITLE,plum);colors.save(context,fakeId);
+        check(WidgetPalette.read(context,fakeId).color(WidgetPalette.Field.TITLE,0)==plum
+            &&!WidgetPalette.read(context,otherId).has(WidgetPalette.Field.TITLE),"Widget colors leaked to another instance");
+        WidgetPalette.remove(context,new int[]{fakeId});
+        check(!WidgetPalette.read(context,fakeId).has(WidgetPalette.Field.TITLE),"Removed widget palette was retained");
+        AtomicReference<Throwable> error=new AtomicReference<>();
+        runOnMainSync(()->{
+            try {
+                for(var kind:WidgetKind.values()){
+                    WidgetPalette themed=new WidgetPalette();
+                    for(var field:kind.fields)themed.change(field,field==WidgetPalette.Field.BACKGROUND?plum:mint);
+                    var built=kind.preview(context,fakeId,330,kind.height,themed);
+                    View widget=built.apply(context,null);
+                    check(widget!=null&&kind.fields.length>0,kind.label+" palette did not render");
+                    var restored=kind.preview(context,fakeId,330,kind.height,new WidgetPalette());
+                    restored.reapply(context,widget);
+                }
+                colors.change(WidgetPalette.Field.BACKGROUND,mint);
+                View timer=WidgetKind.TIMER.preview(context,fakeId,320,160,colors).apply(context,null);
+                check(((TextView)timer.findViewById(R.id.focus_title)).getCurrentTextColor()==plum,"Timer title color ignored");
+                WidgetKind.TIMER.preview(context,fakeId,320,160,new WidgetPalette()).reapply(context,timer);
+                check(((TextView)timer.findViewById(R.id.focus_title)).getCurrentTextColor()==0xFFD3E2CB,"Default timer color not restored");
+            }catch(Throwable ex){error.set(ex);}
+        });
+        if(error.get()!=null)throw new AssertionError(error.get());
+    }
+
     @Override public void onStart() {
         Bundle result=new Bundle();
         try {
@@ -301,6 +331,7 @@ public final class NativeChecks extends Instrumentation {
             c.getSystemService(NotificationManager.class).cancelAll();
             checkFocusAlarms(c);
             checkForestWidget(c);
+            checkWidgetColors(c);
             js("B.put('t_nativecheck',{id:'nativecheck',title:'Native task',due:'"+date+"',remind:{at:'"+start+"'}});"
                 +"B.put('e_nativeevent',{id:'nativeevent',title:'Информатика · практика',location:'К-215 (В-86)',notes:'РТУ МИРЭА · ХББО-04-26\\n4-я пара · чётная неделя\\nКожухарь О. Ю.',start:'"+start+"',end:'"+LocalDateTime.parse(start).plusHours(1)+"',alerts:[0]});true");
             js("B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));true");

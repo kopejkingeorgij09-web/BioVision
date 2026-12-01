@@ -182,6 +182,7 @@ public final class MainActivity extends Activity {
                 case "groveSnapshot":
                     ForestWidget.save(this,packet.optJSONObject("grove"));
                     break;
+                case "widgetColors": WidgetConfigActivity.open(this); break;
                 case "pinForest": StudyWidget.pin(this, ForestWidget.class); break;
                 case "pinToday": ZovWidget.pin(this, false); break;
                 case "monthSnapshot":

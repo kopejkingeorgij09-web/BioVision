@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
+import static org.biovision.zovlesa.WidgetPalette.Field.*;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -84,12 +85,15 @@ public final class HabitWidget extends AppWidgetProvider {
         return PendingIntent.getBroadcast(c,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }
     static RemoteViews buildViews(Context c,int widget,int width,int height){
+        return buildViews(c,widget,width,height,WidgetPalette.read(c,widget));
+    }
+    static RemoteViews buildViews(Context c,int widget,int width,int height,WidgetPalette colors){
         JSONObject snapshot=read(c,SNAPSHOT),queue=read(c,QUEUE);
         String date=day().toString();JSONArray list=rows(snapshot);
         int total=list.length(),done=0;
         for(int i=0;i<total;i++)if(value(snapshot,queue,list.optJSONObject(i),date)>0)done++;
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.zov_widget);
-        v.setImageViewResource(R.id.widget_symbol,R.drawable.widget_ic_leaf);
+        colors.icon(c,v,R.id.widget_symbol,R.drawable.widget_ic_leaf);
         int pad=ZovWidget.dp(c,height<220?10:14);v.setViewPadding(R.id.widget_root,pad,pad,pad,pad);
         PendingIntent all=ZovWidget.open(c,"page","habits","");
         v.setTextViewText(R.id.widget_title,"Привычки");
@@ -100,6 +104,7 @@ public final class HabitWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.widget_open,all);
         v.setTextViewText(R.id.widget_open,"Все привычки");
         v.removeAllViews(R.id.widget_rows);
+        colors.header(v,R.drawable.widget_background);
         WidgetLayout layout=new WidgetLayout(c,v,width,height);
         int start=prefs(c).getInt("habitPage"+widget,0);
         if(start<0||start>=total)start=0;
@@ -112,12 +117,10 @@ public final class HabitWidget extends AppWidgetProvider {
             row.setTextViewText(R.id.habit_name,name);
             row.setTextViewText(R.id.habit_state,val==0?"□":val==0.5?"◐":"✓");
             row.setViewVisibility(R.id.habit_entry,manual?View.GONE:View.VISIBLE);
-            if(val>0){
-                row.setInt(R.id.widget_row,"setBackgroundResource",R.drawable.widget_card_active);
-                row.setTextColor(R.id.habit_name,c.getColor(R.color.widget_inverse_ink));
-                row.setTextColor(R.id.habit_state,c.getColor(R.color.widget_inverse_ink));
-                row.setTextColor(R.id.habit_entry,c.getColor(R.color.widget_inverse_ink));
-            }
+            colors.surface(row,R.id.widget_row,val>0?ACTIVE_CARD:CARD,val>0?R.drawable.widget_card_active:R.drawable.widget_card);
+            colors.text(row,R.id.habit_name,val>0?ACTIVE_NAME:NAME);
+            colors.text(row,R.id.habit_state,val==0?CHECK:val==0.5?HALF:DONE);
+            colors.text(row,R.id.habit_entry,val>0?ACTIVE_ENTRY:ENTRY);
             String state=val==0?"Без отметки":val==0.5?"Минимум":"Выполнено";
             row.setContentDescription(R.id.widget_row,name+". "+state+". "+(manual?(val>0?"Снять отметку":"Отметить"):"Открыть запись"));
             row.setOnClickPendingIntent(R.id.widget_row,manual?mark(c,id,date,val==0):ZovWidget.open(c,"habit",id,date));
@@ -147,6 +150,7 @@ public final class HabitWidget extends AppWidgetProvider {
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){refresh(c);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){refresh(c);}
     @Override public void onDeleted(Context c,int[] ids){
+        WidgetPalette.remove(c,ids);
         SharedPreferences.Editor e=prefs(c).edit();for(int id:ids)e.remove("habitPage"+id);e.apply();
     }
 }

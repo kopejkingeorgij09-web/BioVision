@@ -9,6 +9,7 @@ import android.view.View;
 import android.util.TypedValue;
 import android.widget.LinearLayout;
 import android.widget.RemoteViews;
+import static org.biovision.zovlesa.WidgetPalette.Field.*;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -29,26 +30,37 @@ public final class MonthWidget extends AppWidgetProvider {
         new MonthWidget().onUpdate(c, manager, manager.getAppWidgetIds(new ComponentName(c, MonthWidget.class)));
     }
 
+    @Override public void onDeleted(Context c,int[] ids){WidgetPalette.remove(c,ids);}
     @Override public void onUpdate(Context c, AppWidgetManager manager, int[] ids) {
-        JSONObject snapshot;
-        try { snapshot = new JSONObject(c.getSharedPreferences("widgets",0).getString("month","{}")); }
-        catch (JSONException ignored) { snapshot = new JSONObject(); }
-        final JSONObject data = snapshot;
+        JSONObject data=snapshot(c);
         LocalDate today = LocalDate.now();
-        for (int id : ids) WidgetLayout.update(c, manager, id, (w,h) -> build(c,today,data,w,h));
+        for (int id : ids) WidgetLayout.update(c, manager, id, (w,h) -> build(c,today,data,w,h,WidgetPalette.read(c,id)));
     }
 
     @Override public void onAppWidgetOptionsChanged(Context c, AppWidgetManager manager, int id, Bundle options) {
         onUpdate(c,manager,new int[]{id});
     }
 
-    static RemoteViews build(Context c, LocalDate today, JSONObject data, int width, int height) {
+    static JSONObject snapshot(Context context) {
+        try{return new JSONObject(context.getSharedPreferences("widgets",0).getString("month","{}"));}
+        catch(JSONException ignored){return new JSONObject();}
+    }
+    static RemoteViews build(Context c,LocalDate today,JSONObject data,int width,int height){
+        return build(c,today,data,width,height,new WidgetPalette());
+    }
+    static RemoteViews build(Context c, LocalDate today, JSONObject data, int width, int height,WidgetPalette colors) {
         float scale = Math.max(1f,c.getResources().getConfiguration().fontScale);
         boolean wide = width >= 360 * scale && width >= height * 1.55f;
         int panelWidth = wide ? (width - 38) / 2 : width - 28;
         int panelRoom = wide ? height - 28 : height - Math.round(205 * scale) - 34;
         boolean compact = height < 225 * scale;
         RemoteViews widget = new RemoteViews(c.getPackageName(),wide ? R.layout.month_wide : R.layout.month_widget);
+        colors.surface(widget,R.id.month_root,BACKGROUND,R.drawable.widget_background);
+        colors.surface(widget,R.id.month_agenda,AGENDA_BG,R.drawable.widget_card_active);
+        colors.text(widget,R.id.month_title,TITLE);colors.text(widget,R.id.month_year,DATE);
+        colors.text(widget,R.id.month_agenda_title,AGENDA_EMPTY);
+        for(int weekday:new int[]{R.id.week_label_0,R.id.week_label_1,R.id.week_label_2,R.id.week_label_3,
+                R.id.week_label_4,R.id.week_label_5,R.id.week_label_6})colors.text(widget,weekday,WEEKDAY);
         String month = today.format(MONTH);
         widget.setTextViewText(R.id.month_title,month.substring(0,1).toUpperCase(RU)+month.substring(1));
         widget.setTextViewText(R.id.month_year,String.valueOf(today.getYear()));
@@ -70,14 +82,12 @@ public final class MonthWidget extends AppWidgetProvider {
                 week.setTextViewText(cell,String.valueOf(day.getDayOfMonth()));
                 if (compact) week.setTextViewTextSize(cell,TypedValue.COMPLEX_UNIT_SP,14);
                 if (day.isBefore(first) || day.isAfter(end)) {
-                    week.setTextColor(cell,0xFF81877C);
+                    colors.text(week,cell,OUTSIDE);
                 } else if (day.equals(today)) {
-                    week.setInt(cell,"setBackgroundResource",compact ? R.drawable.month_today_small : R.drawable.month_today);
-                    week.setTextColor(cell,c.getColor(R.color.widget_inverse_ink));
+                    colors.text(week,cell,TODAY);colors.surface(week,cell,TODAY_BG,compact?R.drawable.month_today_small:R.drawable.month_today);
                 } else if (count>0) {
-                    week.setInt(cell,"setBackgroundResource",R.drawable.month_busy);
-                    week.setTextColor(cell,c.getColor(R.color.widget_accent));
-                }
+                    colors.text(week,cell,BUSY);colors.surface(week,cell,BUSY_DOT,R.drawable.month_busy);
+                }else colors.text(week,cell,DAY);
                 week.setContentDescription(cell,day.format(SHORT_DAY)+(day.equals(today)?", сегодня":"")+", записей: "+count);
                 week.setOnClickPendingIntent(cell,ZovWidget.open(c,"page","calendar",day.toString()));
             }
@@ -106,6 +116,7 @@ public final class MonthWidget extends AppWidgetProvider {
                     heading = new RemoteViews(c.getPackageName(),R.layout.month_section);
                     String label = day.equals(today) ? "Сегодня" : day.equals(today.plusDays(1)) ? "Завтра" : day.format(SHORT_DAY);
                     heading.setTextViewText(R.id.month_section,label);
+                    colors.text(heading,R.id.month_section,AGENDA_DATE);
                     heading.setOnClickPendingIntent(R.id.month_section,ZovWidget.open(c,"page","calendar",day.toString()));
                     needed = measureHeight(c,heading,parent,contentWidth);
                 }
@@ -113,6 +124,7 @@ public final class MonthWidget extends AppWidgetProvider {
                 String time = item.optString("time");
                 row.setTextViewText(R.id.month_time,time.isEmpty() ? "Весь день" : time);
                 row.setTextViewText(R.id.month_entry,item.optString("title"));
+                colors.text(row,R.id.month_entry,AGENDA_NAME);colors.text(row,R.id.month_time,AGENDA_TIME);
                 row.setOnClickPendingIntent(R.id.month_entry_row,ZovWidget.open(c,"page","calendar",day.toString()));
                 needed += measureHeight(c,row,parent,contentWidth);
                 if (needed > available) break outer;

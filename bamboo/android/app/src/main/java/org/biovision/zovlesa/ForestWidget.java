@@ -13,6 +13,7 @@ import android.os.SystemClock;
 import android.view.View;
 import android.util.TypedValue;
 import android.widget.RemoteViews;
+import static org.biovision.zovlesa.WidgetPalette.Field.*;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -21,7 +22,7 @@ import java.util.Locale;
 
 public final class ForestWidget extends AppWidgetProvider {
     private static final String TICK = "org.biovision.zovlesa.FOREST_TICK";
-    private static final String REFRESH = "org.biovision.zovlesa.FOREST_REFRESH";
+    private static final String REFRESH_ACTION = "org.biovision.zovlesa.FOREST_REFRESH";
     private static final String DEADLINE = "org.biovision.zovlesa.FOREST_DEADLINE";
     private static final long SKY_INTERVAL = 3*60_000L;
 
@@ -45,15 +46,14 @@ public final class ForestWidget extends AppWidgetProvider {
 
     @Override public void onReceive(Context c,Intent intent) {
         String action=intent.getAction();
-        if(TICK.equals(action)||DEADLINE.equals(action)||REFRESH.equals(action))refresh(c);
+        if(TICK.equals(action)||DEADLINE.equals(action)||REFRESH_ACTION.equals(action))refresh(c);
         else super.onReceive(c,intent);
     }
 
+    @Override public void onDeleted(Context c,int[] ids){WidgetPalette.remove(c,ids);}
     @Override public void onUpdate(Context c,AppWidgetManager manager,int[] ids) {
         if(ids.length==0)return;
-        JSONObject snapshot;
-        try {snapshot=new JSONObject(c.getSharedPreferences("widgets",0).getString("grove","{}"));}
-        catch(JSONException ignored){snapshot=new JSONObject();}
+        JSONObject snapshot=snapshot(c);
         long now=System.currentTimeMillis();
         Session session=Session.read(c,snapshot,now);
         for(int id:ids)render(c,manager,id,snapshot,now);
@@ -124,15 +124,28 @@ public final class ForestWidget extends AppWidgetProvider {
         boolean wide=c.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         int width=Math.max(170,options.getInt(wide?AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH:AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,320));
         int height=Math.max(140,options.getInt(wide?AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT:AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,230));
-        manager.updateAppWidget(id,views(c,snapshot,now,width,height));
+        manager.updateAppWidget(id,views(c,snapshot,now,width,height,WidgetPalette.read(c,id)));
     }
 
-    static RemoteViews views(Context c,JSONObject snapshot,long now,int width,int height) {
+    static JSONObject snapshot(Context c){
+        try{return new JSONObject(c.getSharedPreferences("widgets",0).getString("grove","{}"));}
+        catch(JSONException ignored){return new JSONObject();}
+    }
+
+    static RemoteViews views(Context c,JSONObject snapshot,long now,int width,int height){
+        return views(c,snapshot,now,width,height,new WidgetPalette());
+    }
+
+    static RemoteViews views(Context c,JSONObject snapshot,long now,int width,int height,WidgetPalette colors) {
         Session session=Session.read(c,snapshot,now);
         float pixelScale=Math.min(1.7f,Math.min(700f/width,600f/height));
         RemoteViews views=new RemoteViews(c.getPackageName(),R.layout.widget_forest);
         views.setImageViewBitmap(R.id.forest_landscape,ForestPanorama.render(c,snapshot,now,session.interrupted,
-            Math.round(width*pixelScale),Math.round(height*pixelScale)));
+            Math.round(width*pixelScale),Math.round(height*pixelScale),colors));
+        colors.surface(views,R.id.forest_card,CARD,R.drawable.widget_forest_card);colors.surface(views,R.id.forest_refresh,REFRESH_BG,R.drawable.widget_forest_action);
+        colors.text(views,R.id.forest_refresh,REFRESH);colors.text(views,R.id.forest_status,STATUS);
+        colors.text(views,R.id.forest_detail,DETAIL,0xFFF4F7E5);colors.text(views,R.id.forest_countdown,CLOCK,0xFFF4F7E5);
+        colors.text(views,R.id.forest_paused_clock,PAUSED_CLOCK);colors.text(views,R.id.forest_chevron,ARROW);
         JSONArray trees=snapshot.optJSONArray("trees");
         boolean compact=width<225;
         if(compact){
@@ -154,7 +167,7 @@ public final class ForestWidget extends AppWidgetProvider {
         PendingIntent focus=ZovWidget.open(c,"page","board/focus",LocalDate.now().toString());
         views.setOnClickPendingIntent(R.id.forest_root,focus);
         views.setOnClickPendingIntent(R.id.forest_card,focus);
-        views.setOnClickPendingIntent(R.id.forest_refresh,broadcast(c,REFRESH));
+        views.setOnClickPendingIntent(R.id.forest_refresh,broadcast(c,REFRESH_ACTION));
         return views;
     }
 }

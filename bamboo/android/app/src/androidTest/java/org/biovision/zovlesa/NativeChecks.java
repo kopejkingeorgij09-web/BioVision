@@ -226,6 +226,48 @@ public final class NativeChecks extends Instrumentation {
             widget.draw(new android.graphics.Canvas(image));image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
         }catch(java.io.IOException ex){throw new RuntimeException(ex);}finally{image.recycle();}
     }
+    private void checkForestWidget(Context context) throws Exception {
+        long day=java.time.Instant.parse("2026-06-10T09:30:00Z").toEpochMilli();
+        long night=java.time.Instant.parse("2026-06-10T22:00:00Z").toEpochMilli();
+        JSONArray trees=new JSONArray(js("Array.from({length:48},(_,i)=>FocusGrove.widgetTree({id:'tree'+i,"
+            +"species:B.focus.planting.species[i%12].id,scale:.6+(i%6)*.18},i))"));
+        check(trees.length()==48&&trees.getJSONArray(0).getDouble(0)==0,"Meadow coordinates absent");
+        check(context.getSharedPreferences("widgets",0).contains("grove"),"Forest snapshot absent");
+        check(ForestPanorama.sun(day,null).up()>.6&&ForestPanorama.sun(night,null).up()<0,"Solar position");
+        JSONObject scene=new JSONObject().put("trees",trees);
+        JSONObject session=new JSONObject().put("title","Чтение главы").put("phase","work")
+            .put("until",day+720_000).put("total",1_500_000);
+        JSONObject active=new JSONObject().put("trees",trees).put("session",session);
+        AtomicReference<Throwable> error=new AtomicReference<>();
+        runOnMainSync(()->{
+            try {
+                View dayView=ForestWidget.views(context,active,day,330,218).apply(context,null);
+                check(visibleText(dayView).contains("Чтение главы"),"Current task title");
+                android.widget.Chronometer timer=dayView.findViewById(R.id.forest_countdown);
+                check(timer.getVisibility()==View.VISIBLE&&timer.isCountDown(),"Live countdown absent");
+                {
+                    var image=ForestPanorama.render(context,scene,day,false,660,390);
+                    try(var file=new java.io.FileOutputStream(new java.io.File(context.getExternalFilesDir(null),"forest-widget-landscape.png"))){
+                        image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
+                    }
+                }
+                savePreview(context,dayView,330,218,"forest-widget-day");
+                View nightView=ForestWidget.views(context,scene,night,330,218).apply(context,null);
+                check(visibleText(nightView).contains("48 деревьев"),"Tree count absent");
+                savePreview(context,nightView,330,218,"forest-widget-night");
+                session.put("until",0).put("left",719_000);
+                View paused=ForestWidget.views(context,active,day,172,140).apply(context,null);
+                check(visibleText(paused).contains("11:59")&&visibleText(paused).contains("ФОКУС НА ПАУЗЕ"),"Paused focus state");
+                savePreview(context,paused,172,140,"forest-widget-compact");
+                session.put("until",day-1).put("phase","break");
+                View ended=ForestWidget.views(context,active,day,330,218).apply(context,null);
+                check(visibleText(ended).contains("ПЕРЕРЫВ ЗАВЕРШЁН")&&ended.findViewById(R.id.forest_countdown)
+                    .getVisibility()==View.GONE,"Countdown not replaced at the deadline");
+            } catch(Throwable ex){error.set(ex);}
+        });
+        if(error.get()!=null)throw new AssertionError(error.get());
+    }
+
     @Override public void onStart() {
         Bundle result=new Bundle();
         try {
@@ -251,6 +293,7 @@ public final class NativeChecks extends Instrumentation {
             String date=start.substring(0,10);
             c.getSystemService(NotificationManager.class).cancelAll();
             checkFocusAlarms(c);
+            checkForestWidget(c);
             js("B.put('t_nativecheck',{id:'nativecheck',title:'Native task',due:'"+date+"',remind:{at:'"+start+"'}});"
                 +"B.put('e_nativeevent',{id:'nativeevent',title:'Информатика · практика',location:'К-215 (В-86)',notes:'РТУ МИРЭА · ХББО-04-26\\n4-я пара · чётная неделя\\nКожухарь О. Ю.',start:'"+start+"',end:'"+LocalDateTime.parse(start).plusHours(1)+"',alerts:[0]});true");
             js("B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));true");
@@ -366,7 +409,7 @@ public final class NativeChecks extends Instrumentation {
             ZovWidget.clear(c);ReminderScheduler.replace(c,new JSONArray());
             check(!ReminderScheduler.validTarget("page","bad/page",""),"Invalid navigation accepted");
             check(!ReminderScheduler.validTarget("shad","../5",date),"Invalid SHAD id accepted");
-            result.putString("stream","PASS: WebView bridge, task/event background notifications, eight native widget types and offline habit actions, private snapshot cleanup\n");
+            result.putString("stream","PASS: WebView bridge, task/event background notifications, native widgets, live forest and offline habit actions, private snapshot cleanup\n");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable e) {result.putString("stream","FAIL: "+e+"\n");finish(Activity.RESULT_CANCELED,result);}
     }

@@ -179,6 +179,10 @@ public final class MainActivity extends Activity {
                     HabitWidget.replace(this,packet.optJSONObject("habits"),packet.optJSONArray("habitAcks"));
                     ZovWidget.refresh(this);
                     break;
+                case "groveSnapshot":
+                    ForestWidget.save(this,packet.optJSONObject("grove"));
+                    break;
+                case "pinForest": StudyWidget.pin(this, ForestWidget.class); break;
                 case "pinToday": ZovWidget.pin(this, false); break;
                 case "monthSnapshot":
                     getSharedPreferences("widgets",0).edit().putString("month",packet.getJSONObject("month").toString()).apply();
@@ -276,6 +280,7 @@ public final class MainActivity extends Activity {
             if (!focusEvents.contains("leftAt")) focusEvents.edit().putLong("leftAt", userLeaveAt).apply();
             ReminderScheduler.focusLeft(this, userLeaveAt);
             FocusWidget.refresh(this);
+            ForestWidget.refresh(this);
             deliverFocusLeave();
         }
         userLeaveAt = 0;

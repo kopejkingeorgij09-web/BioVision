@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "android": {
-    "version": "1.5.27",
-    "build": 35,
-    "url": "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/Zov-Lesa-Android-1.5.27.apk",
-    "sha256": "1d1943e54b0f8a00d56ee08a0191161f1571f475efc72d31431c6c646820da97",
-    "size": 19985249
+    "version": "1.5.28",
+    "build": 36,
+    "url": "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/Zov-Lesa-Android-1.5.28.apk",
+    "sha256": "c00b2de2037d7fdb96ab7b78f44cf2cf63f5c7b3ff76bfedf0d711c143e986ce",
+    "size": 20346149
   },
   "macos": {
     "version": "1.1.29",

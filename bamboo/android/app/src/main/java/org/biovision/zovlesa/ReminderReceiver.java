@@ -10,5 +10,6 @@ public final class ReminderReceiver extends BroadcastReceiver {
         if (ReminderScheduler.TEST_FIRE.equals(intent.getAction())) ReminderScheduler.showTest(context);
         else ReminderScheduler.refresh(context);
         ZovWidget.refresh(context);
+        ForestWidget.refresh(context);
     }
 }

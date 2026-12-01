@@ -313,6 +313,23 @@ function widgetSnapshot(){
     plan:activeCards().slice(0,3).map(c=>c.title.slice(0,150)),
     week:Array.from({length:7},(_,i)=>list.filter(x=>x.day===B.add(day,i-6)).reduce((n,x)=>n+x.minutes,0))};
 }
+let widgetForest,widgetTrees;
+function groveSnapshot(){
+  const scene=window.FocusGrove;
+  if(!scene)return null;
+  const now=Date.now(), forest=forestModel(now), s=current()?.timer;
+  if(widgetForest!==forest.trees){
+    widgetForest=forest.trees;
+    widgetTrees=forest.trees.map(scene.widgetTree);
+  }
+  const active=s&&!expired(s,now);
+  const seed=active && s.phase==='work' && s.species
+    ? scene.widgetTree({id:s.id,species:s.species,scale:scaleFor(s.total/minute)},forest.trees.length) : null;
+  return {place:B.groveLocation?.current(),trees:widgetTrees,
+    // At the deadline the last sapling can grow locally even if the WebView is asleep.
+    session:s?{title:typeof s.title==='string'?s.title.slice(0,120):'',phase:s.phase,until:s.running?s.until:0,
+      left:s.running?0:s.left,total:s.total,strictSince:strictSince(),seed}:null};
+}
 function syncWidget(){
   if(!window.ZovDesktop)return;
   const snapshot=widgetSnapshot(),key=JSON.stringify(snapshot);
@@ -929,7 +946,7 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();e.stopImmediatePropagation();open.open=false;open.querySelector('summary')?.focus();
   }
 },true);
-B.focus={render,refresh,mountGrove,unmountGrove,boardSession,sessions,timeByCard,activity,current,remaining,append,widgetSnapshot,strictSince,isStudio,planting,notifications:()=>pref('notify')};
+B.focus={render,refresh,mountGrove,unmountGrove,boardSession,sessions,timeByCard,activity,current,remaining,append,widgetSnapshot,groveSnapshot,strictSince,isStudio,planting,notifications:()=>pref('notify')};
 B.on('change',()=>{mix();tick();syncWidget();});
 addEventListener('zov-clock-resume',tick);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});

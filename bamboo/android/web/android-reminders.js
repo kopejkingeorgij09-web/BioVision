@@ -121,7 +121,7 @@
       ${status?.enabled && !status.exact ? '<p class="hint">Без разрешения на точное время Android может задерживать напоминания.</p>' : ''}
       <p class="hint">Для проверки закрой приложение и дождись уведомления.</p>
       <h2>Виджеты рабочего стола</h2>
-      <div class="row wrap"><button class="btn" data-act="androidPinMonth">Календарь на месяц</button><button class="btn" data-act="androidPinToday">Дела на сегодня</button><button class="btn" data-act="androidPinAgenda">Ближайшие события</button><button class="btn" data-act="androidPinShadToday">ШАД сегодня</button><button class="btn" data-act="androidPinShadProgress">Прогресс ШАДа</button><button class="btn" data-act="androidPinShadWeek">ШАД на неделю</button><button class="btn" data-act="androidPinAlberts">Альбертс</button><button class="btn" data-act="androidPinBookmark">Закладка Альбертса</button><button class="btn" data-act="androidPinHabits">Привычки</button></div>
+      <div class="row wrap"><button class="btn" data-act="androidPinForest">Лес фокуса</button><button class="btn" data-act="androidPinMonth">Календарь на месяц</button><button class="btn" data-act="androidPinToday">Дела на сегодня</button><button class="btn" data-act="androidPinAgenda">Ближайшие события</button><button class="btn" data-act="androidPinShadToday">ШАД сегодня</button><button class="btn" data-act="androidPinShadProgress">Прогресс ШАДа</button><button class="btn" data-act="androidPinShadWeek">ШАД на неделю</button><button class="btn" data-act="androidPinAlberts">Альбертс</button><button class="btn" data-act="androidPinBookmark">Закладка Альбертса</button><button class="btn" data-act="androidPinHabits">Привычки</button></div>
       <p class="hint">Обычные привычки отмечаются на рабочем столе. Чтение и тренировки открывают форму записи. Отметки без сети сохраняются и появляются в привычках при открытии приложения.</p>
     </section>`;
   }
@@ -131,6 +131,7 @@
   B.acts.androidEnableReminders = enable;
   B.acts.androidExactReminders = () => send('exact');
   B.acts.androidTestReminder = () => { send('test'); B.toast('Уведомление через 15 секунд. Можно закрыть приложение.'); };
+  B.acts.androidPinForest = () => send('pinForest');
   B.acts.androidPinMonth = () => send('pinMonth');
   B.acts.androidPinToday = () => send('pinToday');
   B.acts.androidPinAgenda = () => send('pinAgenda');

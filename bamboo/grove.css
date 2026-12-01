@@ -41,16 +41,6 @@
 .gr-viewport {position:relative;flex:1;min-height:clamp(285px,43vh,620px);isolation:isolate;background:#92a993;overflow:hidden}
 .gr-stage {position:absolute;inset:0}
 .gr-stage canvas {display:block;width:100%;height:100%;max-width:100%}
-.gr-stage::after {content:"";position:absolute;inset:0;pointer-events:none;background:var(--gr-light,transparent)}
-.focus-room[data-scene=amber_evening] {--gr-light:linear-gradient(118deg,#ffce751d,transparent 65%)}
-.focus-room[data-scene=lake_dawn] {--gr-light:linear-gradient(125deg,#f4b19a30,transparent 65%,#799bad17)}
-.focus-room[data-scene=alpine_snow] {--gr-light:linear-gradient(150deg,#e0f4ff3b,#b4cdd423)}
-.focus-room[data-scene=carina] {--gr-light:linear-gradient(135deg,#d4988e32,#422f5e25)}
-.focus-room[data-scene=quintet] {--gr-light:linear-gradient(135deg,#9782b32e,#1b214d48)}
-.focus-room[data-scene=polar_night] {--gr-light:linear-gradient(160deg,#324a6e77,#1426406e)}
-.focus-room[data-scene=sea_glass] {--gr-light:linear-gradient(120deg,#a9d8ce30,#345c5c24)}
-.focus-room[data-scene=tea_garden] {--gr-light:linear-gradient(115deg,#ddda9828,#798c4d18)}
-.focus-room[data-scene=terracotta] {--gr-light:linear-gradient(118deg,#f2b48834,#a061491a)}
 .gr-expand,.gr-date,.gr-orbit {position:absolute;z-index:1;color:#faf9ec;background:rgba(21,40,33,.82);border:1px solid rgba(238,241,216,.27);border-radius:18px;font-size:11px;line-height:1.2}
 .gr-expand {top:12px;right:12px;width:36px;height:36px;padding:0;border-radius:50%}
 .gr-expand .ic {width:16px;height:16px}
@@ -132,6 +122,7 @@
 .gr-length-picks .btn {min-height:42px}
 .gr-length-picks [aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent)}
 @media(min-width:960px){
+  .gr-layout:not(.gr-expanded) .gr-viewport {min-height:clamp(245px,calc(100dvh - 354px),850px)}
   .bd-focus-page .focus-room[data-view=studio] {justify-content:flex-start}
   .focus-room[data-view=studio] .fr-top,.focus-room[data-view=studio] .gr-layout {width:100%;max-width:1500px;margin-inline:auto}
   .focus-room[data-view=studio] .fr-top {padding-top:clamp(25px,4vh,55px)}
@@ -170,7 +161,7 @@
   .gr-modes .fr-button {padding:7px 10px}
   .gr-session-head>.fr-icon {width:33px;height:33px}
   .gr-session {column-gap:10px}
-  .gr-start {min-height:43px}
+  .gr-start {min-height:44px}
   .gr-species {padding:4px 0;gap:6px}
   .gr-species-mark {width:28px;height:28px;border-radius:8px}
   .gr-species-mark .ic {width:19px;height:19px}
@@ -193,3 +184,16 @@
   .bd-focus-page .bd-tabs {margin:0 0 7px 4px}
   .bd-focus-page .bd-tabs a {padding:5px 13px;font-size:13px}
 }
+
+.gr-nursery .gr-mixed {width:100%;margin-bottom:12px}
+.gr-mixed>.ic:first-child {margin:0 6px;width:24px;height:24px;color:var(--accent)}
+.gr-bonus {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px;padding:12px 0;border-block:1px solid var(--rule)}
+.gr-bonus span:first-child {display:grid;gap:3px}
+.gr-bonus small {color:var(--ink-2)}
+.gr-species-mark[data-species=aspen],.gr-species-mark[data-species=alder],.gr-species-mark[data-species=willow] {background:#d7e6bf;color:#446046}
+.gr-species-mark[data-species=rowan],.gr-species-mark[data-species=maple],.gr-species-mark[data-species=linden] {background:#eadcc0;color:#7a5735}
+.gr-species-mark[data-species=larch],.gr-species-mark[data-species=fir] {background:#bfdbca;color:#315b50}
+.fr-look .rf-music {position:static;align-self:start;max-width:100%;background:#293b33}
+.gr-location {margin:14px 0;padding-block:12px;border-block:1px solid var(--rule)}
+.gr-location summary {cursor:pointer;font-weight:600}
+.gr-location .row {margin-top:10px}

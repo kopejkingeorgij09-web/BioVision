@@ -3,7 +3,7 @@
 const {esc, icon} = B;
 const NAV = [
   ['today', 'Сегодня', 'today'], ['tasks', 'Задачи', 'list'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['habits', 'Привычки', 'habit'], ['sport', 'Тренировки', 'run'], ['stats', 'Итоги', 'chart'],
-  ['read', 'Чтение', 'book'], ['forest', 'Лес', 'tree'],
+  ['read', 'Чтение', 'book'],
   ['search', 'Поиск', 'search'], ['settings', 'Настройки', 'gear']
 ];
 const FOOT = ['search', 'settings'];
@@ -61,6 +61,9 @@ function route(){
     const rest = h[2] ? [h[2]] : [];
     h.splice(0, h.length, 'calendar', ...rest);
     history.replaceState(null, '', location.pathname + '#/' + h.join('/'));
+  } else if (['forest','bamboo'].includes(h[0])){
+    h.splice(0,h.length,'board','focus','studio');
+    history.replaceState(null,'',location.pathname+'#/board/focus/studio');
   } else if (['cal', 'journal', 'think'].includes(h[0])){
     const target = h[0] === 'cal' ? ['calendar'] : ['today'];
     h.splice(0, h.length, ...target);
@@ -111,7 +114,7 @@ function shell(r){
   document.body.classList.toggle('pl-wide', (r.v === 'tasks' || r.v === 'calendar') && !!B.plWide);
   const c = B.calc();
   const side = document.getElementById('side');
-  side.innerHTML = `<a class="brand" href="#/today">${icon('tree')}<span><b>Зов леса</b><small>уровень ${c.level} · ${c.trees ? B.fmtTrees(c.trees) : 'поляна'}</small></span></a>
+  side.innerHTML = `<a class="brand" href="#/today">${icon('tree')}<span><b>Зов леса</b><small>уровень ${c.level} · ${B.num(c.into)} / ${B.num(c.need)} XP</small></span></a>
     <nav>${NAV.filter(n => !FOOT.includes(n[0])).map(([k, l, ic]) => `<a class="nav-i ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')}</nav>
     <div class="side-foot">
       ${swatches()}

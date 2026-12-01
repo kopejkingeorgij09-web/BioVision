@@ -51,7 +51,7 @@ final class LocalWebServer {
                 guard file.path.hasPrefix(self.root.path + "/"), let bytes = try? Data(contentsOf: file) else {
                     connection.send(content: Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8), completion: .contentProcessed { _ in connection.cancel() }); return
                 }
-                let mime = ["html":"text/html; charset=utf-8","js":"application/javascript; charset=utf-8","css":"text/css; charset=utf-8","json":"application/json","svg":"image/svg+xml","png":"image/png","jpg":"image/jpeg","m4a":"audio/mp4","webmanifest":"application/manifest+json"][file.pathExtension] ?? "application/octet-stream"
+                let mime = ["html":"text/html; charset=utf-8","js":"application/javascript; charset=utf-8","css":"text/css; charset=utf-8","json":"application/json","svg":"image/svg+xml","png":"image/png","jpg":"image/jpeg","webp":"image/webp","m4a":"audio/mp4","webmanifest":"application/manifest+json"][file.pathExtension] ?? "application/octet-stream"
                 let cache = path.hasPrefix("/bamboo/focus/scenes/") ? "private, max-age=86400" : "no-store"
                 var response = Data("HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(bytes.count)\r\nCache-Control: \(cache)\r\nConnection: close\r\n\r\n".utf8)
                 if first[0] == "GET" { response.append(bytes) }
@@ -441,6 +441,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         location.hash = '#/board/focus/studio';
         B.render(true);
         check(document.querySelectorAll('.fr-nav a').length === 2, 'studio navigation');
+        const grove=$('[data-focus-grove] canvas');
+        check(grove && B.focus.planting.model().trees.length === 0, 'empty starting meadow in WKWebView');
+        check(!document.querySelector('a[href="#/forest"]'), 'legacy forest navigation removed');
+        check(B.groveLocation.current().latitude > 0, 'solar location available');
+        B.render(true);
+        check(grove === $('[data-focus-grove] canvas'), 'camera survives timer refresh');
         B.saveTask(B.newTask({id:'focus-link-check',title:'Дело для фокуса',due:B.today()}));
         location.hash='#/board'; B.render(true);
         click('[data-act=focusStartCard][data-id="task:focus-link-check"]');

@@ -8,7 +8,7 @@ const scenes={amber_evening:'Янтарный вечер',forest:'Лес',lake_d
 const channels={rain:'Дождь',fireplace:'Камин',forest:'Лес',brown:'Коричневый шум',white:'Белый шум',ocean:'Океан',wind:'Ветер',cafe:'Кофейня',stream:'Лесной ручей'};
 const defaults={mode:'timer',work:25,short:5,long:15,every:4,scene:'amber_evening',dayScene:'lake_dawn',
   nightScene:'amber_evening',masterVolume:70,warmth:56,autoScene:false,card:'',sound:false,chime:true,notify:false,chimeVolume:70,rain:35,fireplace:20,
-  species:'spruce',strict:false};
+  species:'mixed',strict:false};
 function pref(k){
   const base=defaults[k] ?? 0,raw=B.get('focuspref_'+k)?.value ?? B.cfg().pomo?.[k] ?? base;
   if(k==='mode')return raw==='pomo'?'pomo':'timer';
@@ -90,9 +90,14 @@ function activity(day){
   });
 }
 const species=[
-  {id:'spruce',name:'Ель',price:0}, {id:'pine',name:'Сосна',price:10},
-  {id:'birch',name:'Берёза',price:20}, {id:'oak',name:'Дуб',price:40}
+  {id:'spruce',name:'Ель',price:0,conifer:true}, {id:'aspen',name:'Осина',price:0}, {id:'alder',name:'Ольха',price:0},
+  {id:'pine',name:'Сосна',price:10,conifer:true}, {id:'birch',name:'Берёза',price:20},
+  {id:'rowan',name:'Рябина',price:24}, {id:'maple',name:'Клён',price:32}, {id:'oak',name:'Дуб',price:40},
+  {id:'linden',name:'Липа',price:44}, {id:'larch',name:'Лиственница',price:48,conifer:true},
+  {id:'willow',name:'Ива',price:54}, {id:'fir',name:'Пихта',price:60,conifer:true}
 ];
+// One extra planting costs five ordinary 25-minute sessions.
+const seedlingPrice=25;
 const sounds=[{id:'stream',name:'Лесной ручей',price:18}];
 const stock=new Map([...species,...sounds].map(item=>[item.id,item]));
 const strictAvailable=()=>typeof window.ZovFocus?.postMessage==='function';
@@ -112,10 +117,9 @@ function strictSince(){
   return s?.phase==='work' && s.running && s.strictOwner && s.strictOwner===strictDevice()?op.at:0;
 }
 function scaleFor(minutes,depth=null){
-  return (.72+.58*B.clamp((minutes-20)/100,0,1))*(depth>=4?1.35:1);
+  return (.48+.67*B.clamp((minutes-20)/100,0,1))*(depth>=4?1.32:1);
 }
-// The forest is a projection of the winning timer commands. A historical interval
-// needs no migration and a losing offline command can never mint a second tree.
+// Only intervals started with a seed can plant. Pre-grove timers remain in focus history.
 let forestCache;
 function forestModel(now=Date.now()){
   if(forestCache?.ver===B.ver && forestCache.at<=now && now<forestCache.next)return forestCache.model;
@@ -123,7 +127,7 @@ function forestModel(now=Date.now()){
   let next=Infinity;
   for(let i=0;i<ops.length;i++){
     const op=ops[i],s=op.timer;
-    if(s?.phase!=='work' || typeof s.id!=='string' || !Number.isFinite(s.total) || s.total<20*minute || seen.has(s.id))continue;
+    if(s?.phase!=='work' || !s.species || typeof s.id!=='string' || !Number.isFinite(s.total) || s.total<20*minute || seen.has(s.id))continue;
     const successor=ops[i+1];
     // Older clients do not annotate a reset or replacement of a newly planted tree.
     const replaced=successor && (successor.abandoned===s.id || s.species && successor.timer?.id!==s.id);
@@ -135,7 +139,7 @@ function forestModel(now=Date.now()){
     const depth=completed && Number.isInteger(storedDepth) && storedDepth>=1 && storedDepth<=5?storedDepth:null;
     const tree={id:s.id,day:B.dayOf(at),at,minutes,depth,withered:!completed,title:s.title || '',card:s.card || '',
       species:species.some(kind=>kind.id===s.species)?s.species:'spruce',
-      scale:completed?scaleFor(minutes,depth):.64,
+      scale:completed?scaleFor(minutes,depth):.30,
       coins:completed?Math.floor(minutes/5):0};
     trees.push(tree);seen.add(s.id);
     if(completed && s.species && depth===null)pending.push(tree);
@@ -145,18 +149,29 @@ function forestModel(now=Date.now()){
   // may race. Every device accepts the same affordable orders and charges each item once.
   const purchases=B.list('focusbuy_').filter(p=>p && typeof p.id==='string' && stock.has(p.item) && Number.isFinite(p.at))
     .sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id));
-  const owned=new Set(['spruce']);
+  const owned=new Set(species.filter(item=>item.price===0).map(item=>item.id)), extraTrees=[];
   let coins=0,earned=0;
   for(const p of purchases){
     if(p.at>now){next=Math.min(next,p.at);break;}
     while(earned<trees.length && trees[earned].at<=p.at)coins+=trees[earned++].coins;
     const item=stock.get(p.item);
-    if(!owned.has(item.id) && coins>=item.price){owned.add(item.id);coins-=item.price;}
+    if(p.kind==='seedling'){
+      if(!owned.has(item.id) || !species.includes(item) || coins<seedlingPrice)continue;
+      coins-=seedlingPrice;
+      extraTrees.push({id:'seed-'+p.id,day:p.day || B.dayOf(p.at),at:p.at,minutes:0,coins:0,depth:null,
+        purchased:true,species:item.id,scale:.65,withered:false});
+    }else if(!owned.has(item.id) && coins>=item.price){owned.add(item.id);coins-=item.price;}
   }
   while(earned<trees.length)coins+=trees[earned++].coins;
   const unlocked=species.filter(item=>owned.has(item.id)).map(item=>item.id);
-  const selected=pref('species');
-  const model={trees,pending:pending.reverse(),coins,unlocked,selected:unlocked.includes(selected)?selected:'spruce',
+  const allTrees=trees.concat(extraTrees).sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id));
+  const counts=new Map(unlocked.map(id=>[id,0]));
+  for(const tree of allTrees){
+    if(!tree.withered && counts.has(tree.species))counts.set(tree.species,counts.get(tree.species)+1);
+  }
+  const choice=pref('species'), mixed=!unlocked.includes(choice);
+  const selected=mixed?unlocked.reduce((a,b)=>counts.get(a)<=counts.get(b)?a:b):choice;
+  const model={trees:allTrees,pending:pending.reverse(),coins,unlocked,selected,mixed,
     unlockedSounds:sounds.filter(item=>owned.has(item.id)).map(item=>item.id),strict:pref('strict'),strictAvailable:strictAvailable()};
   forestCache={ver:B.ver,at:now,next,model};
   return model;
@@ -346,7 +361,7 @@ function announceCompletion(s){
 }
 const offeredDepth=new Set();
 function openDepth(tree){
-  if(!tree || tree.withered || tree.depth!=null || !B.sheet)return;
+  if(!tree || tree.purchased || tree.withered || tree.depth!=null || !B.sheet)return;
   offeredDepth.add(tree.id);
   const kind=stock.get(tree.species);
   B.sheet(`<section class="gr-rating" data-focus-rating="${esc(tree.id)}">
@@ -432,7 +447,7 @@ const visibleTrees=forest=>groveDay?forest.trees.filter(tree=>tree.day===groveDa
 const forestTime=minutes=>minutes<60?minutes+' мин':Math.floor(minutes/60)+' ч'+(minutes%60?' '+minutes%60+' мин':'');
 const coinMark='<span class="gr-coin" aria-hidden="true"></span>';
 function speciesMark(id){
-  return `<span class="gr-species-mark" data-species="${esc(id)}" aria-hidden="true">${icon(id==='oak'||id==='birch'?'leaf':'tree')}</span>`;
+  return `<span class="gr-species-mark" data-species="${esc(id)}" aria-hidden="true">${icon(bySpecies(id).conifer?'tree':'leaf')}</span>`;
 }
 B.acts.focusGroveScope=el=>{
   groveDay=el.dataset.scope==='day'?(groveDay||B.today()):'';
@@ -461,13 +476,35 @@ B.acts.focusNursery=()=>{
   const forest=planting.model();
   B.sheet(`<section class="gr-nursery"><h2>Питомник</h2>
     <p class="gr-purse">${coinMark} Баланс <strong>${forest.coins}</strong></p>
-    <p class="hint">Каждые 5 минут завершённого сеанса приносят одну монету.</p>
+    <p class="hint">Каждые 5 минут завершённого сеанса приносят одну монету. Открытый вид можно выращивать в любом следующем сеансе.</p>
+    <div class="gr-bonus"><span><small>Дополнительная посадка</small><b>${esc(bySpecies(forest.selected).name)}</b></span>
+      <button class="btn" type="button" data-act="focusBuySeedling" data-species="${esc(forest.selected)}" ${forest.coins<seedlingPrice?'disabled':''}>
+        ${coinMark} Посадить за ${seedlingPrice}</button></div>
+    <button class="gr-choice gr-mixed" type="button" data-act="focusMixed" aria-pressed="${forest.mixed}">
+      ${icon('tree')}<span><b>Смешанный лес</b><small>Чередовать хвойные и лиственные виды</small></span>${forest.mixed?icon('check'):''}</button>
     <div class="gr-species-list">${planting.species.map(species=>{
-      const owned=forest.unlocked.includes(species.id), chosen=forest.selected===species.id;
+      const owned=forest.unlocked.includes(species.id), chosen=!forest.mixed && forest.selected===species.id;
       return `<button class="gr-choice" type="button" data-act="focusSpecies" data-species="${esc(species.id)}" aria-pressed="${chosen}" ${!owned && species.price>forest.coins?'disabled':''}>
         ${speciesMark(species.id)}<span><b>${esc(species.name)}</b><small>${chosen?'Для следующей посадки':owned?'Доступно для посадки':`Открыть за ${species.price} монет`}</small></span>
         ${chosen?icon('check'):owned?icon('right'):icon('lock')}</button>`;
-    }).join('')}</div></section>`);
+    }).join('')}</div>
+</section>`);
+};
+B.acts.focusMixed=()=>{set('species','mixed');B.persistLocal();B.acts.focusNursery();};
+let buyingSeedling=false;
+B.acts.focusBuySeedling=async el=>{
+  const item=species.find(s=>s.id===el.dataset.species);
+  if(!item || buyingSeedling)return;
+  const affordable=()=>{const m=forestModel();return m.unlocked.includes(item.id) && m.coins>=seedlingPrice;};
+  if(!affordable())return;
+  buyingSeedling=true;
+  try{
+    if(!await B.confirm('Посадить саженец «'+item.name+'» на поляне за '+seedlingPrice+' монет?', 'Посадить'))return;
+    if(!affordable()){B.toast('Монет уже недостаточно');return;}
+    const id=B.uid(),at=Date.now();
+    B.put('focusbuy_'+id,{id,item:item.id,kind:'seedling',at,day:B.dayOf(at)},false,true);
+    B.persistLocal();B.closeSheet?.();B.toast('Новая посадка · '+item.name);
+  }finally{buyingSeedling=false;}
 };
 function grovePlot(forest){
   const trees=visibleTrees(forest), healthy=trees.filter(tree=>!tree.withered);
@@ -494,7 +531,7 @@ function grovePlot(forest){
 }
 function studio(){
   const s=current()?.timer,now=Date.now(),done=expired(s,now),live=s&&!done,pomo=pref('mode')==='pomo';
-  const planted=live && s.phase==='work' && s.total>=20*minute;
+  const planted=live && s.phase==='work' && !!s.species && s.total>=20*minute;
   const forest=planting.model(now),species=bySpecies(planted?s.species:forest.selected);
   const onBreak=s?.phase==='break';
   const phase=done?(onBreak?'Перерыв окончен':'Сеанс завершён'):live?(!s.running?'На паузе':onBreak?'Перерыв':planted?'Дерево растёт':'В фокусе'):'До посадки';
@@ -512,7 +549,7 @@ function studio(){
         ${live?`<progress class="gr-progress" aria-label="Выполнено времени" data-focus-progress max="1" value="${level}"></progress>`:
           `<button type="button" class="gr-duration" data-act="focusDuration" aria-label="Изменить длительность сеанса, ${pref('work')} минут">${icon('timer')} ${pref('work')} мин ${symbol('sliders')}</button>`}
       </div>
-      <div class="gr-choices"><button class="gr-species" type="button" data-act="focusNursery">${speciesMark(species.id)}<span><small>${planted?'Дерево сеанса':'Дерево для посадки'}</small><b>${esc(species.name)}</b></span>${icon('right')}</button>
+      <div class="gr-choices"><button class="gr-species" type="button" data-act="focusNursery">${speciesMark(species.id)}<span><small>${planted?'Дерево сеанса':forest.mixed?'Смешанный лес · следующая посадка':'Дерево для посадки'}</small><b>${esc(species.name)}</b></span>${icon('right')}</button>
         <div class="gr-task">${icon('board')}${title&&chosen?`<button class="gr-linked" type="button" data-act="boardEdit" data-id="${esc(chosen.id)}" title="Открыть дело">${esc(title)}</button>
           ${iconButton('focusPlan','Сменить дело с доски','sliders')}`:`<button class="gr-linked" type="button" data-act="focusPlan">${esc(title || 'Выбрать дело с доски')}</button>`}</div>
       </div>
@@ -531,6 +568,7 @@ function custom(){
       <button class="fr-text" type="button" data-act="focusSchedule" title="Смена темы по времени">${icon(pref('autoScene')?'sun':'clock')} ${pref('autoScene')?'По времени':'Вручную'}</button></header>
       <div class="fr-gallery">${Object.entries(scenes).map(([k,name])=>`<button class="fr-scene" type="button" data-act="focusScene" data-scene="${k}" aria-pressed="${activeScene()===k}" style="--thumb:url('focus/scenes/thumbs/${k}.jpg?v=1')"><span>${esc(name)}</span>${activeScene()===k?icon('check'):''}</button>`).join('')}</div>
       <button type="button" class="fr-credit" data-act="focusCredits">Авторы записей и фотографий</button>
+      ${B.music?.pill() || ''}
     </section>
     <section class="fr-panel fr-mixer"><header class="fr-card-heading"><h2>Микшер</h2><div class="fr-small-controls">${act('focusSound',soundPlaying()?'Пауза':'Слушать',soundPlaying()?'pause':'play','fr-small-play')+iconButton('focusAudioReset','Сбросить воспроизведение фона','repeat')}</div></header>
       <div class="fr-presets"><label><span>Микс</span><select aria-label="Выбрать звуковой микс" data-in="focusPreset">
@@ -605,7 +643,7 @@ function refresh(room){
 let groveNode,groveHandle,groveFrame;
 function activeSapling(now){
   const s=current()?.timer;
-  if(s?.phase!=='work' || s.total<20*minute || expired(s,now) || groveDay && groveDay!==B.today())return null;
+  if(s?.phase!=='work' || !s.species || s.total<20*minute || expired(s,now) || groveDay && groveDay!==B.today())return null;
   return {id:s.id,species:s.species || 'spruce',scale:planting.scaleFor(s.total/minute),progress:B.clamp(1-remaining(s,now)/s.total,0,1)};
 }
 function unmountGrove(){
@@ -617,7 +655,7 @@ function mountGrove(){
   if(node!==groveNode)unmountGrove();
   if(!node || !window.FocusGrove)return;
   const now=Date.now(),forest=planting.model(now);
-  groveFrame={trees:visibleTrees(forest),selected:forest.selected,active:activeSapling(now),scene:activeScene(),preview:!groveDay};
+  groveFrame={trees:visibleTrees(forest),selected:forest.selected,active:activeSapling(now),location:B.groveLocation?.current()};
   if(groveHandle)groveHandle.update(groveFrame);
   else{groveNode=node;groveHandle=window.FocusGrove.mount(node,groveFrame);}
 }
@@ -662,7 +700,7 @@ B.acts.focusDepth=el=>{
   const {id,depth}=el.dataset, value=Number(depth);
   if(!Number.isInteger(value) || value<1 || value>5)return;
   const tree=forestModel().trees.find(t=>t.id===id);
-  if(tree && !tree.withered && tree.depth===null){
+  if(tree && !tree.purchased && !tree.withered && tree.depth===null){
     B.put('focusdepth_'+id,{value},false,true);
     B.persistLocal();
   }
@@ -715,6 +753,7 @@ B.acts.focusSettings=()=>{
     ${pomo?input('short','Короткий перерыв, мин',180)+input('long','Длинный перерыв, мин',180)+input('every','Интервалов до длинного перерыва',20):''}
     <label class="field fr-sheet-wide">Дело на сеанс<select data-in="focusPref" data-key="card">${options(Object.fromEntries([['','Без привязки'],...activeCards().map(c=>[c.id,c.title])]),pref('card'))}</select></label>
     </div>${strictAvailable()?`${togglePref('strict','Строгий фокус')}<p class="hint">Если открыть другое приложение во время отсчёта, саженец увянет. Экран можно блокировать.</p>`:''}
+    ${B.groveLocation?.setting()||''}
     ${current()?.timer && !expired(current()?.timer,Date.now())?'<p class="hint">Настройки применятся к следующему сеансу.</p>':''}
     <div class="fr-sheet-foot"><button class="btn" data-act="focusSignal">${icon('bell')} Сигнал завершения</button><button class="btn primary" data-act="closeSheet">Готово</button></div>`);
 };
@@ -824,7 +863,7 @@ B.acts.focusMixDelete=el=>{B.historyToast('Микс удалён',()=>B.put('foc
 let creditRows;
 B.acts.focusCredits=async()=>{
   try{
-    if(!creditRows){const response=await fetch('focus/credits.json?v=3');if(!response.ok)throw Error();creditRows=await response.json();}
+    if(!creditRows){const response=await fetch('focus/credits.json?v=4');if(!response.ok)throw Error();creditRows=await response.json();}
     const ref=(name,url)=>/^https?:\/\//i.test(url)?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`:esc(name);
     B.sheet(`<section aria-labelledby="focus-media-credits"><h2 id="focus-media-credits">Авторы записей и фотографий</h2><p class="hint">Звуковые записи адаптированы для непрерывного воспроизведения. Фотографии кадрированы под формат сцен.</p><dl class="fr-credits">
       ${creditRows.map(c=>`<dt>${ref(c.title,c.url)}</dt><dd>${esc(c.work || c.title)} · ${esc(c.author)}${c.editor?' · монтаж — '+esc(c.editor):''} · ${ref(c.license,c.licenseUrl)}</dd>`).join('')}</dl></section>`);

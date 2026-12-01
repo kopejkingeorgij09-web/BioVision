@@ -151,7 +151,7 @@ test('history attributes actual work across pauses, switches, restarts and deadl
   assert.equal(totals.get(b.id),33000);
 });
 
-test('new work is 20–120 min; qualifying legacy completions yield one historical tree without a prompt',()=>{
+test('new work is 20–120 min; upgrading keeps legacy minutes and starts with an empty meadow',()=>{
   const {B,advance,pref,page}=studio(),f=B.focus,minute=60000;
   pref('work',1);f.append('start');assert.equal(f.current().timer.total,20*minute);
   f.append('reset');pref('work',180);f.append('start');assert.equal(f.current().timer.total,120*minute);
@@ -162,7 +162,7 @@ test('new work is 20–120 min; qualifying legacy completions yield one historic
   legacy.receive('focusop_b',old('b','a',start+11*minute,25));legacy.advance(25*minute);
   assert.equal(legacy.B.focus.sessions().length,2);
   const forest=legacy.B.focus.planting.model();
-  assert.deepEqual(Array.from(forest.trees,t=>[t.id,t.species,t.coins]),[['b','spruce',5]]);
+  assert.equal(forest.trees.length,0);assert.equal(forest.coins,0);
   assert.equal(forest.pending.length,0);assert.equal(sheet,undefined);
 });
 
@@ -200,11 +200,11 @@ test('a purchase debits coins only once, even across offline purchases; each ses
   pref('work',100);f.append('start');advance(100*minute);
   assert.equal(f.planting.model().coins,20);
   f.append('start');await pick('pine');await pick('pine');
-  assert.equal(f.current().timer.species,'spruce');assert.equal(f.planting.model().coins,10);
+  assert.equal(f.current().timer.species,'aspen');assert.equal(f.planting.model().coins,10);
   const at=page.Date.now();
   B.put('focusbuy_conflict',{id:'zzz',item:'birch',at});
   B.put('focusbuy_duplicate',{id:'z',item:'pine',at});
-  assert.deepEqual([...f.planting.model().unlocked],['spruce','pine']);assert.equal(f.planting.model().coins,10);
+  assert.deepEqual([...f.planting.model().unlocked],['spruce','aspen','alder','pine']);assert.equal(f.planting.model().coins,10);
   advance(100*minute);f.append('start');assert.equal(f.current().timer.species,'pine');
   assert.ok(!f.planting.model().unlocked.includes('birch'));
   await B.acts.focusUnlockSound({dataset:{sound:'stream'}});
@@ -236,4 +236,40 @@ test('strict leave belongs to the device and the time of the running segment; la
   f.append('start');advance(5000);f.append('toggle');assert.equal(f.strictSince(),0);
   advance(1000);f.append('toggle');assert.equal(f.strictSince(),page.Date.now());
   f.append('break');assert.equal(f.strictSince(),0);
+});
+
+test('mixed planting alternates real varieties and a coin-funded sapling cannot mint coins or focus minutes',async()=>{
+  const {B,advance,pref,page}=studio(),focus=B.focus;
+  assert.equal(focus.planting.species.length,12);
+  for(let i=0;i<5;i++){focus.append('start');advance(25*60000);}
+  const initial=focus.planting.model();
+  assert.equal(initial.mixed,true);assert.equal(initial.coins,25);
+  assert.deepEqual(Array.from(initial.trees,t=>t.species),['spruce','aspen','alder','spruce','aspen']);
+  const before=focus.planting.summary().minutes;
+  await Promise.all([1,2].map(()=>B.acts.focusBuySeedling({dataset:{species:'alder'}})));
+  const purchased=focus.planting.model().trees.filter(t=>t.purchased);
+  assert.equal(purchased.length,1);assert.equal(focus.planting.model().coins,0);
+  assert.equal(focus.planting.model().pending.length,5);assert.equal(focus.planting.summary().minutes,before);
+  assert.equal(focus.sessions().length,5);
+  const at=page.Date.now();
+  B.put('focusbuy_offline',{id:'other',item:'spruce',kind:'seedling',at});
+  pref('work',120);focus.append('start');advance(120*60000);
+  assert.equal(focus.planting.model().coins,24);assert.equal(focus.planting.model().trees.filter(t=>t.purchased).length,1);
+});
+
+test('two devices converge on the rewarded session, mixed selection and seedling when receipts arrive out of order',async()=>{
+  const first=studio(),second=studio(),minutes=120*60000;
+  first.pref('work',120);first.B.focus.append('start');
+  first.advance(minutes);first.B.focus.append('start');first.advance(minutes);
+  const trees=first.B.focus.planting.model().trees;
+  first.B.closeSheet=()=>{};first.B.acts.focusDepth({dataset:{id:trees[0].id,depth:'5'}});
+  await first.B.acts.focusBuySeedling({dataset:{species:'aspen'}});
+  second.advance(2*minutes);
+  const copy=k=>{second.receive(k,first.B.get(k));};
+  const buy=first.B.list('focusbuy_')[0];
+  copy('focusbuy_'+buy.id);copy('focusdepth_'+trees[0].id);
+  for(const op of first.B.list('focusop_').reverse())copy('focusop_'+op.id);
+  const snapshot=f=>JSON.stringify([f.planting.model().trees,f.planting.model().coins,f.planting.model().selected]);
+  assert.equal(snapshot(second.B.focus),snapshot(first.B.focus));
+  assert.equal(second.B.focus.planting.model().coins,23);
 });

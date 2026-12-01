@@ -1,6 +1,5 @@
 /* Зов леса: «Итоги». Неделя, месяц или всё время: опыт по дням, закрытые дни, чтение, спорт, привычки.
-   Для недели ещё разбор: причины переносов и вопрос «что меняю на следующей неделе» (документ wk_<понедельник>).
-   Внизу перемотка: каким был лес в любой прошлый день. */
+   Для недели ещё разбор: причины переносов и вопрос «что меняю на следующей неделе» (документ wk_<понедельник>). */
 (function(){
 function dayReport(day, sessions, lessons){
   const d=B.day(day), calc=B.calc().days[day], future=day>B.today();
@@ -43,8 +42,8 @@ function dayReport(day, sessions, lessons){
     ШАД:shad,Фаги:{день:B.phxDay(day),сроки:B.phxOn(day),занятия:(lessons?.lessons||[]).filter(x=>x.day===day)
       .map(x=>({урок:x.title,время:x.start,материалы:x.files,задания:x.tasks})),
       ответы:(lessons?.reviews||[]).filter(x=>String(x.submitted||'').startsWith(day)).map(x=>x.title)},
-    итоги:calc?{опыт:calc.xp,источники:calc.p,уровень:B.levelOf(calc.total).L,деревья:B.levelOf(calc.total).trees}:undefined,
-    записи:{блокнот:d.notebook,разбор:d.review,мысли:d.notes,план:d.plan,условие:d.when}
+    итоги:calc?{опыт:calc.xp,источники:calc.p,уровень:B.levelOf(calc.total).L}:undefined,
+    записи:{разбор:d.review,мысли:d.notes,план:d.plan,условие:d.when}
   };
 }
 // The same three components and thresholds apply to both periods, including incomplete weeks.
@@ -103,7 +102,7 @@ B.acts.weekCopyAgain=()=>{
   else B.toast('Текст выделен. Выбери «Копировать».');
 };
 const {esc, icon} = B;
-let mode = 'week', anchor = null, replay = null, playT = null;
+let mode = 'week', anchor = null;
 
 function range(){
   const t = B.today(), c = B.calc();
@@ -168,45 +167,15 @@ function weekReview(r){
 }
 B.inputs.wkChange = el => B.put('wk_' + el.dataset.w, {change: el.value, at: Date.now()}, true);
 
-/* лес на выбранный день */
-function snapshot(date){
-  const c = B.calc(), r = c.days[date];
-  if (!r) return null;
-  const lv = B.levelOf(r.total), ds = {};
-  for (const k in c.days) if (k <= date) ds[k] = c.days[k];
-  return {level: lv.L, frac: lv.frac, trees: lv.trees, days: ds};
+function focusCard(period){
+  const sessions=B.focus.sessions().filter(s=>s.day>=period.from && s.day<=period.to);
+  const trees=B.focus.planting.model().trees.filter(t=>!t.withered && t.day>=period.from && t.day<=period.to);
+  return `<section class="card"><h2>${icon('timer')}Фокус</h2>
+    <div class="kpis"><div class="kpi"><b>${sessions.length}</b><span>сеансов</span></div>
+      <div class="kpi"><b>${B.mins(sessions.reduce((sum,s)=>sum+s.minutes,0))}</b><span>в фокусе</span></div>
+      <div class="kpi"><b>${trees.length}</b><span>посадок</span></div></div>
+    <a class="btn sm ghost" href="#/board/focus/studio">${icon('tree')}Открыть поляну</a></section>`;
 }
-function replayCard(){
-  const c = B.calc(), all = Object.keys(c.days).sort();
-  if (all.length < 2) return '';
-  const i = replay == null ? all.length - 1 : Math.min(replay, all.length - 1), d = all[i], s = snapshot(d);
-  return `<section class="card">
-    <h2>${icon('tree')}Как рос лес</h2>
-    <div class="row between"><span id="rpDate">${B.fmtW(d)}</span><b class="mono" id="rpH">${B.fmtTrees(s.trees)} · ур. ${s.level}</b></div>
-    <div class="row"><button class="icon-btn" data-act="rpPlay" aria-label="Проиграть">${icon(playT ? 'pause' : 'play')}</button>
-      <input type="range" class="grow" min="0" max="${all.length - 1}" value="${i}" data-in="rpSlide" aria-label="День"></div>
-    <div class="scene-wrap mini" id="rpScene">${B.forestScene(s)}</div>
-  </section>`;
-}
-function drawReplay(i){
-  const c = B.calc(), all = Object.keys(c.days).sort(), d = all[i], s = snapshot(d);
-  const box = B.$('#rpScene'); if (!box || !s) return;
-  box.innerHTML = B.forestScene(s);
-  B.$('#rpDate').textContent = B.fmtW(d); B.$('#rpH').textContent = `${B.fmtTrees(s.trees)} · ур. ${s.level}`;
-}
-B.inputs.rpSlide = el => { replay = +el.value; drawReplay(replay); };
-B.acts.rpPlay = () => {
-  if (playT){ clearInterval(playT); playT = null; B.render(); return; }
-  const all = Object.keys(B.calc().days).sort();
-  replay = (replay == null || replay >= all.length - 1) ? 0 : replay;
-  B.render();
-  playT = setInterval(() => {
-    const sl = B.$('[data-in=rpSlide]');
-    if (!sl || replay >= all.length - 1){ clearInterval(playT); playT = null; if (sl) B.render(); return; }
-    replay++; sl.value = replay; drawReplay(replay);
-  }, Math.max(40, Math.min(250, 6000 / all.length)));
-};
-
 B.views.stats = {
   title: 'Итоги',
   render(){
@@ -227,11 +196,10 @@ B.views.stats = {
           <section class="card"><h2>${icon('chart')}Опыт по дням</h2>${xpChart(list)}</section>
           ${mode === 'week' ? weekReview(r) : ''}
         </div>
-        <div class="col">${replayCard()}</div>
+        <div class="col">${focusCard(r)}</div>
       </div>
     </div>`;
-  },
-  mount(){ const b = B.$('#rpScene'); if (b){ const all = Object.keys(B.calc().days).sort(); drawReplay(replay == null ? all.length - 1 : Math.min(replay, all.length - 1)); } }
+  }
 };
 B.acts.stMode = el => { mode = el.dataset.k; anchor = null; B.render(); };
 B.acts.stShift = el => {

@@ -3,7 +3,7 @@
   const bridge = window.ZovReminder;
   if (!bridge || !window.B) return;
   const C = B.calData;
-  let timer, last = '';
+  let timer, last = '', lastGrove = '';
   let habitAcks = [];
   const text = (value, max = 220) => typeof value === 'string' ? value.trim().slice(0, max) : '';
   function details(e){
@@ -82,6 +82,7 @@
     const packet = JSON.stringify({op:'widgets',items:items.slice(0,300),study,habits,habitAcks,focus:B.focus?.widgetSnapshot()});
     if(habitAcks.length || packet!==last){bridge.postMessage(packet);last=packet;}
     habitAcks=[];
+    syncGrove();
     syncMonth(today);
   }
   // Commands carry the requested final state. A replay after a process restart is idempotent.
@@ -102,6 +103,13 @@
     }
     if (ack.length && B.persistLocal()){habitAcks=ack;sync();}
   };
+  function syncGrove(){
+    const snapshot=B.focus?.groveSnapshot();
+    if(!snapshot)return;
+    const packet=JSON.stringify({op:'groveSnapshot',grove:snapshot});
+    if(packet!==lastGrove){bridge.postMessage(packet);lastGrove=packet;}
+  }
+  window.addEventListener('zov-grove-location',syncGrove);
   function queue(){clearTimeout(timer);timer=setTimeout(sync,180);}
   B.on('change',queue);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync();});

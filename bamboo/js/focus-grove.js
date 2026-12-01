@@ -1308,5 +1308,11 @@
       }
     };
   }
-  window.FocusGrove={mount,sunlight};
+  // Keep the Android panoramic widget in the same world coordinates as the meadow.
+  function widgetTree(tree,index){
+    const [x,z]=location(index,tree.id);
+    return [x,z,height(x,z),tree.withered?'withered':tree.species,tree.scale,hash(tree.id)&1]
+      .map(value=>typeof value==='number'?Math.round(value*100)/100:value);
+  }
+  window.FocusGrove={mount,sunlight,widgetTree};
 })();

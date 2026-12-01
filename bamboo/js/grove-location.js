@@ -42,6 +42,7 @@
     box.querySelector('[data-place-name]').textContent = label(point);
     status.textContent = 'Освещение обновлено.';
     B.focus?.mountGrove();
+    if(window.ZovReminder)window.dispatchEvent(new Event('zov-grove-location'));
   }
   B.acts.groveSetLocation = el => {
     const box = el.closest('details');

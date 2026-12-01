@@ -2,13 +2,17 @@ package org.biovision.zovlesa;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.WindowInsets;
@@ -49,6 +53,9 @@ public final class MainActivity extends Activity {
     private String name, mime;
     private byte[] pendingSave;
     private AppUpdater updater;
+    private long userLeaveAt;
+    private boolean focusReady;
+    private SharedPreferences focusEvents;
     void updateStatus(org.json.JSONObject data){web.evaluateJavascript("window.zovUpdateStatus?.("+data.toString()+")",null);}
 
     private static boolean local(Uri uri) {
@@ -57,6 +64,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        focusEvents = getSharedPreferences("focus_events", MODE_PRIVATE);
         updater=new AppUpdater(this);
         ReminderScheduler.createChannel(this);
         WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
@@ -70,6 +78,11 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(false);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                focusReady = false;
+                super.onPageStarted(view, url, favicon);
+            }
+
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return loader.shouldInterceptRequest(request.getUrl());
             }
@@ -107,6 +120,18 @@ public final class MainActivity extends Activity {
             }
         });
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "ZovFocus", Collections.singleton(ORIGIN),
+                    (view, message, origin, mainFrame, reply) -> {
+                        String url = view.getUrl();
+                        if (!mainFrame || !local(origin) || url == null || !url.startsWith(ORIGIN + BAMBOO)) return;
+                        String command = message.getData();
+                        if ("ready".equals(command)) {
+                            focusReady = true;
+                            deliverFocusLeave();
+                        } else if (("ack:" + focusEvents.getLong("leftAt", 0)).equals(command)) {
+                            focusEvents.edit().remove("leftAt").apply();
+                        }
+                    });
             WebViewCompat.addWebMessageListener(web, "ZovAndroid", Collections.singleton(ORIGIN),
                     (view, message, origin, mainFrame, reply) -> {
                         String current = view.getUrl();
@@ -232,8 +257,38 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        userLeaveAt = 0;
+        deliverFocusLeave();
         ReminderScheduler.refresh(this);
         refreshReminderStatus();
+    }
+
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        userLeaveAt = System.currentTimeMillis();
+    }
+
+    @Override protected void onStop() {
+        PowerManager power = getSystemService(PowerManager.class);
+        KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+        if (userLeaveAt > 0 && !isChangingConfigurations() && power.isInteractive() && !keyguard.isKeyguardLocked()) {
+            // Keep the original departure across WebView suspension and Android process death.
+            if (!focusEvents.contains("leftAt")) focusEvents.edit().putLong("leftAt", userLeaveAt).apply();
+            ReminderScheduler.focusLeft(this, userLeaveAt);
+            FocusWidget.refresh(this);
+            deliverFocusLeave();
+        }
+        userLeaveAt = 0;
+        super.onStop();
+    }
+
+    private void deliverFocusLeave() {
+        long at = focusEvents.getLong("leftAt", 0);
+        if (!focusReady || at == 0) return;
+        String url = web.getUrl();
+        if (url != null && url.startsWith(ORIGIN + BAMBOO)) {
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('zov-focus-leave',{detail:{at:" + at + "}}))", null);
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -334,7 +389,10 @@ public final class MainActivity extends Activity {
                 + "if (B.sheetOpen()) {B.closeSheet(); return true;} return !!B.closeSportDay?.();})()", handled -> {
             if ("true".equals(handled)) return;
             if (web.canGoBack()) web.goBack();
-            else finish();
+            else {
+                userLeaveAt = System.currentTimeMillis();
+                finish();
+            }
         });
     }
 

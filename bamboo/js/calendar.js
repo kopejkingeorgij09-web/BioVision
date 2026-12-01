@@ -119,7 +119,7 @@ function plannerOrigin(e){
   return 'personal';
 }
 function plannerEventDays(from,to,accept){
-  const events=C.events().filter(e=>plannerOrigin(e)==='personal' && accept({proj:projectOf(e)}));
+  const events=C.events().filter(e=>plannerOrigin(e)==='personal' && accept({...e,proj:projectOf(e)}));
   const entries=events.flatMap(e=>C.occurrences(e,from,to).map(eventItem));
   entries.sort((a,b)=>a.start.localeCompare(b.start)||a.title.localeCompare(b.title,'ru'));
   return eachDay(entries,from,to);

@@ -33,6 +33,108 @@ test('evening home omits journal actions and preserves existing entries', () => 
   assert.equal(B.day(B.today()).notebook, 'Сегодня');
 });
 
+test('daily notes use the selected date, survive backup and preserve existing day records', () => {
+  const {B, page} = planner();
+  page.TextEncoder = TextEncoder;
+  vm.runInContext(fs.readFileSync('bamboo/js/calendar-data.js', 'utf8'), page);
+  const today = B.today(), yesterday = B.add(today, -1);
+  const field = {dataset:{d:today}, value:''};
+  B.$ = id => id === '#day-notes-text' ? field : null;
+  let sheet;
+  B.sheet = html => { sheet = html; };
+  B.editDay(yesterday, day => { day.read = [{min:30}]; });
+  B.acts.dayNotes({dataset:{d:today}});
+  field.value = 'Первая строка\n</textarea>';
+  B.inputs.dayNotesText(field);
+  assert.ok(B.reviewDone(today));
+  B.acts.dayNotes({dataset:{d:today}});
+  assert.match(sheet, /Первая строка\n&lt;\/textarea&gt;/);
+  assert.match(B.views.today.render(), /data-act="dayNotes"[^>]*data-filled/);
+
+  const picker = {value:yesterday};
+  B.inputs.dayNotesDate(picker, {type:'change'});
+  assert.equal(field.value, '');
+  assert.equal(field.dataset.d, yesterday);
+  field.value = 'Написано позже';
+  B.inputs.dayNotesText(field);
+  assert.equal(B.reviewDone(yesterday), false);
+  assert.ok(B.persistLocal());
+  const local = JSON.parse(page.localStorage.getItem('bamboo-docs'));
+  assert.ok(Object.values(local).some(n => n.date === yesterday && n.text === field.value));
+  assert.equal(local['d_' + yesterday].notebook, undefined);
+  picker.value = '';
+  B.inputs.dayNotesDate(picker, {type:'change'});
+  assert.equal(picker.value, yesterday);
+  const restored = planner().B;
+  restored.importAll(JSON.parse(JSON.stringify(B.exportAll())));
+  assert.equal(restored.dailyNote(yesterday).text, 'Написано позже');
+  assert.equal(restored.dailyNote(today).text, 'Первая строка\n</textarea>');
+  field.value = '';
+  B.inputs.dayNotesText(field);
+  assert.equal(B.dailyNote(yesterday).text, '');
+  assert.equal(B.day(yesterday).read[0].min, 30);
+
+  const older = B.add(yesterday, -1);
+  B.editDay(older, day => { day.notebook = 'Старая запись без времени'; });
+  picker.value = older;
+  B.inputs.dayNotesDate(picker, {type:'change'});
+  assert.equal(field.value, 'Старая запись без времени');
+  field.value = 'Старая запись с правкой';
+  B.inputs.dayNotesText(field);
+  assert.ok(B.reviewDone(older));
+});
+
+test('two offline editors retain both versions and concurrent day changes after cloud sync', async () => {
+  const documents = new Map([['cfg', {start:'2026-11-18'}]]);
+  const clients = [planner(), planner()];
+  const pull = [], send = [];
+  for (const {B,page} of clients){
+    const pending = new Map();
+    page.setTimeout = (fn, delay) => { if (delay === 600) pending.set(fn, fn); return fn; };
+    page.clearTimeout = id => pending.delete(id);
+    page.BVAUTH = {ready:Promise.resolve({role:'admin'})};
+    page.claude = {use:async () => ({
+      doc: path => ({set:async value => documents.set(path.slice('bamboo/'.length), structuredClone(value))}),
+      collection: name => ({onSnapshot: fn => {
+        if (name === 'bamboo') pull.push(() => fn({docs:[...documents].map(([id,value]) => ({id,data:() => structuredClone(value)}))}));
+      }})
+    })};
+    await B.connect();
+    pull.at(-1)();
+    send.push(async () => {
+      for (const fn of [...pending.values()]){ pending.delete(fn); await fn(); }
+    });
+  }
+  const [a,b] = clients.map(c => c.B), day = a.today();
+  const draftA = {base:a.dailyNote(day)};
+  a.writeDailyNote(day,draftA,'Тема занятия');
+  await send[0]();
+  pull.forEach(fn => fn());
+  const draftB = {base:b.dailyNote(day)};
+  // A keeps editing after B has read the earlier revision.
+  a.writeDailyNote(day,draftA,'С телефона');
+  b.writeDailyNote(day,draftB,'С компьютера');
+  b.editDay(day, record => { record.h = {walk:1}; });
+  await send[1]();
+  await send[0]();
+  pull.forEach(fn => fn());
+  for (const client of [a,b]){
+    assert.equal(client.dailyNote(day).versions,2);
+    assert.deepEqual(client.dailyNote(day).text.split('\n\n').sort(),['С компьютера','С телефона']);
+    assert.equal(client.day(day).h.walk,1);
+  }
+  a.writeDailyNote(day,{base:a.dailyNote(day)},'Объединённая запись');
+  await send[0]();
+  pull.forEach(fn => fn());
+  assert.equal(b.dailyNote(day).text,'Объединённая запись');
+  assert.equal(b.dailyNote(day).versions,1);
+  b.writeDailyNote(day,{base:b.dailyNote(day)},'');
+  await send[1]();
+  pull.forEach(fn => fn());
+  assert.equal(a.dailyNote(day).text,'');
+  assert.equal(a.day(day).h.walk,1);
+});
+
 test('undo only removes an untouched recurrence, rechecking keeps edited instance', () => {
   const {B} = planner();
   const task = B.newTask({title:'Урок',due:B.today(),rep:{f:'week'}});
@@ -325,6 +427,23 @@ function linkedPlanner() {
   return {B,page};
 }
 
+test('week and month show checkable calendar entries and count only those toward the load', () => {
+  const {B}=linkedPlanner(), day=B.today();
+  const slot={start:day+'T12:00',end:day+'T12:30'};
+  for(const [id,title,type] of [
+    ['vacuum','Пылесос','event'], ['packing','Сборы',undefined], ['travel','Дорога','event'],
+    ['gym','Зал · силовая тренировка',undefined], ['practice','Python','task'], ['errand','Пылесос','task']
+  ]) B.put('e_'+id,{...slot,id,title,type,repeat:{freq:'daily'}});
+  for(const view of ['week','month']){
+    const html=B.views.tasks.render(view);
+    assert.doesNotMatch(html,/data-id="(?:vacuum|packing|travel)"|class="pl-load"|class="pl-md (?:busy|over)"/);
+    for(const id of ['gym','practice','errand']) assert.match(html,new RegExp('data-act="acToggleTask" data-id="'+id+'"'));
+  }
+  assert.equal(B.calendarView.itemsBetween(day,day).length,6);
+  B.put('e_vacuum',{...B.get('e_vacuum'),type:'task'});
+  assert.match(B.views.tasks.render('week'),/data-act="acToggleTask" data-id="vacuum"/);
+});
+
 test('daily history retains earlier lanes and only counts work that ended complete', () => {
   const {B,page}=linkedPlanner(),day=B.today();
   const t=B.newTask({id:'proof',title:'Доказательство',due:day});
@@ -492,7 +611,7 @@ test('two devices completing the same Pomodoro phase contribute one session', ()
   assert.equal(B.focus.activity(B.today()).length,4);
 });
 
-test('weekly export compares the same weekdays and preserves long notes and book activity', () => {
+test('weekly export compares the same weekdays and keeps the daily notebook private', () => {
   const {B,page}=linkedPlanner();
   B.calendarView.itemsBetween=()=>[];
   B.setCfg({start:'2026-11-01'});
@@ -509,7 +628,7 @@ test('weekly export compares the same weekdays and preserves long notes and book
   assert.equal(now.индекс.дней,3);
   assert.equal(now.предыдущая_неделя.дней,3);
   assert.equal(now.предыдущая_неделя.балл,12);
-  assert.equal(past.дни[0].записи.блокнот,note);
+  assert.ok(!JSON.stringify(past).includes(note));
   assert.equal(past.дни[0].книжная_полка[0].заметки[0].текст,'Цитата недели');
   assert.equal(past.дни[0].задачи[0].завершена,undefined);
   assert.equal(now.дни[6].будущий_день,true);

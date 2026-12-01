@@ -7,6 +7,8 @@ import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
@@ -110,7 +112,7 @@ public final class NativeChecks extends Instrumentation {
     }
 
     private void checkFocusAlarms(Context context) throws Exception {
-        js("B.put('focuspref_notify',{value:true});B.put('focuspref_work',{value:1});"
+        js("B.put('focuspref_notify',{value:true});B.put('focuspref_work',{value:20});"
                 +"location.hash='#/board/focus';B.render(true);true");
         for (String mode : new String[]{"timer","pomo"}) {
             js("document.querySelector('[data-act=focusMode][data-mode="+mode+"]').click();"
@@ -120,12 +122,73 @@ public final class NativeChecks extends Instrumentation {
             js("document.querySelector('[data-act=focusToggle]').click();true");
             expectFocusAlarm(context, 0);
             if ("timer".equals(mode)) {
-                js("document.querySelector('[data-act=focusReset]').click();true");
+                js("document.querySelector('[data-act=focusReset]').click();"
+                        +"document.querySelector('[data-act=dlgYes]').click();true");
+                check("true".equals(js("!B.focus.current().timer")), "Confirmed interruption did not reset focus");
             } else {
-                js("document.querySelector('[data-act=focusToggle]').click();true");
+                // Resume a saved twenty-minute session with one minute left, then close the WebView.
+                js("(()=>{const op=B.focus.current();"
+                        +"B.put('focusop_'+op.id,{...op,timer:{...op.timer,left:60000}});"
+                        +"document.querySelector('[data-act=focusToggle]').click();return true;})()");
                 expectFocusAlarm(context, visibleFocusDeadline());
             }
         }
+    }
+
+    private void shell(String command) throws Exception {
+        try (java.io.InputStream out = new ParcelFileDescriptor.AutoCloseInputStream(
+                getUiAutomation().executeShellCommand(command))) {
+            byte[] bytes = new byte[128];
+            while (out.read(bytes) != -1) { }
+        }
+    }
+
+    private void expectWindowVisible(boolean expected) throws InterruptedException {
+        AtomicReference<Boolean> visible = new AtomicReference<>();
+        for (int attempt = 0; attempt < 50; attempt++) {
+            runOnMainSync(() -> visible.set(web.getWindowVisibility() == View.VISIBLE));
+            if (visible.get() == expected) return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("WebView window visibility did not become " + expected);
+    }
+
+    private void checkFocusDeparture(Activity activity) throws Exception {
+        check("true".equals(js("typeof window.ZovFocus?.postMessage === 'function'")), "Focus bridge missing");
+        js("window.nativeFocusLeaves=[];addEventListener('zov-focus-leave',e=>nativeFocusLeaves.push(e.detail.at));"
+                +"B.put('focuspref_notify',{value:true});B.put('focuspref_strict',{value:true});"
+                +"B.focus.append('start');window.strictSapling=B.focus.current().timer.id;true");
+        long strictDeadline = visibleFocusDeadline();
+        expectFocusAlarm(activity, strictDeadline);
+        PowerManager power = activity.getSystemService(PowerManager.class);
+        shell("input keyevent KEYCODE_SLEEP");
+        try {
+            for (int attempt = 0; attempt < 50 && power.isInteractive(); attempt++) Thread.sleep(100);
+            check(!power.isInteractive(), "Emulated device did not go to sleep");
+            expectWindowVisible(false);
+        } finally {
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
+        }
+        expectWindowVisible(true);
+        check("0".equals(js("nativeFocusLeaves.length")), "Locking the screen was reported as an app switch");
+        check("true".equals(js("B.focus.current()?.timer?.id===strictSapling")), "Sleep interrupted the strict focus session");
+
+        long beforeHome = System.currentTimeMillis();
+        shell("input keyevent KEYCODE_HOME");
+        expectWindowVisible(false);
+        shell("am start --activity-single-top --activity-reorder-to-front -n " + activity.getComponentName().flattenToString());
+        expectWindowVisible(true);
+        for (int attempt = 0; attempt < 50 && "0".equals(js("nativeFocusLeaves.length")); attempt++) Thread.sleep(100);
+        check("true".equals(js("nativeFocusLeaves.some(at=>at>=" + beforeHome + " && at<=Date.now())")),
+                "Returning from the launcher did not deliver the original departure time");
+        check("true".equals(js("!B.focus.current()?.timer && B.focus.planting.model().trees"
+                +".some(tree=>tree.id===strictSapling && tree.withered && tree.coins===0)")),
+                "Switching apps did not wither the strict sapling");
+        JSONObject handled = new JSONObject(activity.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+                .getString("delivered", "{}"));
+        check(handled.has("page/board/focus/" + strictDeadline + "/0"), "Strict session left a completion alarm armed");
+        js("B.put('focuspref_strict',{value:false});true");
     }
     private String visibleText(View v){
         if(v.getVisibility()!=View.VISIBLE)return "";
@@ -183,6 +246,7 @@ public final class NativeChecks extends Instrumentation {
                 "Calendar and board must share the same occurrence in the bundled WebView");
             checkCalendarReminder(c);
             checkWorkoutBack(activity);
+            checkFocusDeparture(activity);
             String start=LocalDateTime.now().plusSeconds(90).withSecond(0).withNano(0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
             String date=start.substring(0,10);
             c.getSystemService(NotificationManager.class).cancelAll();

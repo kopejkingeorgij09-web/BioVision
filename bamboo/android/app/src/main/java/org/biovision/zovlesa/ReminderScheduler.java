@@ -116,6 +116,17 @@ final class ReminderScheduler {
         refresh(c);
     }
 
+    static synchronized void focusLeft(Context c, long at) {
+        prefs(c).edit().putLong("focusLeftAt", at).apply();
+        refresh(c);
+    }
+
+    static boolean focusInterrupted(Context c, long strictSince, long until) {
+        if (strictSince <= 0) return false;
+        long leftAt = prefs(c).getLong("focusLeftAt", 0);
+        return strictSince <= leftAt && leftAt < until;
+    }
+
     static synchronized void refresh(Context c) {
         AlarmManager alarm = c.getSystemService(AlarmManager.class);
         PendingIntent signal = PendingIntent.getBroadcast(c, 0,
@@ -135,6 +146,13 @@ final class ReminderScheduler {
             long at = due(item);
             String key = key(item);
             if (seen.has(key) || at < now - DAY) continue;
+            if ("page".equals(item.optString("kind")) && "board/focus".equals(item.optString("id"))
+                    && focusInterrupted(c, item.optLong("strictSince"), at)) {
+                // A suspended renderer may deliver its old schedule after the user leaves.
+                try { seen.put(key, now); changed = true; }
+                catch (JSONException ignored) { }
+                continue;
+            }
             if (at > now) {
                 next = Math.min(next, at);
             } else if (post(c, item, key)) {

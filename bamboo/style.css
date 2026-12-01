@@ -1543,6 +1543,20 @@ a.rf-mt:hover b{text-decoration:underline}
   --accent:#21553e;--accent-ink:#fff;--accent-soft:#dce7d9;--rule:#d9dfd6;--rule-2:#bdc8bd;--shadow:none}}
 .today h1,.habits-page h1{font:700 clamp(32px,4vw,46px)/1.08 var(--f-display);letter-spacing:-.045em}
 .day-date{margin-top:8px;color:var(--ink-2)}
+.today .today-h{flex-wrap:nowrap}
+.today-header-actions{display:flex;align-items:center;gap:10px;margin-inline-start:auto}
+.today-notes{min-height:44px;padding:8px 13px;color:var(--accent)}
+.today-notes .ic{width:16px;height:16px}
+.today-notes[data-filled]::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.day-notes-editor{display:grid;gap:14px;min-width:0}
+.day-notes-editor h2{margin:0;padding-inline-end:38px}
+.day-notes-editor .day-notes-date{justify-self:start}
+.day-notes-editor textarea{min-height:8em;line-height:1.55}
+.day-notes-editor footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.day-notes-editor footer small{color:var(--ink-2)}
+.day-notes-editor footer>div{display:grid;justify-items:start;gap:6px}
+.day-notes-editor [hidden]{display:none}
+.day-notes-editor footer .btn,.day-notes-date input{min-height:44px}
 .day-date::first-letter,.day-week small,.habit-labels{text-transform:capitalize}
 .day-week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-width:540px;margin:4px 0 22px}
 .day-week button{display:grid;justify-items:center;gap:3px;min-height:52px;padding:5px;border:0;border-radius:12px;background:transparent;color:var(--ink)}

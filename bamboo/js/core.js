@@ -1,6 +1,6 @@
 /* Зов леса: ядро.
    Даты, хранилище с синхронизацией (Supabase через ../bioviz/x/cloud.js, коллекция 'bamboo'),
-   отметки ШАДа (коллекция 'shad', общая с трекером shad/), расчёт опыта, уровня и леса.
+   отметки ШАДа (коллекция 'shad', общая с трекером shad/), расчёт опыта и уровня.
    Опыт не хранится: он каждый раз считается из записей, поэтому два устройства не могут разойтись. */
 (function(){
 const B = window.B = {};
@@ -65,7 +65,7 @@ const LS_DOCS = 'bamboo-docs', LS_DIRTY = 'bamboo-dirty';
 let docs = {}, dirty = {}, db = null, firstSnap = false, isReady = false;
 B.ver = 0;
 let calcVer = 0;
-const affectsCalc = id => id === 'cfg' || id.startsWith('t_') || id.startsWith('h_') || id.startsWith('w_') || id.startsWith('d_') || id.startsWith('study_alberts') || !id.includes('_');
+const affectsCalc = id => id === 'cfg' || id.startsWith('t_') || id.startsWith('h_') || id.startsWith('w_') || id.startsWith('d_') || id.startsWith('daynote_') || id.startsWith('study_alberts') || !id.includes('_');
 try { docs = JSON.parse(localStorage.getItem(LS_DOCS) || '{}') || {}; } catch (e) { docs = {}; }
 try { dirty = JSON.parse(localStorage.getItem(LS_DIRTY) || '{}') || {}; } catch (e) { dirty = {}; }
 let lsT;
@@ -569,6 +569,44 @@ B.dayDates = () => Object.keys(docs).filter(k => k.startsWith('d_')).map(k => k.
 B.datesWith = id => Object.keys(docs).filter(k => k.startsWith('d_') && (docs[k].top || []).includes(id)).map(k => k.slice(2));
 B.saveDay = (date, d, quiet) => B.put('d_' + date, d, quiet);
 B.editDay = (date, fn, quiet) => { const d = JSON.parse(JSON.stringify(B.day(date))); fn(d); B.saveDay(date, d, quiet); };
+// Each editing session writes its own local-first document. Store the exact revisions
+// it replaces so two devices working offline can both keep their text after reconnecting.
+let noteIndexVersion = -1, notesByDay;
+B.dailyNote = date => {
+  if (noteIndexVersion !== B.ver){
+    notesByDay = new Map();
+    for (const note of B.list('daynote_')){
+      if (!notesByDay.has(note.date)) notesByDay.set(note.date, []);
+      notesByDay.get(note.date).push(note);
+    }
+    noteIndexVersion = B.ver;
+  }
+  const edits = notesByDay.get(date) || [];
+  if (!edits.length){
+    const day = B.day(date);
+    return {text:day.notebook || '', first:day.notebookFirst || day.notebookAt || 0, heads:[], versions:1};
+  }
+  const replaced = new Set(edits.flatMap(n => n.replaces || []));
+  const key = n => n.id + '/' + n.revision;
+  const heads = edits.filter(n => !replaced.has(key(n))).sort((a,b) => a.id.localeCompare(b.id));
+  const written = heads.filter(n => n.text.trim());
+  const distinct = [...new Set(written.map(n => n.text))];
+  return {text:distinct.length ? distinct.join('\n\n') : heads[0]?.text || '',
+    first:written.length ? Math.min(...written.map(n => n.first)) : 0,
+    heads:heads.map(key), versions:distinct.length};
+};
+B.writeDailyNote = (date, edit, text) => {
+  // An ID belongs to one open editor only. Revising it keeps one cloud write per
+  // typing burst while preserving forks created against an earlier revision.
+  const previous = edit.id && B.get('daynote_' + date + '_' + edit.id);
+  const prior = previous || edit.base;
+  if (text === prior.text) return;
+  if (!edit.id) edit.id = window.crypto?.randomUUID?.() || B.uid();
+  const key = 'daynote_' + date + '_' + edit.id;
+  const first = prior.text.trim() ? prior.first : Date.now();
+  B.put(key, {id:edit.id, date, replaces:edit.base.heads, revision:(previous?.revision || 0) + 1,
+    text, first}, true);
+};
 B.toggleHabitMark = (id, date) => {
   const on = !B.day(date).h?.[id];
   B.editDay(date, d => {
@@ -608,7 +646,7 @@ B.nextStep = t => (t.subs || []).find(s => !s.done);
    Опыт дают только дела и привычки: задача +5 (важная или с короной +8), подзадача +4,
    привычка +10 (минимальная версия +5; чтение и тренировка тоже привычки и считаются здесь же).
    Фокус, чтение минутами и разбор опыта не дают: они видны в своих разделах и сериях.
-   Каждый новый уровень сажает в лесу новое дерево, растущее дерево показывает прогресс внутри уровня. */
+   Посадки учитываются отдельно в истории сеансов фокуса. */
 B.XP = {task: 5, taskP1: 8, sub: 4, habit: 10,
   // ШАД ценится выше обычных дел: опыт по достигнутой стадии веба (Смотрю, Посмотрен, ДЗ решено, Закрыт), всего до 60 за веб
   shad: [0, 5, 20, 50, 60]};
@@ -618,7 +656,7 @@ B.levelOf = total => {
   let L = 1, rem = total;
   while (rem >= B.need(L)) { rem -= B.need(L); L++; }
   const frac = rem / B.need(L);
-  return {L, rem, frac, trees: L - 1};
+  return {L, rem, frac};
 };
 /* сколько всего опыта нужно, чтобы дойти до уровня L */
 B.xpForLevel = L => { let xp = 0; for (let k = 1; k < L; k++) xp += B.need(k); return xp; };
@@ -640,12 +678,12 @@ B.habitVal = (h, date) => {
 B.habitDone = (h, date) => B.habitVal(h, date) > 0;
 let sportMemo = null, sportVer = -1;
 function sportSet(){ if (sportVer !== calcVer){ sportMemo = new Set(B.list('w_').map(w => w.date)); sportVer = calcVer; } return sportMemo; }
-B.hasReview = d => !!((d.notebook || '').trim() || (d.review && ((d.review.done || '').trim() || (d.review.why || '').trim())));
+B.hasReview = (d, note = {text:d.notebook}) => !!((note.text || '').trim() || (d.review && ((d.review.done || '').trim() || (d.review.why || '').trim())));
 /* разбор засчитан, если начат до конца дня (до 4 утра); задним числом не считается */
-B.reviewDone = date => {
+B.reviewDone = (date, note = B.dailyNote(date)) => {
   const d = B.day(date), r = d.review || {};
-  if (!B.hasReview(d)) return false;
-  const first = (d.notebook || '').trim() ? d.notebookFirst || d.notebookAt : r.first || r.at;
+  if (!B.hasReview(d, note)) return false;
+  const first = note.text.trim() ? note.first : r.first || r.at;
   return !(first && B.dayOf(first) > date);
 };
 /* серия дней подряд, где test(date) верно; сегодняшний пропуск серию пока не рвёт */
@@ -707,7 +745,7 @@ B.calc = () => {
     });
     if (hab) p.habits = Math.round(hab * B.XP.habit);
     const rm = (d.read || []).reduce((a, r) => a + (r.min || 0), 0);
-    const rvOk = B.reviewDone(date);
+    const note = B.dailyNote(date), rvOk = B.reviewDone(date, note);
 
     let xp = 0; for (const k in p) xp += p[k];
     // день: разбор есть — «good»; что-то сделано без разбора — «some»; пусто — «empty»
@@ -715,44 +753,17 @@ B.calc = () => {
     const result = date >= today ? 'open' : rvOk ? 'good' : active ? 'some' : 'empty';
     xpAll += Math.max(0, xp);
     total = Math.max(0, total + xp);
-    days[date] = {xp, p, result, total, done: dn.length, review: rvOk, reviewText: B.hasReview(d)};
+    days[date] = {xp, p, result, total, done: dn.length, review: rvOk, reviewText: B.hasReview(d, note)};
   }
-  // уровень и лес
-  const {L, rem, frac, trees} = B.levelOf(total);
+  const {L, rem, frac} = B.levelOf(total);
   const doneDay = date => !!(days[date] && days[date].done);
   const rv = B.streakOf(date => !!(days[date] && days[date].review), start);
   const tk = B.streakOf(doneDay, start);
   const reviews = Object.values(days).filter(x => x.review).length, empty = Object.values(days).filter(x => x.result === 'empty').length;
-  memo = {days, total, level: L, into: rem, need: B.need(L), frac, trees, xpAll, start, today,
+  memo = {days, total, level: L, into: rem, need: B.need(L), frac, xpAll, start, today,
     live: rv.cur, best: rv.best, review: rv, tasks: tk, reviews, empty};
   memoKey = key;
   return memo;
 };
 
-/* ---------- вехи леса ----------
-   Уровень L: в лесу L − 1 взрослых деревьев и одно растущее. Вехи по уровню. */
-B.MILES = [
-  [1, 'Семечко', 'всё начинается с одного семечка'],
-  [2, 'Первое дерево', 'первое взрослое дерево на поляне'],
-  [3, 'Пара деревьев', 'уже не одинокое дерево'],
-  [5, 'Островок', 'маленький островок зелени'],
-  [8, 'Опушка', 'появились первые грибы и тропинка'],
-  [12, 'Рощица', 'деревья стоят кружком'],
-  [17, 'Роща', 'в роще поселились птицы'],
-  [23, 'Лесок', 'тень на всей поляне'],
-  [30, 'Лес', 'настоящий лес, можно заблудиться'],
-  [40, 'Бор', 'высокие сосны и мох под ногами'],
-  [52, 'Дубрава', 'вековые дубы'],
-  [66, 'Чаща', 'тропинки зарастают'],
-  [82, 'Тайга', 'лес до горизонта'],
-  [100, 'Заповедник', 'сюда приходят олени'],
-  [130, 'Древний лес', 'лесу больше, чем любому дереву в нём'],
-  [170, 'Лесной край', 'зелёный цвет на карте']
-];
-B.mileFor = L => {
-  let prev = null, next = null;
-  for (const m of B.MILES){ if (m[0] <= L) prev = m; else { next = m; break; } }
-  return {prev, next};
-};
-B.fmtTrees = n => `${n} ${B.plural(n, 'дерево', 'дерева', 'деревьев')}`;
 })();

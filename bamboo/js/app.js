@@ -3,7 +3,7 @@
 const {esc, icon} = B;
 const NAV = [
   ['today', 'Сегодня', 'today'], ['tasks', 'Задачи', 'list'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['habits', 'Привычки', 'habit'], ['sport', 'Тренировки', 'run'], ['stats', 'Итоги', 'chart'],
-  ['read', 'Чтение', 'book'], ['forest', 'Лес', 'tree'],
+  ['read', 'Чтение', 'book'],
   ['search', 'Поиск', 'search'], ['settings', 'Настройки', 'gear']
 ];
 const FOOT = ['search', 'settings'];
@@ -61,6 +61,9 @@ function route(){
     const rest = h[2] ? [h[2]] : [];
     h.splice(0, h.length, 'calendar', ...rest);
     history.replaceState(null, '', location.pathname + '#/' + h.join('/'));
+  } else if (['forest','bamboo'].includes(h[0])){
+    h.splice(0,h.length,'board','focus','studio');
+    history.replaceState(null,'',location.pathname+'#/board/focus/studio');
   } else if (['cal', 'journal', 'think'].includes(h[0])){
     const target = h[0] === 'cal' ? ['calendar'] : ['today'];
     h.splice(0, h.length, ...target);
@@ -86,6 +89,7 @@ B.render = force => {
   pending = false;
   const openFolds = same ? new Set([...main.querySelectorAll('details[open][data-fold]')].map(el => el.dataset.fold)) : null;
   const view = B.views[r.v];
+  B.focus?.unmountGrove?.();
   B.calendarView?.unmount();
   B.views.board?.unmount();
   B.views.sport?.unmount();
@@ -93,6 +97,7 @@ B.render = force => {
   catch (e) { console.error(e); main.innerHTML = `<div class="page"><section class="card"><h2>Что-то сломалось</h2><pre>${esc(e.stack || e)}</pre></section></div>`; }
   if (openFolds?.size) main.querySelectorAll('details[data-fold]').forEach(el => { if (openFolds.has(el.dataset.fold)) el.open = true; });
   if (view.mount) try { view.mount(r.arg); } catch (e) { console.error(e); }
+  if (key === 'board/focus') B.focus?.mountGrove?.();
   if (same) scrollTo(0, y); else { scrollTo(0, 0); lastKey = key; }
   shell(r);
 };
@@ -109,7 +114,7 @@ function shell(r){
   document.body.classList.toggle('pl-wide', (r.v === 'tasks' || r.v === 'calendar') && !!B.plWide);
   const c = B.calc();
   const side = document.getElementById('side');
-  side.innerHTML = `<a class="brand" href="#/today">${icon('tree')}<span><b>Зов леса</b><small>уровень ${c.level} · ${c.trees ? B.fmtTrees(c.trees) : 'поляна'}</small></span></a>
+  side.innerHTML = `<a class="brand" href="#/today">${icon('tree')}<span><b>Зов леса</b><small>уровень ${c.level} · ${B.num(c.into)} / ${B.num(c.need)} XP</small></span></a>
     <nav>${NAV.filter(n => !FOOT.includes(n[0])).map(([k, l, ic]) => `<a class="nav-i ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')}</nav>
     <div class="side-foot">
       ${swatches()}

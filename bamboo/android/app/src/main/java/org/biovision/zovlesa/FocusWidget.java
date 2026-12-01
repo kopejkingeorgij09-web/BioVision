@@ -25,10 +25,11 @@ public final class FocusWidget extends AppWidgetProvider {
         JSONObject s;
         try {s=new JSONObject(c.getSharedPreferences("widgets",0).getString("focus","{}"));}
         catch(Exception ignored){s=new JSONObject();}
+        long until=s.optLong("until");
+        boolean interrupted=ReminderScheduler.focusInterrupted(c,s.optLong("strictSince"),until);
         for(int id:ids){
             RemoteViews views=new RemoteViews(c.getPackageName(),R.layout.widget_focus);
-            long until=s.optLong("until");
-            String clock=until>System.currentTimeMillis()?"До "+DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(until)):
+            String clock=interrupted?"Сеанс прерван":until>System.currentTimeMillis()?"До "+DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(until)):
                 until>0?"Сеанс завершён":s.optString("clock","25:00");
             int height=manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,100);
             views.setTextViewTextSize(R.id.focus_clock,android.util.TypedValue.COMPLEX_UNIT_SP,

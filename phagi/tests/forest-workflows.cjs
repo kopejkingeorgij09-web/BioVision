@@ -88,7 +88,7 @@ async function openTask(page, id) {
   await page.waitForFunction(id => S.view === 'task' && S.taskId === id, id);
 }
 const sync = page => page.evaluate(() => PHCLOUD.sync());
-const scene = page => page.locator('[data-forest-stage] canvas[data-renderer]').first();
+const scene = page => page.locator('[data-forest-stage] svg[data-renderer=svg]').first();
 async function shot(locator, name, width) {
   if (!screenshots) return;
   for (let attempt = 0; ; attempt++) {
@@ -236,44 +236,48 @@ async function app(browser, db, { width, dark, touch, role, disableWebGL = false
 }
 
 async function checkPointer(page, plant, touch) {
-  const canvas = scene(page);
+  const drawing = scene(page);
   await eventually(async () => {
-    try { await canvas.scrollIntoViewIfNeeded(); return true; }
+    try { await drawing.scrollIntoViewIfNeeded(); return true; }
     catch (error) { if (error.message.includes('not attached')) return false; throw error; }
-  }, 'canvas settles after entering the forest');
+  }, 'SVG settles after entering the forest');
   const point = await page.evaluate(id => PhagiForest.project(id), plant.id);
   assert.ok(point?.height > 0);
   const name = plant.species === 'fir' ? 'Пихта' : 'Берёза';
-  const sample = [0, -.13, .14, .26].flatMap(dy => [0, -.07, .07].map(dx => ({
-    x: point.x + dx * point.height, y: point.y + dy * point.height,
-  })));
-  const tooltip = page.locator('.forest-tooltip').first();
-  let visiblePixel;
-  for (const { x, y } of sample) {
-    await page.mouse.move(x, y);
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    if (await tooltip.isVisible() && (await tooltip.textContent()).includes(name)) {
-      visiblePixel = { x, y };
-      break;
+  const visiblePixel = await page.evaluate(id => {
+    const group = document.querySelector(`[data-forest-object="${CSS.escape(id)}"]`);
+    if (!group) return null;
+    const rect = group.getBoundingClientRect();
+    for (let row = 2; row < 20; row++) {
+      for (let column = 2; column < 20; column++) {
+        const x = rect.x + rect.width * column / 20;
+        const y = rect.y + rect.height * row / 20;
+        if (document.elementFromPoint(x, y)?.closest('[data-forest-object]') === group) return { x, y };
+      }
     }
-  }
+    return null;
+  }, plant.id);
   assert.ok(visiblePixel, `can point at a visible fragment of ${name}`);
+  await page.mouse.move(visiblePixel.x, visiblePixel.y);
+  const tooltip = page.locator('.forest-tooltip').first();
+  await tooltip.waitFor();
+  assert.ok((await tooltip.textContent()).includes(name));
   if (touch) await page.touchscreen.tap(visiblePixel.x, visiblePixel.y);
   else await page.mouse.click(visiblePixel.x, visiblePixel.y);
   await plantDialog(page).getByRole('heading', { name, exact: true }).waitFor();
   await plantDialog(page).getByText(plant.title, { exact: false }).first().waitFor();
   await page.keyboard.press('Escape');
   await plantDialog(page).waitFor({ state: 'hidden' });
-  assert.ok(await canvas.evaluate(node => document.activeElement === node));
+  assert.ok(await drawing.evaluate(node => document.activeElement === node));
 }
 
 async function checkCamera(page, touch) {
-  const canvas = scene(page);
+  const drawing = scene(page);
   const zoom = page.locator('[data-forest-zoom]').first();
   const previous = Number(await zoom.inputValue());
   if (touch) {
     const cdp = await page.context().newCDPSession(page);
-    const box = await canvas.boundingBox();
+    const box = await drawing.boundingBox();
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
     const move = (type, gap) => cdp.send('Input.dispatchTouchEvent', { type,
       touchPoints: type === 'touchEnd' ? [] : [{ x: x-gap, y, id: 1 }, { x: x+gap, y, id: 2 }] });
@@ -282,13 +286,13 @@ async function checkCamera(page, touch) {
     await move('touchEnd', 0);
     await cdp.detach();
   } else {
-    await canvas.focus();
+    await drawing.focus();
     const projection = await page.evaluate(() => PhagiForest.project('legacy-0'));
     assert.ok(projection);
-    await canvas.press('ArrowRight');
+    await drawing.press('ArrowRight');
     const turned = await page.evaluate(() => PhagiForest.project('legacy-0'));
     assert.ok(turned && Math.abs(turned.x - projection.x) > 1, 'a keyboard turn changes the projected scene');
-    await canvas.press('+');
+    await drawing.press('+');
   }
   assert.ok(Number(await zoom.inputValue()) > previous, 'camera zoom responds');
   assert.equal(await plantDialog(page).isVisible(), false);
@@ -527,7 +531,7 @@ async function check(browser, width, dark) {
     assert.equal(await button.evaluate(el => document.activeElement === el), true);
     const catalog = student.locator('[data-forest-catalog]').first();
     await catalog.locator('summary').click();
-    assert.equal(await catalog.locator('img').count(), 5);
+    assert.equal(await catalog.locator('svg.forest-vector-tree').count(), 5);
     const route = await openPlant(student, lowered.id);
     await plantDialog(student).locator('[data-forest-lesson]').click();
     await student.locator('#dlgbox').getByText('Еженедельное занятие', { exact: true }).waitFor();
@@ -566,9 +570,10 @@ async function check(browser, width, dark) {
     await fallback.locator('[data-act=cardstab][data-v=lab]').click();
     await fallback.locator('#motivation-forest').click();
     await nav(fallback, 'forest');
-    await fallback.locator('[data-forest-stage] canvas[data-renderer=canvas2d]').waitFor();
+    await scene(fallback).waitFor();
+    assert.equal(await fallback.locator('[data-forest-stage] canvas, [data-forest-stage] image, [data-forest-stage] img').count(), 0);
     await checkPointer(fallback, birch, width === 390);
-    await shot(scene(fallback), 'phagi-fallback', width);
+    await shot(scene(fallback), 'phagi-vector-webgl-off', width);
     assert.deepEqual(errors, []);
     assert.deepEqual(db.errors, []);
     console.log(`PASS forest workflows ${width} px (${dark ? 'dark' : 'light'}) against PostgreSQL`);

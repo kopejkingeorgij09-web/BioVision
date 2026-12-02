@@ -9,10 +9,23 @@ const sunny = new Date('2026-06-18T13:15:00Z');
 const origin = 'http://forest-scene.test';
 const frame = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const hasPlantName = (page, name) => page.locator('#forest-plant-title').textContent().then(title => assert.equal(title, name));
-const pickFrom = async (page, id) => {
-  const p = await page.evaluate(id => PhagiForest.project(id), id);
-  return [0, .13, .26, -.12, -.21, .35].map(dy => [p.x, p.y + p.height * dy]);
-};
+function visiblePoint(page, id, behind) {
+  return page.evaluate(({ id, behind }) => {
+    const plant = document.querySelector(`[data-forest-object="${CSS.escape(id)}"]`);
+    if (!plant) return null;
+    const rect = plant.getBoundingClientRect();
+    for (let row = 2; row < 20; row++) {
+      for (let column = 2; column < 20; column++) {
+        const x = rect.x + rect.width * column / 20;
+        const y = rect.y + rect.height * row / 20;
+        const hits = document.elementsFromPoint(x, y).map(el => el.closest('[data-forest-object]')?.getAttribute('data-forest-object'))
+          .filter(Boolean);
+        if (hits[0] === id && (!behind || hits.includes(behind))) return {x, y};
+      }
+    }
+    return null;
+  }, {id, behind});
+}
 
 function recordedSessions() {
   const docs = {};
@@ -63,7 +76,7 @@ async function setup(browser, width, options = {}) {
       '<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">' +
       '<style>body{margin:12px auto;width:calc(100% - 24px);max-width:1180px;--text:#20291f;--line:#c2cbb8;--card:#f5f7ef;--soft:#ecf0e2;--muted:#415146;--accent:#185c48;font:15px system-ui}*{box-sizing:border-box}[hidden]{display:none!important}dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text)}@media(prefers-color-scheme:dark){body{background:#121c17;--text:#eff4e8;--muted:#a9b5aa;--line:#485347;--card:#243027;--soft:#29372c;--accent:#b4edce}}</style>' +
       '<link rel=stylesheet href="/phagi/forest/forest.css"><main></main>' +
-      '<script src="/bamboo/js/focus-grove.js"></script><script src="/phagi/forest/scene.js"></script>'});
+      '<script src="/phagi/forest/vector-trees.js"></script><script src="/phagi/forest/vector-grove.js"></script><script src="/phagi/forest/scene.js"></script>'});
     if (options.baseline && url.pathname === '/bamboo/js/focus-grove.js') {
       return route.fulfill({contentType:'application/javascript; charset=utf-8', body:options.baseline});
     }
@@ -99,7 +112,7 @@ async function fixture(page, plants, compact = false, legacyPoints = 0) {
   await page.goto(origin + '/phagi/scene-fixture');
   await page.evaluate(({plants,compact,legacyPoints}) => {
     const main = document.querySelector('main');
-    window.testProgress = {ready:true, plants, legacyPoints, pendingPoints:0};
+    window.testProgress = {ready:true, plants, points:legacyPoints, legacyPoints, pendingPoints:0};
     window.testRoutes = {
       onLesson: plant => {window.openedLesson = plant.eventId;},
       onTask: id => {window.openedTask = id;}
@@ -109,7 +122,7 @@ async function fixture(page, plants, compact = false, legacyPoints = 0) {
   }, {plants,compact,legacyPoints});
   await page.waitForLoadState('networkidle');
   await frame(page);
-  return page.locator('[data-forest-stage] canvas');
+  return page.locator('[data-forest-stage] svg[data-renderer=svg]');
 }
 async function phagi(browser, width, options = {}) {
   const {context,page,errors} = await setup(browser,width,options);
@@ -118,40 +131,48 @@ async function phagi(browser, width, options = {}) {
       {...studyPlants[0], size:.85, x:0, z:0},
       {...studyPlants[3], size:.85, x:-Math.sin(2.67)*2, z:Math.cos(2.67)*2}
     ] : studyPlants;
-    const canvas = await fixture(page,plants, !!options.compact, options.legacy ? 12 : 0);
-    assert.equal(await canvas.getAttribute('data-renderer'),options.fallback ? 'canvas2d' : 'webgl');
+    const drawing = await fixture(page,plants, !!options.compact, options.legacy ? 12 : 0);
+    assert.equal(await drawing.getAttribute('data-renderer'),'svg');
+    assert.equal(await page.locator('.forest-scene img, .forest-scene image, .forest-scene canvas').count(), 0);
+    assert.ok(await drawing.locator('path').count() > 0);
+    assert.ok(await drawing.locator('linearGradient, radialGradient').count() > 0);
+    assert.ok(await page.locator('.forest-scene').evaluate(node => [node, ...node.querySelectorAll('*')]
+      .every(el => !getComputedStyle(el).backgroundImage.includes('url('))));
+    const overlay = page.locator('.forest-scene .forest-heading');
+    assert.match(await overlay.textContent(), /Мой лес/);
+    const heading = await overlay.getByRole('heading').boundingBox();
+    const sceneBox = await drawing.boundingBox();
+    assert.ok(heading.x >= sceneBox.x && heading.y >= sceneBox.y);
+    assert.ok(heading.x + heading.width <= sceneBox.x + sceneBox.width);
+    assert.ok(heading.y < sceneBox.y + sceneBox.height * .45);
+    assert.ok(await overlay.locator('[data-forest-score]').isVisible());
     if (!options.overlap) {
-      await capture(canvas,'phagi-raster-' + width + (options.fallback ? '-2d' : '') + (options.compact ? '-preview' : ''));
+      await capture(drawing,'phagi-vector-' + width + (options.fallback ? '-webgl-off' : '') + (options.compact ? '-preview' : ''));
     }
     const expected = options.overlap ? 'Пихта' : 'Ель';
     const treeId = options.overlap ? 'fir' : 'spruce';
-    let hovered = false;
-    for (const [x,y] of await pickFrom(page,treeId)) {
-      if (options.mobile) await page.touchscreen.tap(x,y);
-      else {
-        await page.mouse.move(x,y);
-        await frame(page);
-        const tooltip = page.locator('.forest-tooltip');
-        if (await tooltip.isVisible()) {
-          hovered = true;
-          assert.match(await tooltip.textContent(),new RegExp(expected));
-        }
-        await page.mouse.click(x,y);
-      }
-      if (await page.locator('#forest-plant-dialog').isVisible()) break;
+    const point = await visiblePoint(page, treeId, options.overlap ? 'birch' : undefined);
+    assert.ok(point, 'scene has a visible SVG silhouette for ' + expected);
+    if (options.mobile) await page.touchscreen.tap(point.x,point.y);
+    else {
+      await page.mouse.move(point.x,point.y);
+      await frame(page);
+      const tooltip = page.locator('.forest-tooltip');
+      assert.ok(await tooltip.isVisible());
+      assert.match(await tooltip.textContent(),new RegExp(expected));
+      await page.mouse.click(point.x,point.y);
     }
-    if (!options.mobile) assert.equal(hovered,true);
     await hasPlantName(page,expected);
     assert.match(await page.locator('#forest-plant-dialog').textContent(),/Урок биологии/);
     assert.equal(await page.locator('#forest-plant-dialog').isVisible(),true);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#forest-plant-dialog').isVisible(),false);
-    assert.equal(await canvas.evaluate(node => node === document.activeElement),true);
+    assert.equal(await drawing.evaluate(node => node === document.activeElement),true);
     if (!options.overlap) {
       const zoom = page.locator('[data-forest-zoom]');
       const previousZoom = Number(await zoom.inputValue());
       if (options.mobile) {
-        const {x,y,width,height} = await canvas.boundingBox();
+        const {x,y,width,height} = await drawing.boundingBox();
         const cx = x + width*.5, cy = y + height*.54;
         const cdp = await context.newCDPSession(page);
         const first = {x:cx-28,y:cy,id:1}, second = {x:cx+28,y:cy,id:2};
@@ -161,12 +182,12 @@ async function phagi(browser, width, options = {}) {
         await touch('touchMove',[{...first,x:cx-50},{...second,x:cx+50}]);
         await touch('touchEnd',[]);
       } else {
-        await canvas.press('=');
+        await drawing.press('=');
         const position = await page.evaluate(id=>PhagiForest.project(id),treeId);
-        const {x,y,width} = await canvas.boundingBox();
-        await page.mouse.move(x+width*.52,y+25);
+        const {x,y,width,height} = await drawing.boundingBox();
+        await page.mouse.move(x+width*.52,y+height*.36);
         await page.mouse.down();
-        await page.mouse.move(x+width*.6,y+48,{steps:4});
+        await page.mouse.move(x+width*.6,y+height*.42,{steps:4});
         await page.mouse.up();
         assert.notDeepEqual(await page.evaluate(id=>PhagiForest.project(id),treeId),position);
       }
@@ -196,7 +217,8 @@ async function phagi(browser, width, options = {}) {
       PhagiForest.sync(document.querySelector('main'),testProgress,testRoutes);
     });
     const after = await page.evaluate(() => PhagiForest.project('birch'));
-    assert.deepEqual(after,before,'substituting species keeps world placement and camera');
+    assert.deepEqual([after.footX, after.footY], [before.footX, before.footY],
+      'substituting species keeps world placement and camera');
     if (options.legacy) {
       await page.locator('[data-forest-plant="legacy-0"]').click();
       assert.match(await page.locator('#forest-plant-dialog').textContent(),/Растение из прежнего леса, выращено на накопленные баллы/);
@@ -205,10 +227,10 @@ async function phagi(browser, width, options = {}) {
     if (!options.compact) {
       await page.locator('[data-forest-catalog] summary').click();
       assert.match(await page.locator('[data-forest-catalog]').textContent(),/От 90 до 100% включительно/);
-      const artwork = page.locator('[data-forest-catalog] img');
+      const artwork = page.locator('[data-forest-catalog] svg.forest-vector-tree');
       await artwork.last().scrollIntoViewIfNeeded();
       assert.equal(await artwork.count(),5);
-      await page.waitForFunction(()=>[...document.querySelectorAll('[data-forest-catalog] img')].every(node=>node.complete&&node.naturalWidth>0));
+      assert.ok(await artwork.evaluateAll(nodes => nodes.every(node=>node.getBoundingClientRect().width > 0 && node.querySelector('path, use'))));
       if (artifacts && width === 1180 && !options.overlap) await capture(page.locator('[data-forest-catalog]'),'phagi-forest-catalog');
     }
     assert.deepEqual(errors,[]);
@@ -217,16 +239,16 @@ async function phagi(browser, width, options = {}) {
 async function extraFrames(browser) {
   const {context,page,errors} = await setup(browser,1180);
   try {
-    let canvas = await fixture(page,[]);
+    let drawing = await fixture(page,[]);
     assert.match(await page.locator('[data-forest-hint]').textContent(),/Первое дерево вырастет/);
-    await capture(canvas,'phagi-clearing-empty');
+    await capture(drawing,'phagi-clearing-empty');
     const dense = Array.from({length:56},(_,i) => {
       const angle = i*2.399963+2.042, radius = 2.85*Math.sqrt(i);
       return {...studyPlants[i%studyPlants.length],id:'dense-'+i,x:radius*Math.cos(angle),z:radius*Math.sin(angle)};
     });
-    canvas = await fixture(page,dense);
+    drawing = await fixture(page,dense);
     assert.match(await page.locator('[data-forest-total]').textContent(),/56 растений/);
-    await capture(canvas,'phagi-forest-dense');
+    await capture(drawing,'phagi-forest-dense');
     assert.deepEqual(errors,[]);
   } finally {await context.close();}
 }
@@ -245,6 +267,6 @@ async function extraFrames(browser) {
     await phagi(browser,1180,{overlap:true});
     await phagi(browser,1180,{overlap:true,fallback:true,compact:true});
     if (artifacts) await extraFrames(browser);
-    console.log('Passed original Bamboo clearing, stable placement, overlap depth, hover, touch, pinch and drag, Canvas 2D, catalog and keyboard controls.');
+    console.log('Passed original Bamboo clearing, stable placement, overlap depth, hover, touch, pinch and drag, SVG with WebGL disabled, catalog and keyboard controls.');
   } finally {await browser.close();}
 })().catch(err => {console.error(err);process.exitCode=1;});

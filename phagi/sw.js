@@ -1,21 +1,14 @@
 // Service worker: нужен, чтобы сайт можно было установить как приложение.
 // Стратегия «сначала сеть»: всегда свежая версия, кеш только на случай отсутствия интернета.
 // Запросы к другим доменам (Supabase, шрифты) не трогаем.
-const CACHE = 'phagi-v49-lesson-forest';
-const GROVE_VERSION = '20261202-phagi-forest';
-const SHARED_GROVE = [
-  '../bamboo/js/focus-grove.js',
-  ...['ground.jpg','boughs.webp','crowns.webp','ridges.webp','clouds.webp'].map(file => '../bamboo/focus/scenes/grove-'+file)
-].map(asset => new URL(asset+'?v='+GROVE_VERSION,self.registration.scope).href);
+const CACHE = 'phagi-v50-vector-forest';
 const SHELL = [
   './', './phage-mascot.js?v=2', './phage-mascot.css?v=2', './companion.js?v=4', './companion.css?v=4',
   './cloud.js?v=20', './calendar-move.js?v=2', './academic.css?v=3', './learning-lab.css?v=2', './month-calendar.css?v=5', './tracker.css?v=1', './cards-study.webp',
   './bioviz/classroom.js?v=1', './bioviz/library.css?v=2', './bioviz/library.js?v=2', './bioviz/classroom-models.css?v=1',
   './lesson-workspace.js?v=3', './prepare-lesson.js?v=3', './lesson-files.js?v=2',
-  './lesson-workspace.css?v=1', './forest/progress.js?v=2', './forest/scene.js?v=2',
-  './forest/forest.css?v=2',
-  ...['birch','pine','spruce','fir','seedling','oak','rowan','flowers'].map(plant => './forest/art/'+plant+'.webp'),
-  ...SHARED_GROVE
+  './lesson-workspace.css?v=1', './forest/progress.js?v=2', './forest/vector-trees.js?v=1', './forest/vector-grove.js?v=1',
+  './forest/scene.js?v=3', './forest/forest.css?v=3'
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -33,7 +26,7 @@ self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
-  if (u.origin !== location.origin || (!u.pathname.startsWith(new URL(self.registration.scope).pathname) && !SHARED_GROVE.includes(u.href))) return;
+  if (u.origin !== location.origin || !u.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
   // страницу всегда сверяем с сервером (у GitHub Pages кеш браузера на 10 минут), скрипты и картинки берутся как обычно
   const go = r.mode === 'navigate' ? fetch(r.url, {cache: 'no-cache', credentials: 'same-origin'}) : fetch(r);
   e.respondWith(go.then(res => {

@@ -38,7 +38,6 @@ window.PhagiForest = (() => {
   const STATUS = {
     passed: 'Зачтено', revision: 'На доработке', pending: 'На проверке', assigned: 'Ожидает сдачи'
   };
-  const DAYLIGHT = Date.parse('2026-06-18T13:15:00Z');
   const number = new Intl.NumberFormat('ru-RU');
   const plural = new Intl.PluralRules('ru-RU');
   const plantsWord = {one:'растение',few:'растения',many:'растений'};
@@ -51,8 +50,10 @@ window.PhagiForest = (() => {
     const value = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(day) : NaN;
     return Number.isFinite(value) ? calendar.format(value) : '';
   };
-  const art = type => 'forest/art/' + (ownSpecies(type) === 'sprout' ? 'seedling' : ownSpecies(type)) + '.webp';
-  const ownSpecies = type => Object.hasOwn(PLANTS,type) ? type : 'sprout';
+  const portrait = (type, context) => {
+    const species = Object.hasOwn(PLANTS, type) ? type : 'sprout';
+    return window.PhagiVectorTrees.svg(species, 'phagi-' + context + '-' + species);
+  };
   const html = value => String(value ?? '').replace(/[&<>"']/g, c => (
     {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
   ));
@@ -68,7 +69,7 @@ window.PhagiForest = (() => {
       const x = ((plot%2 ? 100-oldX : oldX)-51)*.18, depth = (oldY-73)*.29;
       // Preserve the placement grid of each former clearing from the default camera.
       const offset = Math.sqrt(plot)*10, heading = plot*2.399963;
-      return {id:'legacy-'+index,legacy:true,legacyType:species,species,
+      return {id:'legacy-'+index,legacy:true,species,
         size:Math.max(.26,oldSize*.042),x:-.89*x-.454*depth+Math.cos(heading)*offset,
         z:.454*x-.89*depth+Math.sin(heading)*offset};
     });
@@ -85,31 +86,32 @@ window.PhagiForest = (() => {
   function catalog() {
     return '<details class="forest-catalog" data-k="forest-catalog" data-forest-catalog><summary>Растения и редкость</summary><ul>' +
       Object.entries(SPECIES).map(([species, info]) =>
-        '<li><img src="' + art(species) + '" alt="" loading="lazy">' +
+        '<li>' + portrait(species, 'catalog') +
         '<span><strong>' + PLANTS[species].name + '</strong><span class="forest-rarity" data-species="' + species + '">' +
         info.rarity + '</span><small>' + info.range + '</small></span></li>'
-      ).join('') + '<li><img src="' + art('sprout') + '" alt="" loading="lazy"><span><strong>Росток</strong>' +
+      ).join('') + '<li>' + portrait('sprout', 'catalog') + '<span><strong>Росток</strong>' +
       '<span class="forest-rarity">Нейтральный</span><small>Проверено без оценки</small></span></li></ul></details>';
   }
 
   function render(_progress, _selected = 0, compact = false) {
     const heading = compact ? '<h2>Мой лес</h2>' : '<h1>Мой лес</h1>';
     return '<section class="forest-page' + (compact ? ' forest-page-compact' : '') + '" data-forest-page>' +
-      '<div class="forest-heading">' + heading + '<span data-forest-total></span>' + (compact ?
-        '<button class="btn ghost sm" type="button" data-act="go" data-v="forest">Открыть лес <span aria-hidden="true">→</span></button>' : '') + '</div>' +
       '<div class="forest-scene">' +
         '<div class="forest-landscape" data-forest-stage></div>' +
+        '<div class="forest-heading"><div>' + heading + '<p data-forest-age></p></div>' +
+          '<div class="forest-score">' + icon(LEAF) + '<span data-forest-score>…</span></div></div>' +
         '<span class="forest-tooltip" role="tooltip" hidden></span>' +
         '<div class="forest-camera">' +
           '<label title="Масштаб леса"><span aria-hidden="true">−</span><input type="range" min="0" max="100" step="1" ' +
             'aria-label="Масштаб леса" data-forest-zoom><span aria-hidden="true">+</span></label>' +
           '<button type="button" data-forest-expand aria-label="Развернуть сцену" aria-pressed="false" title="Развернуть сцену">' +
-            icon('<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>') + '</button>' +
+            icon('<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11 0h5v-5"/>') + '</button>' +
         '</div>' +
       '</div>' +
-      '<p class="forest-hint" data-forest-hint role="status"></p>' +
+      '<div class="forest-caption"><p class="forest-hint" data-forest-hint role="status"></p>' + (compact ?
+        '<button class="btn ghost sm" type="button" data-act="go" data-v="forest">Открыть лес <span aria-hidden="true">→</span></button>' : '') + '</div>' +
       '<details class="forest-list" data-k="forest-list-' + (compact ? 'preview' : 'full') +
-        '" data-forest-list hidden><summary>Растения в лесу</summary><ul></ul></details>' +
+        '" data-forest-list hidden><summary>Растения в лесу <small data-forest-total></small></summary><ul></ul></details>' +
       (compact ? '' : catalog() + '<div class="forest-links">' +
       '<button class="btn" type="button" data-act="go" data-v="cards">К карточкам</button>' +
       '<button class="btn ghost" type="button" data-act="go" data-v="tasks">К заданиям</button></div>') +
@@ -152,7 +154,7 @@ window.PhagiForest = (() => {
           (plant.growthAdded > 0 ? ' · +' + pct(plant.growthAdded * 100) + ' от размера взрослого дерева' : '')) +
         '</dl>' + taskResults(plant, Boolean(actions.onTask));
     }
-    return '<div class="forest-dialog-head"><img src="' + art(plant.species) + '" alt=""><div><h2 id="forest-plant-title">' +
+    return '<div class="forest-dialog-head">' + portrait(plant.species, 'dialog') + '<div><h2 id="forest-plant-title">' +
       plantName(plant) + '</h2><span class="forest-rarity" data-species="' + html(plant.species) + '">' + rarityName(plant) +
       '</span></div><button class="btn ghost sm" type="button" data-forest-close autofocus>Закрыть</button></div>' + content;
   }
@@ -242,7 +244,7 @@ window.PhagiForest = (() => {
         state.expand.focus();
       }
       if (event.key !== 'Tab') return;
-      const controls = [state.stage.querySelector('canvas'),state.zoom,state.expand];
+      const controls = [state.stage.querySelector('svg[data-renderer]'),state.zoom,state.expand];
       if (!state.list.hidden) {
         controls.push(state.list.querySelector('summary'));
         if (state.list.open) controls.push(...state.list.querySelectorAll('button'));
@@ -292,15 +294,20 @@ window.PhagiForest = (() => {
     const legacy = Math.max(0, Number(progress.legacyPoints) || 0);
     const {ready,error} = progress;
     const pending = Number(progress.pendingPoints) || 0;
+    const points = Math.max(0, Number(progress.points) || 0);
     const awarded = Array.isArray(progress.plants) ? progress.plants : [];
     const previous = state.modelInput;
     if (previous?.awarded === awarded && previous.legacy === legacy && previous.ready === ready &&
-        previous.pending === pending && previous.error === error && previous.actions === actions) return;
-    state.modelInput = {awarded,legacy,ready,pending,error,actions};
+        previous.pending === pending && previous.points === points && previous.error === error && previous.actions === actions) return;
+    state.modelInput = {awarded,legacy,ready,pending,points,error,actions};
     if (state.legacyCache?.points !== legacy) state.legacyCache = {points:legacy,plants:legacyPlants(legacy)};
     const plants = [...state.legacyCache.plants,...awarded];
     state.plants = new Map(plants.map(plant=>[String(plant.id),plant]));
     const count = plants.length;
+    const age = count === 0 ? 'Пустая поляна' : count < 8 ? 'Молодая роща' : 'Лесная поляна';
+    page.querySelector('[data-forest-age]').textContent = ready ? age : '';
+    const score = page.querySelector('[data-forest-score]');
+    score.textContent = ready ? format(points) + ' ' + (pointsWord[plural.select(points)] || 'баллов') : '…';
     page.querySelector('[data-forest-total]').textContent = ready && count
       ? format(count) + ' ' + (plantsWord[plural.select(count)] || 'растений') : '';
     const hint = !ready ? (error ? 'Не удалось загрузить лес. Проверьте подключение к интернету.' : 'Загружаем лес…')
@@ -327,9 +334,9 @@ window.PhagiForest = (() => {
     }
     const model = {plants};
     if (state.grove) { state.grove.update(model);return; }
-    if (!window.FocusGrove) return;
-    state.grove = window.FocusGrove.mount(state.stage, model, value => {state.zoom.value = value;}, {
-      remember:false,time:DAYLIGHT,camera:cameras.get(progress),
+    if (!window.PhagiVectorGrove) return;
+    state.grove = window.PhagiVectorGrove.mount(state.stage, model, value => {state.zoom.value = value;}, {
+      camera:cameras.get(progress),
       label:'Мой лес. Стрелки поворачивают камеру, плюс и минус меняют масштаб. Подробности доступны в списке растений.',
       onPlantHover(id,event) {
         const plant = state.plants.get(id);
@@ -343,7 +350,7 @@ window.PhagiForest = (() => {
         state.tooltip.style.left = Math.max(6, Math.min(event.clientX-rect.left+10, rect.width-state.tooltip.offsetWidth-6)) + 'px';
         state.tooltip.style.top = Math.max(6, event.clientY-rect.top-state.tooltip.offsetHeight-9) + 'px';
       },
-      onPlantSelect(id,canvas) {showPlant(state,id,canvas);}
+      onPlantSelect(id,scene) {showPlant(state,id,scene);}
     });
   }
 

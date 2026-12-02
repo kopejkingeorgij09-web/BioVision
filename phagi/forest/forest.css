@@ -60,7 +60,9 @@
   right: max(16px, env(safe-area-inset-right, 0px));
   bottom: calc(17px + env(safe-area-inset-bottom, 0px));
 }
-.forest-corner[hidden], body.bvfull .forest-corner { display: none; }
+.forest-corner[hidden],
+body.bvfull .forest-corner,
+body:has(.forest-page:not(.forest-page-compact)) .forest-corner { display: none; }
 .forest-corner button, .forest-flight {
   display: flex;
   align-items: center;
@@ -124,37 +126,97 @@ body:has(.forest-corner:not([hidden])) #totop { bottom: calc(70px + env(safe-are
   color: var(--text);
   margin-bottom: 26px;
 }
-.forest-heading {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-bottom: 12px;
-}
-.forest-heading :is(h1,h2) { margin: 0; }
-.forest-heading span { color: var(--forest-muted); font-size: 13px; }
-.forest-heading button { margin-left: auto; }
-.forest-heading button span { color: inherit; }
 .forest-scene {
+  --forest-inset: clamp(17px, 2.45vw, 40px);
   position: relative;
   isolation: isolate;
-  aspect-ratio: 1.77;
-  min-height: 340px;
-  max-height: 73vh;
+  aspect-ratio: 1.8;
+  min-height: 360px;
+  max-height: 77vh;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 22px;
-  background: #647968;
+  border-radius: 24px;
+  background: #394a2b;
   box-shadow: 0 15px 34px -24px #172a17a3;
 }
+.forest-scene::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 2% 2%, #172516b0, #18271546 23%, transparent 53%);
+}
 .forest-page-compact .forest-scene {
+  --forest-inset: clamp(14px, 2vw, 25px);
   aspect-ratio: 2.45;
-  min-height: 204px;
+  min-height: 213px;
   max-height: 390px;
+  border-radius: 18px;
 }
 .forest-landscape { position: absolute; inset: 0; }
+.forest-landscape > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+.forest-heading {
+  position: absolute;
+  z-index: 2;
+  inset: var(--forest-inset) var(--forest-inset) auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  color: #fff6de;
+  pointer-events: none;
+}
+.forest-heading :is(h1,h2) {
+  margin: 0;
+  color: inherit;
+  font: 700 clamp(46px, 6vw, 96px)/.98 Georgia, "Times New Roman", serif;
+  letter-spacing: -.025em;
+  text-shadow: 0 2px 13px #1222189c;
+}
+.forest-heading h2 { font-size: clamp(34px, 4vw, 61px); }
+.forest-heading p {
+  margin: clamp(6px, 1.3vw, 17px) 0 0;
+  color: inherit;
+  font-size: clamp(13px, 1.2vw, 18px);
+  font-weight: 700;
+  text-shadow: 0 1px 5px #122218;
+}
+.forest-score {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 43px;
+  padding: 0 14px;
+  border: 1px solid #d5e0a775;
+  border-radius: 999px;
+  background: #1b3123eb;
+  color: #fff6da;
+  font-size: clamp(12px, 1.2vw, 16px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.forest-score svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: #eceb9d;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
+}
 .forest-camera {
   position: absolute;
+  z-index: 3;
   right: max(10px, env(safe-area-inset-right));
   bottom: max(10px, env(safe-area-inset-bottom));
   display: flex;
@@ -186,8 +248,9 @@ body:has(.forest-corner:not([hidden])) #totop { bottom: calc(70px + env(safe-are
 }
 .forest-camera button { width: 44px; padding: 0; cursor: pointer; }
 .forest-camera button:hover { background: #344b2e; }
-.forest-camera button:focus-visible, .forest-camera input:focus-visible, .forest-landscape canvas:focus-visible {
+.forest-camera button:focus-visible, .forest-camera input:focus-visible, .forest-landscape > svg:focus-visible {
   outline: 2px solid #fff4bf;
+  outline-offset: -2px;
 }
 .forest-scene-open { overflow: hidden; }
 .forest-scene.forest-scene-expanded {
@@ -202,7 +265,7 @@ body:has(.forest-corner:not([hidden])) #totop { bottom: calc(70px + env(safe-are
 }
 .forest-tooltip {
   position: absolute;
-  z-index: 2;
+  z-index: 4;
   max-width: calc(100% - 12px);
   padding: 7px 10px;
   border: 1px solid #e6f4ce81;
@@ -213,8 +276,17 @@ body:has(.forest-corner:not([hidden])) #totop { bottom: calc(70px + env(safe-are
   font-weight: 650;
   pointer-events: none;
 }
-.forest-hint {
+.forest-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
   margin: 11px 0 15px;
+}
+.forest-hint {
+  flex: 1 1 210px;
+  margin: 0;
   color: var(--forest-muted);
   font-size: 13px;
 }
@@ -237,6 +309,7 @@ body:has(.forest-corner:not([hidden])) #totop { bottom: calc(70px + env(safe-are
   padding: 0;
   list-style: none;
 }
+[data-forest-total] { margin-left: 6px; font-weight: 500; }
 .forest-list ul {
   max-height: min(330px, 48vh);
   overflow: auto;
@@ -276,7 +349,7 @@ body:has(.forest-corner:not([hidden])) #totop { bottom: calc(70px + env(safe-are
   background: var(--soft);
 }
 .forest-catalog li>span { display: grid; justify-items: start; gap: 2px; }
-.forest-catalog img { flex: none; width: 43px; height: 62px; object-fit: contain; }
+.forest-catalog .forest-vector-tree { flex: none; width: 43px; height: 62px; }
 .forest-catalog strong { font-size: 14px; }
 .forest-rarity {
   --grade: #7d8580;
@@ -302,7 +375,7 @@ dialog.forest-plant-dialog {
   overscroll-behavior: contain;
 }
 .forest-dialog-head { display: flex; gap: 10px; align-items: center; }
-.forest-dialog-head img { width: 50px; height: 63px; object-fit: contain; }
+.forest-dialog-head .forest-vector-tree { flex: none; width: 50px; height: 63px; }
 .forest-dialog-head h2 { margin: 0 0 3px; }
 .forest-dialog-head button { margin-left: auto; }
 .forest-lesson-name { margin: 12px 0 5px; font-weight: 650; }
@@ -315,14 +388,18 @@ dialog.forest-plant-dialog {
 .forest-task-list li { padding: 6px 0; }
 .forest-task-list button { padding: 5px 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
 @media (max-width: 520px) {
-  .forest-scene { aspect-ratio: 1.14; min-height: 269px; border-radius: 16px; }
+  .forest-scene { aspect-ratio: 1.04; min-height: 298px; border-radius: 18px; }
+  .forest-heading :is(h1,h2) { font-size: clamp(30px, 10.5vw, 51px); }
+  .forest-heading h2 { font-size: clamp(26px, 8.5vw, 39px); }
+  .forest-score { gap: 5px; min-height: 34px; padding: 0 9px; }
+  .forest-score svg { width: 15px; height: 15px; }
   .forest-page-compact .forest-scene { aspect-ratio: 1.53; min-height: 206px; }
   .forest-links { margin-bottom: 62px; }
 }
 .forest-scene-open .forest-list:not([hidden]) {
   position: fixed;
   z-index: 86;
-  top: max(10px, env(safe-area-inset-top));
+  top: max(128px, calc(env(safe-area-inset-top) + 115px));
   left: max(10px, env(safe-area-inset-left));
   width: min(390px, calc(100% - 20px));
 }

@@ -1,0 +1,305 @@
+// Run against the local Phagi server. All cloud calls use isolated browser fixtures.
+const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const { chromium, webkit } = require('playwright');
+
+const site = process.argv[2] || 'http://127.0.0.1:18748/phagi/';
+const day = '2026-12-14';
+const moved = '2026-12-16';
+const movedAgain = '2026-12-17';
+const weeklyDay = '2026-12-15';
+const weeklyMoved = '2026-12-18';
+const weeklyMovedAgain = '2026-12-17';
+const mobileMove = '2026-12-19';
+const weeklyNext = '2026-12-22';
+const owner = 'qa-owner';
+const student = 'qa-student';
+const one = 'qa-lesson';
+const weekly = 'qa-series';
+const homework = 'qa-homework';
+const file = 'calendar-qa-file';
+const stampBase = Date.parse('2026-12-15T12:00:00Z');
+const teacherCode = 'QA-TEACHER';
+const studentCode = 'QA-STUDENT';
+const eventPath = id => `events/${id}`;
+const trackPath = (uid, id) => `track/${uid}/items/${id}`;
+const col = path => path.slice(0, path.lastIndexOf('/'));
+
+function fixture() {
+  const meeting = { title:'Проверка календаря', subject:'bio', date:day, start:'17:20', end:'18:40', repeat:'none',
+    note:'Заметка о занятии', link:'https://example.test/lesson', to:[student,owner], skip:[],
+    ofiles:{[day]:[{id:file,name:'Материалы.pdf',type:'application/pdf'}]} };
+  const recurring = { ...meeting, title:'Повторяющийся урок', date:weeklyDay, repeat:'weekly', until:weeklyNext,
+    to:[student], ofiles:{[weeklyDay]:[{id:file,name:'Материалы первого урока.pdf',type:'application/pdf'}]} };
+  const tracker = { kind:'lesson', title:meeting.title, date:day, stage:0, block:'cell',
+    calendarEventId:one, calendarOccurrence:day, points:['Тема занятия'] };
+  const docs = new Map();
+  const writes = [];
+  let revision = 0;
+  let rejectMove = false;
+  const stamp = () => new Date(stampBase+revision).toISOString();
+  function put(p,d) {
+    revision++;
+    const entry = {p,d:structuredClone(d),t:stamp()};
+    docs.set(p,entry);
+    return entry;
+  }
+  put(`people/${student}`,{label:'Ученица QA',joinedAt:day});
+  put(`people/${owner}`,{label:'Георгий QA',joinedAt:moved});
+  put(eventPath(one),meeting);
+  put(eventPath(weekly),recurring);
+  put(trackPath(student,one),tracker);
+  put(trackPath(owner,one),{...tracker,stage:3});
+  put(`tasks/${homework}`,{kind:'task',title:'Задание к перенесённому уроку',subject:'bio',to:[student],
+    due:weeklyMoved,createdAt:day,lesson:{eventId:weekly,date:weeklyDay}});
+  put(`rsvp/${student}/items/${weekly}`,{occ:{[weeklyDay]:{st:'yes',note:'Смогу присутствовать'}}});
+
+  function canRead(p,uid) {
+    if (uid===owner) return true;
+    if (p.startsWith('events/')||p.startsWith('tasks/')) return docs.get(p)?.d.to?.includes(uid);
+    return !p.startsWith('track/')||p.startsWith(`track/${uid}/`);
+  }
+  async function route(call) {
+    const fn = call.request().url().split('/').pop();
+    const args = call.request().postDataJSON() || {};
+    const {p_code:code,p_path:path,p_col,p_cols,p_docs,p_since} = args;
+    const uid = code===teacherCode ? owner : code===studentCode ? student : null;
+    const teacher = uid===owner;
+    const headers = {'access-control-allow-origin':'*'};
+    const respond = (json,status=200) => call.fulfill({status,headers,json});
+    if (!uid) return respond(null);
+    if (fn==='ph_login') return respond({id:uid,isOwner:teacher,name:teacher?'Георгий QA':'Ученица QA'});
+    if (fn==='ph_list') return respond([...docs.values()].filter(x=>col(x.p)===p_col&&canRead(x.p,uid))
+      .map(x=>({id:x.p.split('/').at(-1),data:x.d,t:x.t})));
+    if (fn==='ph_get') return respond(canRead(path,uid)?docs.get(path)?.d||null:null);
+    if (fn==='ph_sync') return respond({now:stamp(),ch:[...docs.values()].filter(x=>x.t>p_since&&canRead(x.p,uid)
+      &&(p_cols.includes(col(x.p))||p_docs.includes(x.p)))});
+    if (fn==='ph_update' && teacher && path.startsWith('track/')) {
+      const current = {...docs.get(path).d};
+      for (const [k,v] of Object.entries(args.p_data)) {
+        if (v?.__delete__) delete current[k];
+        else current[k]=v;
+      }
+      return respond(put(path,current).t);
+    }
+    if (fn==='ph_move_calendar_event' || fn==='ph_set_lesson_completed') {
+      writes.push({fn,args});
+      if (!teacher) return respond({code:'42501',message:'Forbidden'},403);
+      const {p_event:id,p_occurrence:occurrence,p_from:from,p_to:to,p_uid,p_done} = args;
+      const p = eventPath(id);
+      const entry = docs.get(p)?.d;
+      if (fn==='ph_move_calendar_event') {
+        if (rejectMove) { rejectMove=false; return respond({code:'22023',message:'Проверка сбоя переноса'},400); }
+        const previous = entry.repeat==='weekly' ? entry.moves?.[occurrence]||occurrence : entry.date;
+        if (from!==previous) return respond({code:'22023',message:'Дата уже изменилась'},400);
+        const updated = entry.repeat==='weekly' ? {...entry,moves:{...entry.moves,[occurrence]:to}}
+          : {...entry,occurrenceDate:occurrence,date:to};
+        const ch = [put(p,updated)];
+        for (const [k,{d}] of docs) {
+          if (k.startsWith('track/')&&d.calendarEventId===id&&d.calendarOccurrence===occurrence) ch.push(put(k,{...d,date:to}));
+        }
+        return respond({ch});
+      }
+      const tracked = [...docs.values()].find(x=>col(x.p)===`track/${p_uid}/items`
+        &&x.d.calendarEventId===id&&x.d.calendarOccurrence===occurrence);
+      const generatedId = 'cal-'+createHash('md5').update(`${id}:${occurrence}`).digest('hex');
+      const k = tracked?.p||trackPath(p_uid,generatedId);
+      const d = tracked?.d||{kind:'lesson',title:entry.title,date:entry.moves?.[occurrence]||occurrence,
+        stage:0,block:'cell',calendarEventId:id,calendarOccurrence:occurrence};
+      if (!tracked&&!p_done) return respond({ch:[]});
+      const updated = {...d,stage:p_done?Math.max(1,d.stage):d.stage===1?0:d.stage};
+      if (!p_done&&d.stage>1) updated.lessonCompleted=false;
+      else delete updated.lessonCompleted;
+      return respond({ch:[put(k,updated)]});
+    }
+    return respond(null);
+  }
+  return {route,writes,docs,put,rejectNextMove(){rejectMove=true}};
+}
+
+async function openSession(browser, data, {teacher, width, dark}) {
+  const ctx = await browser.newContext({viewport:{width,height:920},timezoneId:'Europe/Moscow',
+    colorScheme:dark?'dark':'light',hasTouch:width<500,serviceWorkers:'block'});
+  await ctx.route('**/rest/v1/rpc/*',data.route);
+  await ctx.addInitScript(({code,role})=>{
+    localStorage.setItem('ph_code',code);
+    localStorage.setItem('ph_role',role);
+    localStorage.setItem('calView','month');
+  },{code:teacher?teacherCode:studentCode,role:teacher?'teacher':'student'});
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(12000);
+  await page.clock.setFixedTime(new Date(stampBase));
+  await page.goto(site,{waitUntil:'domcontentloaded'});
+  const ready = () => page.waitForFunction(({teacher,one})=>typeof S!=='undefined' && T()===teacher && (teacher||S.joined)
+    && S.events.some(e=>e.id===one),{teacher,one});
+  const go = view => page.locator(`#nav [data-v="${view}"]`).click();
+  const event = (id,date) => page.locator(`.calendar-entry[data-act="occ"][data-id="${id}"][data-d="${date}"]`);
+  const cell = date => page.locator(`.calendar-day[data-calendar-date="${date}"] .calendar-number`);
+  const close = () => page.locator('#dlg [data-dact="close"]').click();
+  const toggle = uid => page.locator(`#dlg input[data-dact="lessondone"][data-uid="${uid}"]`);
+  const tracker = id => page.locator(`.route-entry[data-id="${id}"]`);
+  await ready();
+  return {ctx,page,ready,go,event,cell,close,toggle,tracker};
+}
+
+async function mouseDrag(page, source, target, {cancel=false,button='right'}={}) {
+  await source.scrollIntoViewIfNeeded();
+  const from = await source.boundingBox();
+  const to = await target.boundingBox();
+  assert.ok(from&&to,'source and destination are visible');
+  await page.mouse.move(from.x+from.width/2,from.y+from.height/2);
+  await page.mouse.down({button});
+  await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:10});
+  if (cancel) await page.keyboard.press('Escape');
+  await page.mouse.up({button});
+}
+
+async function checkStage(session, title, regex, date) {
+  const row = session.tracker(one).filter({hasText:title});
+  await row.filter({has:session.page.locator('.route-state').filter({hasText:regex})})
+    .filter({has:session.page.locator(`time[datetime="${date}"]`)}).waitFor();
+}
+
+async function check(browser) {
+  const server = fixture();
+  const admin = await openSession(browser,server,{teacher:true,width:1180,dark:true});
+  const learner = await openSession(browser,server,{teacher:false,width:390,dark:false});
+  try {
+    await admin.go('cal');
+    await learner.go('cal');
+    const old = admin.event(one,day);
+    await old.waitFor();
+    assert.equal(await old.and(admin.page.locator('.lesson-done')).count(),0,'one completed recipient leaves the shared entry open');
+    await mouseDrag(admin.page,old,admin.cell(day));
+    await mouseDrag(admin.page,old,admin.page.locator('.planner-toolbar h2'));
+    await mouseDrag(admin.page,old,admin.cell(moved),{cancel:true});
+    await mouseDrag(admin.page,old,admin.cell(moved),{button:'left'});
+    await mouseDrag(learner.page,learner.event(one,day),learner.cell(moved));
+    assert.equal(server.writes.length,0,'only a released, valid right-button teacher drag can move an event');
+
+    server.rejectNextMove();
+    const failed = admin.page.waitForResponse(r=>r.url().endsWith('/ph_move_calendar_event')&&!r.ok());
+    await mouseDrag(admin.page,old,admin.cell(moved));
+    await failed;
+    await old.waitFor();
+    await mouseDrag(admin.page,old,admin.cell(moved));
+    const movedLesson = admin.event(one,moved);
+    await movedLesson.waitFor();
+    assert.equal(await movedLesson.getAttribute('data-occ'),day);
+    assert.equal(await old.count(),0);
+    assert.deepEqual(server.writes.at(-1),{fn:'ph_move_calendar_event',args:{p_code:teacherCode,p_event:one,p_occurrence:day,p_from:day,p_to:moved}});
+
+    await mouseDrag(admin.page,admin.event(weekly,weeklyDay),admin.cell(weeklyMoved));
+    await admin.event(weekly,weeklyMoved).waitFor();
+    assert.equal(await admin.event(weekly,weeklyMoved).getAttribute('data-occ'),weeklyDay);
+    assert.equal(await admin.event(weekly,weeklyDay).count(),0);
+    await admin.event(weekly,weeklyNext).waitFor();
+    await admin.event(weekly,weeklyMoved).click();
+    assert.match(await admin.page.locator('#dlg').innerText(),/Задание к перенесённому уроку/);
+    assert.match(await admin.page.locator('#dlg').innerText(),/Материалы первого урока\.pdf/);
+    assert.match(await admin.page.locator('#dlg').innerText(),/Смогу присутствовать/);
+    await admin.close();
+    await admin.page.getByRole('button',{name:'Неделя',exact:true}).click();
+    const weeklyEntry = admin.page.locator(`.planner-event[data-id="${weekly}"][data-d="${weeklyMoved}"]`);
+    const emptyDay = admin.page.locator(`.planner-agenda[data-calendar-date="${weeklyMovedAgain}"] h2`);
+    await mouseDrag(admin.page,weeklyEntry,emptyDay);
+    await admin.page.locator(`.planner-event[data-id="${weekly}"][data-d="${weeklyMovedAgain}"]`).waitFor();
+    await admin.page.getByRole('button',{name:'Месяц',exact:true}).click();
+    await admin.event(weekly,weeklyMovedAgain).waitFor();
+
+    await movedLesson.click();
+    assert.match(await admin.page.locator('#dlg').innerText(),/17:20–18:40/);
+    assert.match(await admin.page.locator('#dlg').innerText(),/Заметка о занятии/);
+    assert.equal(await admin.page.locator('#dlg a[href="https://example.test/lesson"]').count(),1);
+    assert.match(await admin.page.locator('#dlg').innerText(),/Материалы\.pdf/);
+    assert.equal(await admin.toggle(student).isChecked(),false);
+    assert.equal(await admin.toggle(owner).isChecked(),true);
+    await admin.toggle(student).check();
+    await admin.page.waitForFunction(()=>document.querySelector('.calendar-entry.lesson-done[data-id="qa-lesson"]')!==null);
+    assert.match(await movedLesson.locator('.calendar-entry-title').evaluate(el=>getComputedStyle(el).textDecorationLine),/line-through/);
+    assert.deepEqual(server.writes.at(-1),{fn:'ph_set_lesson_completed',args:{p_code:teacherCode,p_event:one,p_occurrence:day,p_uid:student,p_done:true}});
+    await admin.close();
+    await learner.event(one,moved).and(learner.page.locator('.lesson-done')).waitFor({timeout:15000});
+    await learner.event(one,moved).click();
+    assert.equal(await learner.toggle(student).count(),0);
+    assert.match(await learner.page.locator('#dlg').innerText(),/Заметка о занятии/);
+    await learner.close();
+
+    await admin.go('track');
+    await admin.page.locator('#study-tkuid').selectOption(student);
+    await checkStage(admin,'Проверка календаря',/Занятие прошло/,moved);
+    await admin.page.locator('#study-tkuid').selectOption(owner);
+    await checkStage(admin,'Проверка календаря',/Карточки выучены/,moved);
+    await learner.go('track');
+    await checkStage(learner,'Проверка календаря',/Занятие прошло/,moved);
+
+    await admin.go('cal');
+    await movedLesson.click();
+    await admin.toggle(owner).uncheck();
+    await admin.page.waitForFunction(()=>!document.querySelector('.calendar-entry.lesson-done[data-id="qa-lesson"]'));
+    assert.equal(server.docs.get(trackPath(owner,one)).d.stage,3,'clearing lesson completion preserves later work');
+    await admin.toggle(student).uncheck();
+    await admin.close();
+    await learner.go('cal');
+    await learner.page.waitForFunction(()=>!document.querySelector('.calendar-entry.lesson-done[data-id="qa-lesson"]'),null,{timeout:15000});
+    await admin.page.reload({waitUntil:'domcontentloaded'});
+    await admin.ready();
+    await admin.go('cal');
+    await movedLesson.click();
+    assert.equal(await admin.toggle(owner).isChecked(),false);
+    assert.equal(await admin.toggle(student).isChecked(),false);
+    assert.match(await admin.page.locator('#dlg').innerText(),/Материалы\.pdf/);
+    await admin.close();
+    await admin.go('track');
+    await admin.page.locator('#study-tkuid').selectOption(owner);
+    await checkStage(admin,'Проверка календаря',/Карточки выучены.*занятие не отмечено/,moved);
+    await admin.page.locator('#study-tkuid').selectOption(student);
+    await checkStage(admin,'Проверка календаря',/Не начато/,moved);
+    await admin.tracker(one).click();
+    await admin.page.locator('#dlg [data-dact="st"][data-v="1"]').click();
+    await admin.page.locator('#dlg [data-dact="save"]').click();
+    await learner.event(one,moved).and(learner.page.locator('.lesson-done')).waitFor({timeout:15000});
+
+    await checkStage(admin,'Проверка календаря',/Занятие прошло/,moved);
+    await admin.tracker(one).click();
+    const stalePath = trackPath(student,one);
+    assert.equal(await admin.page.locator('#dlg input[name="date"]').getAttribute('readonly'),'');
+    const currentEvent=server.docs.get(eventPath(one)).d;
+    server.put(eventPath(one),{...currentEvent,date:movedAgain});
+    server.put(stalePath,{...server.docs.get(stalePath).d,date:movedAgain,stage:2});
+    await admin.page.locator('#dlg textarea[name="note"]').fill('Уточнение из открытой карточки');
+    await admin.page.locator('#dlg [data-dact="save"]').click();
+    await admin.page.locator('#dlg').waitFor({state:'hidden'});
+    assert.equal(server.docs.get(stalePath).d.date,movedAgain);
+    assert.equal(server.docs.get(stalePath).d.stage,2);
+    assert.equal(server.docs.get(stalePath).d.note,'Уточнение из открытой карточки');
+
+    await admin.page.setViewportSize({width:390,height:920});
+    await admin.go('cal');
+    await admin.event(weekly,weeklyMovedAgain).click();
+    await admin.page.locator('#dlg [data-dact="move"]').click();
+    await admin.page.locator('#dlg input[name="day"]').fill(mobileMove);
+    await admin.page.locator('#dlg [data-dact="save"]').click();
+    await admin.toggle(student).waitFor();
+    await admin.toggle(student).check();
+    await admin.event(weekly,mobileMove).and(admin.page.locator('.lesson-done')).waitFor();
+    await admin.close();
+    assert.equal(await admin.event(weekly,weeklyNext).and(admin.page.locator('.lesson-done')).count(),0);
+    await learner.event(weekly,mobileMove).and(learner.page.locator('.lesson-done')).waitFor({timeout:15000});
+    await learner.go('track');
+    const newTrack = learner.page.locator('.route-entry').filter({hasText:'Повторяющийся урок'});
+    await newTrack.waitFor();
+    assert.equal(await newTrack.locator('time').getAttribute('datetime'),mobileMove);
+    assert.match(await newTrack.locator('.route-state').innerText(),/Занятие прошло/);
+  } finally {
+    await Promise.all([admin.ctx.close(),learner.ctx.close()]);
+  }
+}
+
+(async()=>{
+  const browser = process.env.PHAGI_WEBKIT ? await webkit.launch() : await chromium.launch(process.env.PHAGI_CHROME?{executablePath:process.env.PHAGI_CHROME}:{});
+  try {
+    await check(browser);
+    console.log('PASS Phagi calendar and tracker workflows (1180 dark, 390 light)');
+  } finally { await browser.close(); }
+})().catch(error=>{console.error(error);process.exitCode=1;});

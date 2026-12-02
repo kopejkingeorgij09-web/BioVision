@@ -3,12 +3,12 @@
 <head>
 <script src="phage-mascot.js?v=2"></script>
 <script src="companion.js?v=4"></script>
-<script src="cloud.js?v=17"></script>
+<script src="cloud.js?v=18"></script>
 <script src="forest/progress.js?v=1"></script>
 <script src="forest/scene.js?v=1"></script>
 <link rel="stylesheet" href="forest/forest.css?v=1">
-<script src="lesson-workspace.js?v=1"></script>
-<script src="prepare-lesson.js?v=1"></script>
+<script src="lesson-workspace.js?v=2"></script>
+<script src="prepare-lesson.js?v=2"></script>
 <link rel="stylesheet" href="lesson-workspace.css?v=1">
 <script src="lesson-files.js?v=2"></script>
 <meta charset="utf-8">
@@ -1343,7 +1343,7 @@ nav button{transition:background .15s,color .15s}
 <link rel="stylesheet" href="bioviz/library.css?v=2">
 <link rel="stylesheet" href="learning-lab.css?v=2">
 <link rel="stylesheet" href="tracker.css?v=1">
-<link rel="stylesheet" href="month-calendar.css?v=1">
+<link rel="stylesheet" href="month-calendar.css?v=2">
 <link rel="stylesheet" href="phage-mascot.css?v=2">
 <link rel="stylesheet" href="companion.css?v=4">
 </head>
@@ -1812,15 +1812,27 @@ function parseCards(src){
 
 /* ---------- calendar ---------- */
 function visEvents(){return S.events.filter(forMe)}
+const occurrenceKey=(ev,day)=>ev.repeat==='weekly'?day:ev.occurrenceDate||ev.date;
+const occurrenceDay=(ev,key)=>ev.repeat==='weekly'?ev.moves?.[key]||key:ev.date;
+const canManageCalendar=()=>T()&&!!S.me?.isOwner;
+const shadEvent=ev=>/^shad-w[1-9]\d*$/.test(ev.id);
+function eventOccurrences(ev,from,to){
+  if(!ev.date)return [];
+  const out=[],weekly=ev.repeat==='weekly',moves=ev.moves||{};
+  const add=key=>{
+    const date=occurrenceDay(ev,key);
+    if(date>=from&&date<=to)out.push({type:'ev',ev,date,key,cancel:weekly&&(ev.skip||[]).includes(key)});
+  };
+  if(!weekly){add(occurrenceKey(ev,ev.date));return out}
+  const scheduled=key=>key>=ev.date&&(!ev.until||key<=ev.until)&&diffDays(ev.date,key)%7===0;
+  let key=ev.date;
+  if(key<from)key=addDays(key,Math.ceil(diffDays(key,from)/7)*7);
+  for(;key<=to&&(!ev.until||key<=ev.until);key=addDays(key,7))if(!moves[key])add(key);
+  for(const key of Object.keys(moves))if(scheduled(key))add(key);
+  return out;
+}
 function occs(from,to){
-  const out=[];
-  for(const e of visEvents()){
-    if(!e.date)continue;
-    if(e.repeat==='weekly'){
-      let d=e.date;if(d<from)d=addDays(d,Math.ceil(diffDays(d,from)/7)*7);
-      for(let k=0;d<=to&&(!e.until||d<=e.until)&&k<60;d=addDays(d,7),k++)out.push({type:'ev',ev:e,date:d,cancel:(e.skip||[]).includes(d)});
-    }else if(e.date>=from&&e.date<=to)out.push({type:'ev',ev:e,date:e.date,cancel:false});
-  }
+  const out=visEvents().flatMap(ev=>eventOccurrences(ev,from,to));
   if(!T())for(const e of S.mine)if(e.date>=from&&e.date<=to)out.push({type:'mine',ev:e,date:e.date});
   for(const t of myTasks())if(t.due&&t.kind!=='material'&&t.due>=from&&t.due<=to)out.push({type:'due',task:t,date:t.due});
   const tm=o=>o.type==='due'?(o.task.studySlot?.from||'99'):(o.ev.start||'98');
@@ -1834,7 +1846,7 @@ function calendarHours(o){
   const suffix=endDay&&endDay!==o.date?' ('+fmtDay(endDay)+')':end&&end<start?' (+1 день)':'';
   return end?start+'–'+end+suffix:start;
 }
-const occLabel=o=>[calendarHours(o),o.type==='due'?'ДЗ: '+o.task.title:o.ev.title+(o.type==='ev'&&evFiles(o.ev,o.date).length?' 📎':'')].filter(Boolean).join(' ');
+const occLabel=o=>[calendarHours(o),o.type==='due'?'ДЗ: '+o.task.title:o.ev.title+(o.type==='ev'&&evFiles(o.ev,o.key).length?' 📎':'')].filter(Boolean).join(' ');
 function hwState(t){ // '' не сдано, done сдано, chk проверено, part часть класса сдала
   if(!t||t.kind==='material')return{c:''};
   if(!T()){const k=status(t,meId()).k;return{c:k==='graded'?'done chk':k==='sub'?'done':''}}
@@ -1847,7 +1859,7 @@ const hwCls=o=>{if(o.type!=='due')return'';const h=hwState(o.task);return h.c?' 
 const hwN=o=>{if(o.type!=='due')return'';const h=hwState(o.task);return h.n?` data-n="${h.n}"`:''};
 const hwTip=o=>{if(o.type!=='due')return'';const h=hwState(o.task);return /chk/.test(h.c)?(T()?' (все проверены)':' (проверено)'):/done/.test(h.c)?(T()?' (все сдали)':' (сдано)'):h.n?` (сдали ${h.n})`:''};
 const occColor=o=>o.type==='due'?sc(o.task.subject):o.type==='mine'?'var(--other)':sc(o.ev.subject);
-function occAttrs(o){return o.type==='due'?`data-act="open" data-id="${o.task.id}"`:`data-act="occ" data-k="${o.type}" data-id="${o.ev.id}" data-d="${o.date}"`}
+function occAttrs(o){return o.type==='due'?`data-act="open" data-id="${o.task.id}"`:`data-act="occ" data-k="${o.type}" data-id="${o.ev.id}" data-d="${o.date}"${o.key?` data-occ="${o.key}"`:''}`}
 const evFiles=(ev,date)=>[...(ev.files||[]),...(((ev.ofiles||{})[date])||[])].filter(f=>f&&safeId(f.id));
 const fileIcon=f=>/pdf/i.test(f.type||'')||/\.pdf$/i.test(f.name||'')?'📄':/^image\//.test(f.type||'')?'🖼️':'📎';
 const pillsHTML=fs=>fs.map(f=>`<a class="fpill" href="_blob/${f.id}" data-fid="${f.id}" data-fn="${esc(f.name||'файл')}" data-ft="${esc(f.type||'')}" target="_blank" rel="noopener" title="${esc(f.name||'файл')}">${fileIcon(f)} ${esc(f.name||'файл')}</a>`).join('');
@@ -1856,6 +1868,48 @@ const pillsHTML=fs=>fs.map(f=>`<a class="fpill" href="_blob/${f.id}" data-fid="$
 const lessonTasks=(ev,date)=>myTasks().filter(t=>t.kind!=='material'&&t.lesson?.eventId===ev.id&&(ev.repeat!=='weekly'||t.lesson.date===date));
 function myRsvp(uid,evId,date){return(((S.rsvp[uid]||{})[evId]||{}).occ||{})[date]}
 const RS={yes:'Приду',late:'Опоздаю',no:'Не смогу'};
+const lessonTitleKey=title=>String(title||'').trim().replace(/\s+/g,' ').toLowerCase();
+function lessonTrackItem(ev,key,uid){
+  const items=S.track[uid]||[];
+  if(shadEvent(ev))return items.find(x=>x.id===ev.id);
+  const linked=items.find(x=>x.calendarEventId===ev.id&&x.calendarOccurrence===key);
+  if(linked)return linked;
+  const date=occurrenceDay(ev,key),title=lessonTitleKey(ev.title);
+  if(!title)return;
+  const matches=items.filter(x=>x.kind!=='event'&&!tkSh_(x)&&!x.calendarEventId&&x.date===date&&lessonTitleKey(x.title)===title);
+  if(matches.length!==1)return;
+  const lessons=S.events.filter(e=>!shadEvent(e)&&recipients(e).includes(uid)&&lessonTitleKey(e.title)===title)
+    .flatMap(e=>eventOccurrences(e,date,date));
+  if(lessons.length===1)return matches[0];
+}
+function trackLessonCompleted(item){
+  return item?.lessonCompleted ?? ((item?.stage|0)>=(item&&tkSh_(item)?2:1));
+}
+function lessonCompletion(o){
+  if(o.type!=='ev'||o.cancel)return {done:false,label:''};
+  const uids=T()?recipients(o.ev):[meId()];
+  const count=uids.filter(uid=>trackLessonCompleted(lessonTrackItem(o.ev,o.key,uid))).length;
+  const done=!!uids.length&&count===uids.length;
+  return {done,label:done?'Занятие прошло':count?`Занятие прошло: ${count} из ${uids.length}`:''};
+}
+function refreshLessonChecks(uid){
+  if(!$('#dlg').open||!occCtx)return;
+  const ev=S.events.find(e=>e.id===occCtx.ev.id);
+  if(!ev)return;
+  const item=lessonTrackItem(ev,occCtx.date,uid),done=trackLessonCompleted(item);
+  for(const input of $('#dlgbox').querySelectorAll('[data-dact="lessondone"]')){
+    if(input.dataset.uid!==uid||input.dataset.saving)continue;
+    input.checked=done;
+    input.disabled=false;
+  }
+  if(uid!==meId())return;
+  const status=$('#dlgbox [data-lesson-status]');
+  if(status)status.hidden=!done;
+  for(const button of $('#dlgbox').querySelectorAll('[data-dact="shst"]')){
+    button.setAttribute('aria-pressed',Number(button.dataset.v)===(item?.stage|0));
+  }
+}
+
 
 /* ---------- views ---------- */
 const IC={sum:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
@@ -1921,7 +1975,7 @@ function agendaList(list,empty){
     else{const x=status(t,meId());stt=`<span class="st ${x.k}">${x.k==='todo'?'Не сдано':esc(x.l)}</span>`}
     const h=hwState(t),dn=/done/.test(h.c),ck=/chk/.test(h.c);
     return `<button class="hw${dn?' done':''}" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="ico">${dn?CKI:HWI}</span><span class="grow"><span class="k">${t.kind==='test'?'Тест':'Домашка'} · ${dn?(T()?(ck?'все проверены':'все сдали'):(ck?'проверено':'сдано')):'срок сдачи'}</span><span class="t">${esc(t.title)}</span></span>${stt}</button>`};
-  return `<div class="list">${list.map(o=>{if(o.type==='due')return hw(o);const fs=o.type==='ev'&&!o.cancel?evFiles(o.ev,o.date):[];return `<div class="evw" style="--c:${occColor(o)}"><button class="item ev" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="bar"></span><span class="time">${o.type==='due'?'ДЗ':esc(o.ev.start||'—')}</span><span class="grow"><span class="t" ${o.cancel?'style="text-decoration:line-through"':''}>${esc(o.type==='due'?o.task.title:o.ev.title)}</span><br><span class="muted small">${fmtDayW(o.date)}${o.cancel?', отменено':''}${o.type==='mine'?', личное':''}</span></span>${o.type==='ev'&&!T()&&myRsvp(meId(),o.ev.id,o.date)?`<span class="st">${RS[myRsvp(meId(),o.ev.id,o.date).st]}</span>`:''}</button>${fs.length?`<div class="evf">${pillsHTML(fs)}</div>`:''}</div>`}).join('')}</div>`;
+  return `<div class="list">${list.map(o=>{if(o.type==='due')return hw(o);const fs=o.type==='ev'&&!o.cancel?evFiles(o.ev,o.key):[];return `<div class="evw" style="--c:${occColor(o)}"><button class="item ev" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="bar"></span><span class="time">${o.type==='due'?'ДЗ':esc(o.ev.start||'—')}</span><span class="grow"><span class="t" ${o.cancel?'style="text-decoration:line-through"':''}>${esc(o.type==='due'?o.task.title:o.ev.title)}</span><br><span class="muted small">${fmtDayW(o.date)}${o.cancel?', отменено':''}${o.type==='mine'?', личное':''}</span></span>${o.type==='ev'&&!T()&&myRsvp(meId(),o.ev.id,o.key)?`<span class="st">${RS[myRsvp(meId(),o.ev.id,o.key).st]}</span>`:''}</button>${fs.length?`<div class="evf">${pillsHTML(fs)}</div>`:''}</div>`}).join('')}</div>`;
 }
 
 /* приветствие на главной: время суток, дата и сводка с переходами в разделы */
@@ -1933,7 +1987,7 @@ function homeHTML(){
   const t0=today(),soon=occs(t0,addDays(t0,6)).filter(o=>o.type!=='due').slice(0,6);
   if(T()){
     const pend=pending();
-    const absent=[];occs(t0,addDays(t0,13)).filter(o=>o.type==='ev').forEach(o=>S.people.forEach(p=>{const r=myRsvp(p.id,o.ev.id,o.date);if(r&&r.st!=='yes')absent.push({o,p,r})}));
+    const absent=[];occs(t0,addDays(t0,13)).filter(o=>o.type==='ev').forEach(o=>S.people.forEach(p=>{const r=myRsvp(p.id,o.ev.id,o.key);if(r&&r.st!=='yes')absent.push({o,p,r})}));
     const actT=S.tasks.filter(t=>t.kind!=='material'&&t.due&&t.due>=t0).length,lessons=soon.filter(o=>o.type==='ev'&&!o.cancel).length;
     return `<section class="hero"><div><span class="hk">${esc(heroKick())}</span><h1>${heroGreet()}!</h1>
       <p>${pend.length?`Ждут проверки ${pend.length} ${plural(pend.length,'работа','работы','работ')}.`:'Все сданные работы проверены.'}${lessons?` На неделе ${lessons} ${plural(lessons,'занятие','занятия','занятий')}.`:''}</p>
@@ -2007,18 +2061,20 @@ function plannerDay(date, items) {
     const due=o.type==='due', entry=due?o.task:o.ev, color=occColor(o);
     const time=calendarHours(o)||(due?'Срок':'Весь день');
     const label=due?'Домашнее задание':o.type==='mine'?'Личное событие':SUBJ[entry.subject]?.n||'Занятие';
-    const flags=[label,o.cancel?'Отменено':'',due?hwTip(o).replace(/^ \(|\)$/g,''):''].filter(Boolean);
-    const r=o.type==='ev'&&!T()?myRsvp(meId(),entry.id,date):null;
+    const completed=lessonCompletion(o);
+    const flags=[label,o.cancel?'Отменено':'',completed.label,due?hwTip(o).replace(/^ \(|\)$/g,''):''].filter(Boolean);
+    const r=o.type==='ev'&&!T()?myRsvp(meId(),entry.id,o.key):null;
     if(r)flags.push(RS[r.st]);
-    return `<button class="planner-event${o.cancel?' cancelled':''}" ${occAttrs(o)} style="--entry:${color}"><span class="event-time">${esc(time)}</span><span class="event-label"><strong>${esc(entry.title)}</strong><small>${esc(flags.join(' · '))}</small></span><span class="event-open" aria-hidden="true">›</span></button>`;
+    return `<button class="planner-event${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" ${occAttrs(o)} style="--entry:${color}"><span class="event-time">${esc(time)}</span><span class="event-label"><strong>${esc(entry.title)}</strong><small>${esc(flags.join(' · '))}</small></span><span class="event-open" aria-hidden="true">›</span></button>`;
   }).join('');
-  return `<section class="planner-agenda" aria-label="События дня"><h2>${esc(title)}</h2>${list||'<p class="study-empty">Событий нет.</p>'}</section>`;
+  return `<section class="planner-agenda" data-calendar-date="${date}" aria-label="События дня"><h2>${esc(title)}</h2>${list||'<p class="study-empty">Событий нет.</p>'}</section>`;
 }
 function monthOccurrence(o){
   const due=o.type==='due', entry=due?o.task:o.ev;
   const time=[due?'ДЗ':'',calendarHours(o)].filter(Boolean).join(' ');
-  const details=[fmtDayW(o.date),occLabel(o)+hwTip(o),o.cancel?'Отменено':'',o.type==='mine'?'Личное событие':''].filter(Boolean).join(', ');
-  return `<button type="button" class="calendar-entry${due?' deadline':''}${o.cancel?' cancelled':''}" style="--entry:${occColor(o)}" ${occAttrs(o)} title="${esc(details)}" aria-label="${esc(details)}">${time?`<span class="calendar-time">${esc(time)}</span>`:''}<span class="calendar-entry-title">${esc(entry.title)}</span></button>`;
+  const completed=lessonCompletion(o);
+  const details=[fmtDayW(o.date),occLabel(o)+hwTip(o),o.cancel?'Отменено':'',completed.label,o.type==='mine'?'Личное событие':''].filter(Boolean).join(', ');
+  return `<button type="button" class="calendar-entry${due?' deadline':''}${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" style="--entry:${occColor(o)}" ${occAttrs(o)} title="${esc(details)}" aria-label="${esc(details)}">${completed.done?'<span class="calendar-done" aria-hidden="true">✓</span>':''}${time?`<span class="calendar-time">${esc(time)}</span>`:''}<span class="calendar-entry-title">${esc(entry.title)}</span></button>`;
 }
 function monthCalendar(from,n,by,t){
   const weeks=[];
@@ -2027,7 +2083,7 @@ function monthCalendar(from,n,by,t){
       const date=addDays(from,i+j), day=pd(date).getDate(), events=by[date]||[];
       const label='Добавить событие, '+fmtDayW(date);
       const digit=`<button type="button" class="calendar-number" data-act="pwnew" data-d="${date}" title="${esc(label)}" aria-label="${esc(label)}"${date===t?' aria-current="date"':''} style="--column:${j+1}"><span>${day}</span><i aria-hidden="true">+</i></button>`;
-      return `<div class="calendar-day${date.slice(0,7)!==S.calMonth.slice(0,7)?' outside':''}${date===t?' today':''}${events.length?' occupied':''}">${digit}${events.length?`<div class="calendar-group"><time datetime="${date}" class="calendar-agenda-date">${wd}<b>${day}</b></time><div class="calendar-items">${events.map(monthOccurrence).join('')}</div></div>`:''}</div>`;
+      return `<div class="calendar-day${date.slice(0,7)!==S.calMonth.slice(0,7)?' outside':''}${date===t?' today':''}${events.length?' occupied':''}" data-calendar-date="${date}">${digit}${events.length?`<div class="calendar-group"><time datetime="${date}" class="calendar-agenda-date">${wd}<b>${day}</b></time><div class="calendar-items">${events.map(monthOccurrence).join('')}</div></div>`:''}</div>`;
     }).join('');
     weeks.push(`<div class="calendar-week">${days}</div>`);
   }
@@ -2050,8 +2106,9 @@ function calHTML() {
   const full=`<button class="calendar-expand study-nav-btn" type="button" aria-label="${fullLabel}" title="${fullLabel}" aria-pressed="${!!S.calFull}" data-act="calfull"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${fullPath}"/></svg></button>`;
   const tools=T()?'<details class="study-tools" data-k="cal-tools"><summary aria-label="Дополнительные действия расписания" title="Дополнительные действия">•••</summary><div><button data-act="preparelesson">Подготовить урок</button></div></details>':'';
   const head=`<header class="study-head"><h1>Расписание</h1><div class="study-head-actions">${add}${full}${tools}</div></header><div class="planner-toolbar"><div class="period-nav"><button class="study-nav-btn" aria-label="${isMonth?'Предыдущий месяц':'Предыдущая неделя'}" data-act="calnav" data-n="-1">‹</button><h2>${title}</h2><button class="study-nav-btn" aria-label="${isMonth?'Следующий месяц':'Следующая неделя'}" data-act="calnav" data-n="1">›</button></div><button class="study-plain" data-act="caltoday">Сегодня</button><div class="study-seg planner-modes" role="group" aria-label="Вид календаря">${modes}</div></div>`;
-  const content=isMonth?monthCalendar(from,n,by,t):`<div class="calendar-week-list">${Object.keys(by).sort().map(d=>plannerDay(d,by[d])).join('')||'<p class="study-empty">На этой неделе событий нет.</p>'}</div>${plannerNotes(from)}`;
-  return `<div class="study-view planner">${head}${content}</div>`;
+  const dates=canManageCalendar()?Array.from({length:7},(_,i)=>addDays(from,i)):Object.keys(by).sort();
+  const content=isMonth?monthCalendar(from,n,by,t):`<div class="calendar-week-list">${dates.map(d=>plannerDay(d,by[d]||[])).join('')||'<p class="study-empty">На этой неделе событий нет.</p>'}</div>${plannerNotes(from)}`;
+  return `<div class="study-view planner${canManageCalendar()?' calendar-manage':''}">${head}${content}</div>`;
 }
 
 function academicSelect(label, action, options, selected) {
@@ -2154,7 +2211,7 @@ function taskHTML(){
   let html=`<button class="back" data-act="go" data-v="tasks">← К заданиям</button>
   <section class="sheet"><div class="row" style="justify-content:space-between"><span>${subj(t.subject)}${byTag(t)}</span><span class="muted small">${t.kind==='material'?'Материал':(t.kind==='test'?'Тест с автопроверкой, ':'')+(t.kind==='material'?'':(t.due?'срок '+fmtDay(t.due)+(t.studySlot?.from?' · '+esc(calendarHours({type:'due',task:t,date:t.due})):''):'без срока'))}${max&&t.kind!=='material'?', максимум '+esc(max)+' б.':''}${t.kind==='test'&&t.time?', на время: '+t.time+' мин':''}</span></div>
   <h1 style="font:700 22px/1.25 var(--d);color:var(--ink);margin:10px 0 12px">${esc(t.title)}</h1>
-  ${lessonEv?`<p class="small"><button class="back" style="margin:0;color:var(--ink)" data-act="occ" data-k="ev" data-id="${lessonEv.id}" data-d="${t.lesson.date}">К занятию «${esc(lessonEv.title)}», ${fmtDay(t.lesson.date)}</button></p>`:''}
+  ${lessonEv?`<p class="small"><button class="back" style="margin:0;color:var(--ink)" data-act="occ" data-k="ev" data-id="${lessonEv.id}" data-occ="${occurrenceKey(lessonEv,t.lesson.date)}">К занятию «${esc(lessonEv.title)}», ${fmtDay(occurrenceDay(lessonEv,t.lesson.date))}</button></p>`:''}
   ${t.body?`<div class="body">${rich(t.body)}</div>`:''}
   ${filesHTML(t.files)}
   ${links.length?`<div class="links" style="margin-top:12px">${links.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join('')}</div>`:''}
@@ -3164,7 +3221,7 @@ function watch(uid){
   db.collection('subs/'+uid+'/bv').onSnapshot(q=>{S.bverr[uid]=map(q);if(!T()&&uid===meId()){S.bvErrLoaded=true;bvErrChanged();bvBackfill()}render(true)},err);
   db.collection('grades/'+uid+'/items').onSnapshot(q=>{S.grades[uid]=map(q);render(true)},err);
   db.collection('rsvp/'+uid+'/items').onSnapshot(q=>{S.rsvp[uid]=map(q);render(true)},err);
-  db.collection('track/'+uid+'/items').onSnapshot(q=>{S.track[uid]=listOf(q);render(true)},err);
+  db.collection('track/'+uid+'/items').onSnapshot(q=>{S.track[uid]=listOf(q);refreshLessonChecks(uid);render(true)},err);
   db.collection('srs/'+uid+'/decks').onSnapshot(q=>{
     const m=mergeShards(map(q),uid);
     if(uid===meId()){mergeSrs(m);markReady('srs',q)}else S.srs[uid]=m;
@@ -3270,6 +3327,22 @@ async function onDlgFiles(e){
   const kind=el.dataset.dact;if(!kind)return;const list=[...el.files];el.value='';
   await dlgFiles_(kind,list)}
 $('#dlg').addEventListener('change',onDlgFiles);
+$('#dlg').addEventListener('change',async e=>{
+  const input=e.target, ctx=occCtx;
+  if(input.dataset.dact!=='lessondone'||!canManageCalendar()||!ctx)return;
+  const uid=input.dataset.uid,checked=input.checked;
+  input.dataset.saving='1';input.disabled=true;
+  try{
+    await S.db.setLessonCompleted(ctx.ev.id,ctx.date,uid,checked);
+    toast(checked?'Занятие отмечено в трекере':'Отметка о занятии снята');
+  }catch(err){
+    input.checked=!checked;
+    fail(err);
+  }finally{
+    delete input.dataset.saving;
+    if(input.isConnected){refreshLessonChecks(uid);input.focus()}
+  }
+});
 $('#dlg').addEventListener('input',e=>{if(e.target.type==='file')onDlgFiles(e)});
 // a file can also be dragged straight onto the lesson window
 const dropKind=()=>['addocc','addevf','addtf'].find(k=>$('#dlgbox').querySelector(`input[type=file][data-dact="${k}"]`));
@@ -3800,7 +3873,10 @@ ${esc(TEST_HINT)}</div>${S.assets?`<label class="upl" style="margin:-4px 0 12px"
 }
 
 function openEventDialog(ev,preset={}){ // teacher: shared event; student: personal
-  const personal=!T();
+  const personal=!T(), useCalendarMove=ev&&!personal&&ev.repeat!=='weekly';
+  const movedInSeries=Boolean(ev&&Object.keys(ev.moves||{}).length);
+  const movedSingle=Boolean(useCalendarMove&&ev.occurrenceDate&&ev.occurrenceDate!==ev.date);
+  const keepRepeat=movedInSeries||movedSingle;
   const to=new Set(ev?(ev.to||[]):(preset.to||[]));
   dlgFiles=((ev&&ev.files)||[]).slice();
   openDlg(`<h2>${ev?'Изменить событие':personal?'Своё событие':'Новое событие'}</h2>
@@ -3808,8 +3884,8 @@ function openEventDialog(ev,preset={}){ // teacher: shared event; student: perso
   ${personal?'<p class="muted small" style="margin-top:-6px">Его видишь только ты.</p>':''}
   <label>Название<input name="title" maxlength="100" value="${esc(ev?ev.title:'')}" placeholder="${personal?'Например: повторить клетку':'Например: Биология, разбор ОГЭ'}"></label>
   ${personal?'':`<label>Предмет<select name="subject">${subjOptions(ev?ev.subject:'bio')}</select></label>`}
-  <div class="row"><label class="grow">Дата<input type="date" name="date" value="${esc(ev?ev.date:(preset.date||S.calDay))}"></label><label style="width:120px">Начало<input type="time" name="start" value="${esc(ev?ev.start:(preset.start||''))}"></label>${personal?'':`<label style="width:120px">Конец<input type="time" name="end" value="${esc(ev?ev.end:(preset.end||''))}"></label>`}</div>
-  ${personal?'':`<label class="check"><input type="checkbox" name="weekly" value="1" ${ev&&ev.repeat==='weekly'?'checked':''}>Повторять каждую неделю</label>
+  <div class="row"><label class="grow">Дата<input type="date" name="date" value="${esc(ev?ev.date:(preset.date||S.calDay))}"${useCalendarMove||movedInSeries?' readonly':''}>${useCalendarMove?'<button type="button" class="btn ghost sm" data-dact="move">Перенести</button>':''}</label><label style="width:120px">Начало<input type="time" name="start" value="${esc(ev?ev.start:(preset.start||''))}"></label>${personal?'':`<label style="width:120px">Конец<input type="time" name="end" value="${esc(ev?ev.end:(preset.end||''))}"></label>`}</div>
+  ${personal?'':`<label class="check"><input type="checkbox" name="weekly" value="1" ${ev&&ev.repeat==='weekly'?'checked':''}${keepRepeat?' disabled':''}>Повторять каждую неделю</label>${keepRepeat?'<p class="muted small">Для этого события есть отдельный перенос. Дату отдельного занятия можно изменить через «Перенести».</p>':''}
   <label>Повторять до (необязательно)<input type="date" name="until" value="${esc(ev?ev.until||'':'')}"></label>
   <label>Ссылка на звонок или материалы<input name="link" type="url" placeholder="https://" value="${esc(ev?ev.link||'':'')}"></label>`}
   <label>Заметка<textarea name="note" rows="2">${esc(ev?ev.note||'':'')}</textarea></label>
@@ -3819,6 +3895,7 @@ function openEventDialog(ev,preset={}){ // teacher: shared event; student: perso
   <div class="actions"><button class="btn ghost" data-dact="cancel">Отмена</button><button class="btn" data-dact="save">${ev?'Сохранить':'Добавить'}</button></div>`,{
     cancel:closeDlg,
     prepare:()=>prepareLesson(null,fv('date'),{start:fv('start')}),
+    move:()=>openCalendarMove(ev,occurrenceKey(ev,ev.date),ev.date),
     rmevf:el=>{dlgFiles.splice(Number(el.dataset.i),1);$('#evfiles').innerHTML=filesHTML(dlgFiles,'data-dact="rmevf"')},
     save:async()=>{
       const data={title:fv('title').trim(),date:fv('date'),start:fv('start'),note:fv('note').trim(),updatedAt:now()};
@@ -3827,11 +3904,15 @@ function openEventDialog(ev,preset={}){ // teacher: shared event; student: perso
         if(ev)await S.db.doc(`data/users/${meId()}/${ev.id}`).update(data);else{data.createdAt=now();await S.db.collection('data/users/'+meId()).add(data)}}
       else{
         const link=fv('link').trim();if(link&&!okUrl(link))return dlgErr('Ссылка должна начинаться с https://');
-        Object.assign(data,{subject:fv('subject'),end:fv('end'),repeat:fvAll('weekly').length?'weekly':'none',until:fv('until'),link,to:fvAll('to')});
+        Object.assign(data,{subject:fv('subject'),end:fv('end'),repeat:keepRepeat?ev.repeat:fvAll('weekly').length?'weekly':'none',until:fv('until'),link,to:fvAll('to')});
         if(S.assets)data.files=dlgFiles.slice();
-        if(ev)await S.db.doc('events/'+ev.id).update(data);else{data.createdAt=now();data.skip=[];await S.db.collection('events').add(data)}
+        if(ev){
+          if(data.date===ev.date||useCalendarMove||movedInSeries)delete data.date;
+          if(data.repeat===ev.repeat||keepRepeat)delete data.repeat;
+          await S.db.doc('events/'+ev.id).update(data);
+        }else{data.createdAt=now();data.skip=[];await S.db.collection('events').add(data)}
       }
-      S.calDay=data.date;S.calMonth=null;closeDlg();toast(ev?'Событие сохранено':'Событие добавлено');
+      S.calDay=data.date||S.events.find(e=>e.id===ev.id)?.date||ev.date;S.calMonth=null;closeDlg();toast(ev?'Событие сохранено':'Событие добавлено');
     }
   });
 }
@@ -3844,11 +3925,13 @@ function openOcc(k,id,date){
     {close:closeDlg,edit:()=>openEventDialog(ev),del:async()=>{await S.db.doc(`data/users/${meId()}/${ev.id}`).delete();closeDlg();toast('Удалено')}});
   }
   const ev=S.events.find(e=>e.id===id);if(!ev)return toast('Событие удалено');
-  const cancel=(ev.skip||[]).includes(date),hw=lessonTasks(ev,date);
+  date=occurrenceKey(ev,date);
+  const visibleDay=occurrenceDay(ev,date);
+  const cancel=ev.repeat==='weekly'&&(ev.skip||[]).includes(date),hw=lessonTasks(ev,date);
   const time=ev.start?esc(ev.start)+(ev.end?'–'+esc(ev.end):''):'время не указано';
   let body=`<div class="row" style="margin-bottom:6px">${subj(ev.subject)}${ev.repeat==='weekly'?'<span class="muted small">каждую неделю</span>':''}</div>
   <h2 style="margin-bottom:4px">${esc(ev.title)}</h2>
-  <p class="muted" style="margin-top:0;text-transform:none">${fmtDayW(date)}, ${time}${cancel?'. <b style="color:var(--accent)">Занятие отменено</b>':''}</p>
+  <p class="muted" style="margin-top:0;text-transform:none">${fmtDayW(visibleDay)}, ${time}${cancel?'. <b style="color:var(--accent)">Занятие отменено</b>':T()?'':`<span data-lesson-status${trackLessonCompleted(lessonTrackItem(ev,date,meId()))?'':' hidden'}> · Занятие прошло</span>`}</p>
   ${ev.note?`<div class="body" style="margin-bottom:10px">${rich(ev.note)}</div>`:''}
   ${okUrl(ev.link)?`<p><a href="${esc(ev.link)}" target="_blank" rel="noopener">Открыть ссылку занятия</a></p>`:''}
   ${(()=>{const sf=(ev.files||[]).filter(f=>f&&safeId(f.id)),of=((ev.ofiles||{})[date]||[]);
@@ -3856,7 +3939,7 @@ function openOcc(k,id,date){
     return `<div class="sheet" style="padding:12px 14px;background:var(--soft);border:0;margin-bottom:10px"><b>Материалы к занятию</b>
     ${of.length?filesHTML(of,T()?'data-dact="rmocc"':''):(T()?`<p class="muted small" style="margin:6px 0 0">К этому уроку файлов пока нет.</p>`:'')}
     ${sf.length?`<p class="muted small" style="margin:8px 0 0">Ко всем занятиям${ev.repeat==='weekly'?' серии':''}:</p>${filesHTML(sf)}`:''}
-    ${T()&&S.assets?`<div class="actions" style="justify-content:flex-start"><label class="upl"><input type="file" accept="application/pdf,image/*" multiple data-dact="addocc"><span class="btn sm">Прикрепить PDF к уроку ${fmtDay(date)}</span></label><span class="muted small">или перетащите файл в это окно</span></div>`:''}</div>`})()}
+    ${T()&&S.assets?`<div class="actions" style="justify-content:flex-start"><label class="upl"><input type="file" accept="application/pdf,image/*" multiple data-dact="addocc"><span class="btn sm">Прикрепить PDF к уроку ${fmtDay(visibleDay)}</span></label><span class="muted small">или перетащите файл в это окно</span></div>`:''}</div>`})()}
   <div class="sheet" style="padding:12px 14px;background:var(--soft);border:0"><b>Домашнее задание к занятию</b>${hw.length?`<div class="list" style="margin-top:8px">${hw.map(t=>`<div><button class="item" data-dact="hw" data-id="${t.id}"><span class="grow"><span class="t">${esc(t.title)}</span><br><span class="muted small">${t.due?'до '+fmtDay(t.due):'без срока'}</span></span>${T()?'':`<span class="st ${status(t,meId()).k}">${esc(status(t,meId()).l)}</span>`}</button>${(t.files||[]).length?filesHTML(t.files):''}</div>`).join('')}</div>`:`<p class="muted small" style="margin:6px 0 0">Пока не задано.</p>`}
   ${T()?`<div class="actions" style="justify-content:flex-start">${!cancel?'<button class="btn sm" data-dact="prepare">Подготовить урок</button>':''}<button class="btn ghost sm" data-dact="addhw">Задать ДЗ к этому занятию</button></div>`:''}</div>`;
 
@@ -3868,21 +3951,27 @@ function openOcc(k,id,date){
     body+=`<h3 style="font-size:15px;margin:14px 0 4px">Этап веба</h3><div class="rsvp tk-stages">${TK_SH.map((l,i)=>`<button data-dact="shst" data-v="${i}" aria-pressed="${st===i}">${l}</button>`).join('')}</div>
     <p class="muted small" style="margin:4px 0 0">Этап общий с трекером ШАДа и «Зовом леса». «ДЗ сдано» и «Закрыт» ставятся и сами, когда ДЗ сдано и проверено.</p>`;
     acts.shst=async el=>{const v=Number(el.dataset.v);$('#dlgbox').querySelectorAll('[data-dact="shst"]').forEach(b=>b.setAttribute('aria-pressed',b===el));
-      if(ti)ti.stage=v;await S.db.doc(`data/users/${meId()}/shadst-w${shn}`).set({kind:'shadst',n:+shn,s:v,updatedAt:now()});toast('Этап: '+TK_SH[v].toLowerCase());render(true)};
+      if(T()&&ti)await S.db.doc(`track/${meId()}/items/${ti.id}`).update({stage:v,lessonCompleted:{__delete__:true},updatedAt:now()});
+      else await S.db.doc(`data/users/${meId()}/shadst-w${shn}`).set({kind:'shadst',n:+shn,s:v,updatedAt:now()});
+      toast('Этап: '+TK_SH[v].toLowerCase());render(true)};
   }
   if(T()){
     const rs=recipients(ev);
+    if(canManageCalendar()&&!cancel&&rs.length){
+      body+=`<fieldset class="lesson-completion"><legend>Занятие прошло</legend>${rs.map(uid=>`<label class="check"><input type="checkbox" data-dact="lessondone" data-uid="${esc(uid)}"${trackLessonCompleted(lessonTrackItem(ev,date,uid))?' checked':''}${uid in S.track?'':' disabled'}>${esc(name(uid))}</label>`).join('')}</fieldset>`;
+    }
     body+=`<h3 style="font-size:15px;margin:14px 0 6px">Ответы учениц</h3>${rs.length?rs.map(uid=>{const r=myRsvp(uid,ev.id,date);return `<div class="row small" style="padding:4px 0"><span class="grow">${esc(name(uid))}${r&&r.note?`<br><span class="muted">${esc(r.note)}</span>`:''}</span><span class="st ${r?(r.st==='yes'?'graded':'late'):''}">${r?RS[r.st]:'нет ответа'}</span></div>`}).join(''):'<p class="muted small">Событие никому не назначено.</p>'}
-    <div class="actions">${ev.repeat==='weekly'?`<button class="btn ghost sm" data-dact="skip">${cancel?'Вернуть это занятие':'Отменить только это занятие'}</button>`:''}<button class="btn danger sm" data-dact="del">Удалить${ev.repeat==='weekly'?' все повторы':''}</button><button class="btn ghost sm" data-dact="edit">Изменить</button><button class="btn sm" data-dact="close">Закрыть</button></div>`;
+    <div class="actions">${ev.repeat==='weekly'?`<button class="btn ghost sm" data-dact="skip">${cancel?'Вернуть это занятие':'Отменить только это занятие'}</button>`:''}<button class="btn danger sm" data-dact="del">Удалить${ev.repeat==='weekly'?' все повторы':''}</button>${canManageCalendar()?'<button class="btn ghost sm" data-dact="move">Перенести</button>':''}<button class="btn ghost sm" data-dact="edit">Изменить</button><button class="btn sm" data-dact="close">Закрыть</button></div>`;
     Object.assign(acts,{
       prepare:()=>prepareLesson(ev,date),
+      move:()=>openCalendarMove(ev,date,visibleDay),
       edit:()=>openEventDialog(ev),
       rmocc:async el=>{await S.db.changeOccurrenceFile(ev.id,date,{action:'remove',id:el.dataset.fileId});
         if ($('#dlg').open && occCtx?.ev.id===ev.id && occCtx.date===date) openOcc('ev',ev.id,date);
         toast('Файл убран')},
       del:async()=>{if(!await askConfirm('Удалить событие'+(ev.repeat==='weekly'?' со всеми повторами':'')+'?'))return;await S.db.doc('events/'+ev.id).delete();closeDlg();toast('Событие удалено')},
       skip:async()=>{const sk=new Set(ev.skip||[]);cancel?sk.delete(date):sk.add(date);await S.db.doc('events/'+ev.id).update({skip:[...sk]});closeDlg();toast(cancel?'Занятие возвращено':'Занятие отменено')},
-      addhw:()=>{const next=ev.repeat==='weekly'?addDays(date,7):'';openTaskDialog(null,{subject:ev.subject,to:recipients(ev),due:next,lesson:{eventId:ev.id,date}})}
+      addhw:()=>{const next=ev.repeat==='weekly'?addDays(visibleDay,7):'';openTaskDialog(null,{subject:ev.subject,to:recipients(ev),due:next,lesson:{eventId:ev.id,date}})}
     });
   }else if(shn)body+=`<div class="actions"><button class="btn sm" data-dact="close">Закрыть</button></div>`;
   else if(!cancel){
@@ -3895,7 +3984,7 @@ function openOcc(k,id,date){
       rs:el=>{pick=el.dataset.v;$('#dlgbox').querySelectorAll('.rsvp button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===pick))},
       rsave:async()=>{if(!pick)return toast('Выбери вариант');const cur=(S.rsvp[meId()]||{})[ev.id];const occ={...((cur&&cur.occ)||{})};
         occ[date]={st:pick,note:fv('rnote').trim(),at:now()};
-        Object.keys(occ).forEach(d=>{if(d<addDays(today(),-60))delete occ[d]});
+        Object.keys(occ).forEach(d=>{if(occurrenceDay(ev,d)<addDays(today(),-60))delete occ[d]});
         await S.db.doc(`rsvp/${meId()}/items/${ev.id}`).set({occ});closeDlg();toast('Учитель увидит ответ')}
     });
   }else body+=`<div class="actions"><button class="btn sm" data-dact="close">Закрыть</button></div>`;
@@ -4133,7 +4222,7 @@ const actions={
     S.calView=view;S.calMonth=null;
     try{localStorage.setItem('calView',view)}catch(e){}
   },
-  occ:el=>openOcc(el.dataset.k,el.dataset.id,el.dataset.d),
+  occ:el=>openOcc(el.dataset.k,el.dataset.id,el.dataset.occ||el.dataset.d),
   pwnew:el=>{openEventDialog(null,{date:el.dataset.d})},
   newevent:()=>openEventDialog(null,{date:S.view==='cal'?S.calDay:today()}),
   deck:el=>{S.view='deck';S.deckId=el.dataset.id;window.scrollTo(0,0)},
@@ -4161,6 +4250,83 @@ async function saveSub(id,status,source){
   if(draftTask&&draftTask.id===id){clearTimeout(draftT);draftTask=null}if(status==='submitted')hwClear(id);
   delete S.fv['ans-'+id];delete S.fv['lnk-'+id];toast(status==='submitted'?'Работа сдана':'Черновик сохранён');
 }
+
+function openCalendarMove(ev,key,from){
+  openDlg(`<h2>Перенести событие</h2><p>${esc(ev.title)}</p>
+    <label>Новая дата<input type="date" name="day" value="${from}"></label><p class="err" role="alert"></p>
+    <div class="actions"><button class="btn ghost" data-dact="cancel">Назад</button><button class="btn" data-dact="save">Перенести</button></div>`,{
+    cancel:()=>openOcc('ev',ev.id,key),
+    save:async()=>{
+      const to=fv('day');
+      if(!to)return dlgErr('Выберите дату');
+      try{await moveCalendarEvent(ev.id,key,from,to)}catch(err){return dlgErr(calendarMoveError(err))}
+      if($('#dlg').open){
+        if(S.view==='cal'){S.calDay=to;S.calMonth=null}
+        openOcc('ev',ev.id,key);
+      }
+    }
+  });
+}
+const calendarMoveError=err=>/changed|изменилось/i.test(err.message||'')?'Событие уже изменилось. Откройте его в расписании.':'Не удалось перенести событие. Попробуйте ещё раз.';
+async function moveCalendarEvent(id,key,from,to){
+  if(!canManageCalendar()||from===to)return;
+  await S.db.moveCalendarEvent(id,key,from,to);
+  toast('Событие перенесено на '+fmtDay(to));
+}
+
+/* Right-button drag uses date cells as targets, including empty days. */
+let calendarDrag=null, calendarRelease=null;
+const calendarSource='[data-act="occ"][data-k="ev"][data-occ]';
+const calendarTarget=(x,y)=>document.elementFromPoint(x,y)?.closest('.calendar-manage [data-calendar-date]');
+function endCalendarDrag(){
+  const drag=calendarDrag;
+  if(!drag)return;
+  calendarDrag=null;
+  drag.target?.classList.remove('calendar-drop-target');
+  drag.source.classList.remove('calendar-drag-source');
+  document.body.classList.remove('calendar-dragging');
+  return drag;
+}
+document.addEventListener('mousedown',e=>{
+  if(e.button!==2||!canManageCalendar()||S.view!=='cal'||$('#dlg').open)return;
+  const source=e.target.closest('.calendar-manage '+calendarSource);
+  if(!source)return;
+  e.preventDefault();
+  endCalendarDrag();
+  calendarRelease=null;
+  calendarDrag={source,x:e.clientX,y:e.clientY,id:source.dataset.id,key:source.dataset.occ,from:source.dataset.d};
+});
+document.addEventListener('mousemove',e=>{
+  const drag=calendarDrag;
+  if(!drag)return;
+  if(!(e.buttons&2)||S.view!=='cal'||!canManageCalendar()){endCalendarDrag();return}
+  if(!drag.active&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
+  drag.active=true;
+  drag.source.classList.add('calendar-drag-source');
+  document.body.classList.add('calendar-dragging');
+  const target=calendarTarget(e.clientX,e.clientY);
+  drag.target?.classList.remove('calendar-drop-target');
+  drag.target=target?.dataset.calendarDate!==drag.from?target:null;
+  drag.target?.classList.add('calendar-drop-target');
+});
+document.addEventListener('mouseup',e=>{
+  if(e.button!==2||!calendarDrag)return;
+  e.preventDefault();
+  const {active,id,key,from}=endCalendarDrag();
+  calendarRelease={x:e.clientX,y:e.clientY,expires:performance.now()+350};
+  const to=calendarTarget(e.clientX,e.clientY)?.dataset.calendarDate;
+  if(active&&to&&to!==from&&S.view==='cal')moveCalendarEvent(id,key,from,to).catch(err=>toast(calendarMoveError(err)));
+});
+document.addEventListener('contextmenu',e=>{
+  const release=calendarRelease;
+  calendarRelease=null;
+  const fromDrag=release&&release.expires>=performance.now()&&Math.hypot(release.x-e.clientX,release.y-e.clientY)<3;
+  if(canManageCalendar()&&(calendarDrag||fromDrag||e.target.closest('.calendar-manage '+calendarSource)))e.preventDefault();
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&endCalendarDrag()){e.preventDefault();e.stopImmediatePropagation()}
+},true);
+window.addEventListener('blur',endCalendarDrag);
 
 /* Swipe between months or weeks. */
 const CALSW={x:0,y:0,t:0};
@@ -4205,10 +4371,14 @@ const SR={q:'',more:{},sel:0,list:[]};
 const srNorm=s=>String(s??'').toLowerCase().replace(/ё/g,'е');
 const srText=s=>String(s??'').replace(/\s+/g,' ').trim();
 function nextOcc(ev){
-  let d=ev.date,t=today();if(ev.repeat!=='weekly'||d>=t)return d;
-  d=addDays(d,Math.ceil(diffDays(d,t)/7)*7);
-  if(ev.until&&d>ev.until){d=addDays(d,-Math.ceil(diffDays(ev.until,d)/7)*7);if(d<ev.date)d=ev.date}
-  return d}
+  if(ev.repeat!=='weekly')return occurrenceKey(ev,ev.date);
+  const t=today(),moves=Object.values(ev.moves||{});
+  const end=addDays([t,ev.date,...moves].sort().at(-1),7*(moves.length+(ev.skip||[]).length+1));
+  const next=eventOccurrences(ev,t,end).filter(o=>!o.cancel).sort((a,b)=>a.date.localeCompare(b.date))[0];
+  if(next)return next.key;
+  const last=ev.until||t;
+  return addDays(ev.date,Math.max(0,Math.floor(diffDays(ev.date,last)/7))*7);
+}
 function srItems(){
   const out=[],add=(g,o)=>out.push({g,...o}),okF=f=>f&&safeId(f.id);
   myDecks().forEach(d=>(d.cards||[]).forEach(c=>add('cards',{k:'cards',c:d.own?'var(--accent)':sc(d.subject),t:c.f,s:c.b,m:d.own?'Мои ошибки':d.title,go:{deck:d.id}})));
@@ -4218,9 +4388,9 @@ function srItems(){
     add('tasks',{k:t.kind==='test'?'test':t.kind==='material'?'mat':'tasks',c:sc(t.subject),t:t.title,s:t.body||'',x,m:kl+' · '+(SUBJ[t.subject]||SUBJ.other).n+(t.due&&t.kind!=='material'?', срок '+fmtDay(t.due):''),go:{task:t.id}});
     (t.files||[]).filter(okF).forEach(f=>add('files',{k:'file',c:sc(t.subject),t:f.name||'файл',m:`${kl} «${t.title}»`,go:{file:f}}))});
   visEvents().forEach(ev=>{
-    add('events',{k:'cal',c:sc(ev.subject),t:ev.title,s:ev.note||'',m:(ev.repeat==='weekly'?'Каждую неделю, ближайшее '+fmtDay(nextOcc(ev)):fmtDayW(ev.date))+(ev.start?', '+ev.start:''),go:{ev:ev.id,d:nextOcc(ev)}});
+    add('events',{k:'cal',c:sc(ev.subject),t:ev.title,s:ev.note||'',m:(ev.repeat==='weekly'?'Каждую неделю, ближайшее '+fmtDay(occurrenceDay(ev,nextOcc(ev))):fmtDayW(ev.date))+(ev.start?', '+ev.start:''),go:{ev:ev.id,d:nextOcc(ev)}});
     (ev.files||[]).filter(okF).forEach(f=>add('files',{k:'file',c:sc(ev.subject),t:f.name||'файл',m:`Ко всем занятиям «${ev.title}»`,go:{file:f}}));
-    Object.entries(ev.ofiles||{}).sort((a,b)=>b[0].localeCompare(a[0])).forEach(([d,l])=>(l||[]).filter(okF).forEach(f=>add('files',{k:'file',c:sc(ev.subject),t:f.name||'файл',m:`К уроку «${ev.title}», ${fmtDay(d)}`,go:{file:f}})))});
+    Object.entries(ev.ofiles||{}).sort((a,b)=>b[0].localeCompare(a[0])).forEach(([d,l])=>(l||[]).filter(okF).forEach(f=>add('files',{k:'file',c:sc(ev.subject),t:f.name||'файл',m:`К уроку «${ev.title}», ${fmtDay(occurrenceDay(ev,d))}`,go:{file:f}})))});
   if(!T())S.mine.forEach(ev=>add('events',{k:'cal',c:'var(--other)',t:ev.title,s:ev.note||'',m:'Личное, '+fmtDay(ev.date),go:{mine:ev.id,d:ev.date}}));
   S.posts.filter(forMePost).forEach(p=>add('posts',{k:'post',c:'var(--ink)',t:p.text,m:'Объявление, '+fmtTime(p.createdAt),go:{home:1}}));
   if(T())S.people.forEach(p=>add('people',{k:'person',c:'var(--accent)',t:p.label||'Без имени',m:'Чашка Петри, колоды и прогресс',go:{st:p.id}}));
@@ -4507,7 +4677,7 @@ const tkBc=b=>`var(--tk-${TK_BL[b]?b:tkBs(b)==='math'?'mvar':'prep'})`;
 const tkBn=(b,i)=>(TK_BL[b]||['Другое','Другое'])[i];
 function tkUid(){if(!T())return meId();if(!S.people.some(p=>p.id===S.trUid))S.trUid=S.people.length?S.people[0].id:null;return S.trUid}
 function tkDue(x){return !T()&&x.shad?personalShadTasks(x.shad).find(t=>!t.fix&&t.due)?.due||'':x.due}
-function tkLag(l){if(l.kind==='event')return null;const st=l.stage|0,t=today(),sh=tkSh_(l);if(l.date<t&&st<1)return sh?'веб':'занятие';if(tkDue(l)&&tkDue(l)<t&&st<(sh?3:2))return'ДЗ';return null}
+function tkLag(l){if(l.kind==='event')return null;const st=l.stage|0,t=today(),sh=tkSh_(l);if(l.date<t&&(sh?st<1:!trackLessonCompleted(l)))return sh?'веб':'занятие';if(tkDue(l)&&tkDue(l)<t&&st<(sh?3:2))return'ДЗ';return null}
 function tkLate(uid){return(S.track[uid]||[]).filter(tkLag).length}
 const tkLs=xs=>xs.filter(x=>x.kind!=='event');
 const tkSorted=xs=>[...xs].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.kind==='event')-(b.kind==='event'));
@@ -4536,7 +4706,7 @@ function trackHTML() {
 function tkOverview(xs) {
   const lessons=tkLs(tkSorted(xs));
   if(!lessons.length)return '';
-  const completed=lessons.filter(x=>Number(x.stage)===4).length, total=lessons.length;
+  const completed=lessons.filter(trackLessonCompleted).length, total=lessons.length;
   const percent=Math.round(completed/total*100);
   const current=lessons.filter(x=>(x.stage|0)>0&&(x.stage|0)<4).at(-1);
   const missed=lessons.find(x=>tkLag(x));
@@ -4596,7 +4766,7 @@ function tkPlan(xs,tabs) {
 
 function tkRow(x) {
   const event=x.kind==='event',stage=x.stage|0,lag=tkLag(x);
-  const status=event?'Олимпиада':lag?'Отставание · '+lag:tkStL(x)[stage];
+  const status=event?'Олимпиада':x.lessonCompleted===false?tkStL(x)[stage]+' · занятие не отмечено':lag?'Отставание · '+lag:tkStL(x)[stage];
   const state=event?'event':lag?'late':stage===4?'done':stage>0?'active':'waiting';
   const meta=event?(x.end?'До '+fmtDay(x.end):''):[S.trMix?TK_SJ[tkS(x)]:'',tkBn(x.block,1),x.time].filter(Boolean).join(' · ');
   return `<button class="route-entry" data-act="tkopen" data-id="${esc(x.id)}">
@@ -4657,18 +4827,19 @@ function tkOpen(id,kind){
       ${(x.points||[]).length?`<span class="tk-lbl">Что разбираем</span><ul>${x.points.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:''}
       ${x.hw?`<span class="tk-lbl">Домашнее задание</span><div>${esc(x.hw)}${tkDue(x)?`, до ${esc(fmtDayW(tkDue(x)))}`:''}</div>`:''}
       ${tkSh_(x)?`<p class="muted small">Этап ставится сам: сдал ДЗ здесь, на Фагах, и веб становится «ДЗ сдано», работа над ошибками или ДЗ без потерь закрывают его. Отметки общие с трекером ШАДа и «Зовом леса».</p>`:''}
-      <span class="tk-lbl">Этап</span><div>${lg?`<span class="tk-pill">отстаёт: ${lg}</span> `:''}${tkStL(x)[x.stage|0]}</div>${tkHwL(x)}
+      <span class="tk-lbl">Этап</span><div>${lg?`<span class="tk-pill">отстаёт: ${lg}</span> `:''}${tkStL(x)[x.stage|0]}${x.lessonCompleted===false?' · занятие не отмечено':''}</div>${tkHwL(x)}
       ${x.note?`<span class="tk-lbl">Заметка учителя</span><div>${esc(x.note)}</div>`:''}</div>
       <div class="actions"><button class="btn" data-dact="close">Закрыть</button></div>`,{close:closeDlg,tkhw:el=>{closeDlg();actions.open(el);render()}});
   }
-  const isNew=!x.id,ev=x.kind==='event';let stage=x.stage|0;
+  const isNew=!x.id,ev=x.kind==='event',calendarDate=!!x.calendarEventId&&!x.shad;
+  let stage=x.stage|0,stageEdited=false;
   const body=ev?`<h2>${isNew?'Новая дата':'Дата олимпиады'}</h2><p class="muted small" style="margin-top:-6px">Трекер: ${esc(name(uid))}</p>
     <label>Название<input name="title" maxlength="140" value="${esc(x.title)}" placeholder="Например: отборочный этап БИБН"></label>
     <div class="row"><label class="grow">Начало<input type="date" name="date" value="${esc(x.date)}"></label><label class="grow">Конец, если несколько дней<input type="date" name="end" value="${esc(x.end||'')}"></label></div>
     <label>Пояснение<textarea name="note" rows="2">${esc(x.note||'')}</textarea></label>`
   :`<h2>${isNew?'Новое занятие':'Занятие'}</h2><p class="muted small" style="margin-top:-6px">Трекер: ${esc(name(uid))}</p>
     <label>Тема<input name="title" maxlength="140" value="${esc(x.title)}" placeholder="Например: Ядро и хроматин"></label>
-    <div class="row"><label class="grow">Предмет и блок<select name="block">${['bio','math','shad'].map(sj=>`<optgroup label="${TK_SJ[sj]}">${Object.entries(TK_BL).filter(([k])=>tkBs(k)===sj).map(([k,v])=>`<option value="${k}" ${x.block===k?'selected':''}>${v[0]}</option>`).join('')}</optgroup>`).join('')}</select></label><label class="grow">Дата<input type="date" name="date" value="${esc(x.date)}"></label></div>
+    <div class="row"><label class="grow">Предмет и блок<select name="block">${['bio','math','shad'].map(sj=>`<optgroup label="${TK_SJ[sj]}">${Object.entries(TK_BL).filter(([k])=>tkBs(k)===sj).map(([k,v])=>`<option value="${k}" ${x.block===k?'selected':''}>${v[0]}</option>`).join('')}</optgroup>`).join('')}</select></label><label class="grow">Дата<input type="date" name="date" value="${esc(x.date)}"${calendarDate?' readonly':''}>${calendarDate?'<span class="muted small">Дата меняется в расписании.</span>':''}</label></div>
     <span class="tk-lbl" style="margin-top:0">Этап</span><div class="tk-stages">${tkStL(x).map((s,i)=>`<button type="button" data-dact="st" data-v="${i}" aria-pressed="${stage===i}">${s}</button>`).join('')}</div>
     <label>Заметка, её видит ученица<textarea name="note" rows="2">${esc(x.note||'')}</textarea></label>
     <div class="row"><label class="grow">Время<input name="time" maxlength="40" value="${esc(x.time||'')}" placeholder="19:00–21:00"></label><label class="grow">Срок ДЗ<input type="date" name="due" value="${esc(x.due||'')}"></label></div>
@@ -4676,14 +4847,21 @@ function tkOpen(id,kind){
     <label>Что разбираем, по пункту в строке<textarea name="points" rows="3">${esc((x.points||[]).join('\n'))}</textarea></label>`;
   openDlg(body+`<p class="err"></p><div class="actions">${isNew?'':'<button class="btn danger" data-dact="del" style="margin-right:auto">Удалить</button>'}<button class="btn ghost" data-dact="cancel">Отмена</button><button class="btn" data-dact="save">${isNew?'Добавить':'Сохранить'}</button></div>`,{
     cancel:closeDlg,
-    st:el=>{stage=Number(el.dataset.v);$('#dlgbox').querySelectorAll('.tk-stages button').forEach(b=>b.setAttribute('aria-pressed',b===el))},
+    st:el=>{stage=Number(el.dataset.v);stageEdited=true;$('#dlgbox').querySelectorAll('.tk-stages button').forEach(b=>b.setAttribute('aria-pressed',b===el))},
     del:async()=>{if(!await askConfirm(ev?'Удалить дату олимпиады?':'Удалить занятие из трекера?'))return;await S.db.doc(`track/${uid}/items/${x.id}`).delete();toast('Удалено')},
     save:async()=>{
       const data={kind:x.kind,title:fv('title').trim(),date:fv('date'),note:fv('note').trim(),updatedAt:now()};
       if(!data.title)return dlgErr(ev?'Впишите название':'Впишите тему');if(!data.date)return dlgErr('Выберите дату');
       if(ev){data.end=fv('end');if(data.end&&data.end<data.date)return dlgErr('Конец раньше начала')}
       else Object.assign(data,{block:fv('block'),subj:tkBs(fv('block')),time:fv('time').trim(),due:fv('due'),hw:fv('hw').trim(),stage,points:fv('points').split('\n').map(s=>s.trim()).filter(Boolean)});
-      if(x.shad)data.shad=x.shad;if(isNew){data.createdAt=now();await S.db.collection(`track/${uid}/items`).add(data)}else{const keep={...x};delete keep.id;await S.db.doc(`track/${uid}/items/${x.id}`).set({...keep,...data})}
+      if(x.shad)data.shad=x.shad;
+      if(isNew){data.createdAt=now();await S.db.collection(`track/${uid}/items`).add(data)}
+      else{
+        if(calendarDate||data.date===x.date)delete data.date;
+        if(!ev&&stageEdited)data.lessonCompleted={__delete__:true};
+        else delete data.stage;
+        await S.db.doc(`track/${uid}/items/${x.id}`).update(data);
+      }
       closeDlg();toast(isNew?'Добавлено в трекер':'Сохранено')}
   });
 }
@@ -4699,7 +4877,7 @@ Object.assign(actions,{
   tknew:el=>tkOpen(null,el.dataset.k),
   tkadv:async el=>{const uid=tkUid(),x=(S.track[uid]||[]).find(i=>i.id===el.dataset.id);if(!x)return;
     const st=x.stage|0,next=Math.min(4,tkLag(x)==='ДЗ'?Math.max(st,tkSh_(x)?3:2):st+1);
-    await S.db.doc(`track/${uid}/items/${x.id}`).update({stage:next,updatedAt:now()});toast('Этап: '+tkStL(x)[next].toLowerCase())}
+    await S.db.doc(`track/${uid}/items/${x.id}`).update({stage:next,lessonCompleted:{__delete__:true},updatedAt:now()});toast('Этап: '+tkStL(x)[next].toLowerCase())}
 });
 
 /* режим владельца: «Учитель» или «Ученик». Смена режима сохраняет несохранённый прогресс и перезагружает страницу,

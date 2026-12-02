@@ -80,7 +80,7 @@ function phagiCard(c){
   const soon = Object.values(B.phx.dl).filter(x => !x.done && x.due && x.due <= B.add(c.today, 7) && (!x.shad || x.fix)).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 4);
   const day = B.phxDay(c.today), cards = day ? day.cards || 0 : 0;
   const week = B.teaching;
-  const lesson = l => `<a class="ph-dl" href="${esc(B.phagiLink({lesson:l.id,date:l.day,role:'teacher'}))}"><b>${esc(B.fmtW(l.day))} ${esc(l.start || '')}</b><span>${esc(l.title)}<br><small>${esc(l.names)} · ${l.files || l.tasks ? [l.files && 'есть материалы', l.tasks && ('ДЗ: '+l.tasks)].filter(Boolean).join(', ') : 'Подготовить урок'}</small></span></a>`;
+  const lesson = l => `<a class="ph-dl" href="${esc(B.phagiLink({lesson:l.id,date:l.day,role:'teacher',...(l.occurrence&&l.occurrence!==l.day?{occ:l.occurrence}:{})}))}"><b>${esc(B.fmtW(l.day))} ${esc(l.start || '')}</b><span>${esc(l.title)}<br><small>${esc(l.names)} · ${l.files || l.tasks ? [l.files && 'есть материалы', l.tasks && ('ДЗ: '+l.tasks)].filter(Boolean).join(', ') : 'Подготовить урок'}</small></span></a>`;
   const upcoming = (week?.lessons || []).filter(l => l.day >= c.today);
   const recent = (week?.lessons || []).filter(l => l.day < c.today);
   const reviews = week?.reviews || [];

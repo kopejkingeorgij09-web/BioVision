@@ -3,17 +3,18 @@
 <head>
 <script src="phage-mascot.js?v=2"></script>
 <script src="companion.js?v=4"></script>
-<script src="cloud.js?v=19"></script>
+<script src="cloud.js?v=20"></script>
 <script src="calendar-move.js?v=1"></script>
-<script src="forest/progress.js?v=1"></script>
-<script src="forest/scene.js?v=1"></script>
-<link rel="stylesheet" href="forest/forest.css?v=1">
-<script src="lesson-workspace.js?v=2"></script>
+<script src="forest/progress.js?v=2"></script>
+<script src="../bamboo/js/focus-grove.js?v=20261202-phagi-forest"></script>
+<script src="forest/scene.js?v=2"></script>
+<link rel="stylesheet" href="forest/forest.css?v=2">
+<script src="lesson-workspace.js?v=3"></script>
 <script src="prepare-lesson.js?v=2"></script>
 <link rel="stylesheet" href="lesson-workspace.css?v=1">
 <script src="lesson-files.js?v=2"></script>
 <meta charset="utf-8">
-<meta name="ph-ver" content="2026-11-24-calendar-hours">
+<meta name="ph-ver" content="2026-12-02-lesson-forest">
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Фаги естественных наук</title>
@@ -580,6 +581,7 @@ label>input,label>textarea,label>select{margin-top:4px}
 .subj{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
 .subj::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
 .st{font-size:13px;font-weight:600;padding:3px 10px;border-radius:20px;white-space:nowrap;background:var(--soft);color:var(--muted)}
+.st.revision,.jr-state.revision{color:var(--accent);background:var(--soft)}
 .st.todo{color:var(--ink)}.st.late{color:var(--accent)}.st.sub{color:var(--phys)}.st.graded{color:var(--bio)}
 .mark{display:inline-grid;place-items:center;width:54px;height:54px;border-radius:50%;border:2px solid var(--accent);color:var(--accent);font:700 18px/1 var(--d);flex:none;text-align:center}
 .mark small{display:block;font:500 11px var(--f);opacity:.85;margin-top:2px}
@@ -1450,48 +1452,44 @@ async function uploadFiles(fileList){
 const S={mode:'loading',db:null,user:null,me:null,people:[],tasks:[],posts:[],events:[],mine:[],todos:[],decks:[],
   subs:{},grades:{},srs:{},rsvp:{},fix:{},bverr:{},tdecks:[],dparts:{},ttasks:[],atasks:{},adecks:{},adparts:{},cfg:{},myDeck:null,streak:{},peek:{},peekIn:{},fixPos:0,fixState:null,view:'home',taskId:null,deckId:null,fv:{},watched:new Set(),
   calMonth:null,calDay:today(),calView:null,actRange:null,actSel:null,actAnim:'',rev:null,
-  track:{},trUid:null,trTab:'plan',trF:'all',trB:'',trS:'',forest:null,forestGlade:0};
+  track:{},trUid:null,trTab:'plan',trF:'all',trB:'',trS:'',forest:null};
 const val=(id,d='')=>(id in S.fv?S.fv[id]:(d??''));
 const meId=()=>S.me&&S.me.id;
 const T=()=>S.mode==='teacher';
 const forestOn=()=>!T()&&S.forest?.mode==='forest';
 const forestModes=()=>S.forest?PhagiForest.controls(S.forest.mode):'';
-const forestView=()=>forestModes()+PhagiForest.render(S.forest,S.forestGlade);
+const forestView=()=>forestModes()+PhagiForest.render(S.forest,0);
 
 function forestRefresh(){
   PhagiForest.corner(S.joined?S.forest:null);
   if(['forest','cards','home'].includes(S.view))render(true);
 }
-const forestSubmissions=new Map();
-const forestReceipt=data=>data?.forestCredit===true?{forestCredit:true}:{};
-function forestRecoverHomework(){
-  const uid=meId();
-  if(!S.forest?.ready||!S.subs[uid])return;
-  for(const [id,data] of Object.entries(S.subs[uid])){
-    if(data.forestCredit===true&&!forestSubmissions.has(id))S.forest.homework(id,null,false);
+const submitting=new Set();
+async function writeSubmission(uid,id,data){
+  if(data.status!=='submitted')return S.db.doc(`subs/${uid}/items/${id}`).set(data);
+  const old=S.subs[uid]?.[id];
+  const result=await S.db.submitAttempt(id,data,old?.updatedAt||null);
+  void S.forest?.refresh();
+  return result;
+}
+async function submitOnce(id,run){
+  if(submitting.has(id))return;
+  submitting.add(id);
+  try{return await run();}
+  finally{submitting.delete(id);}
+}
+const forestRoutes={
+  onLesson(plant){
+    const ev=visEvents().find(e=>e.id===plant.eventId);
+    if(ev){S.view='cal';S.calDay=occurrenceDay(ev,plant.occurrenceKey);S.calMonth=null;openOcc('ev',ev.id,plant.occurrenceKey);render();}
+    else toast('Это занятие недоступно.');
+  },
+  onTask(id){
+    if(!myTasks().some(t=>t.id===id))return toast('Это задание недоступно.');
+    actions.open({dataset:{id}});
+    render();
   }
-}
-function writeSubmission(uid,id,data,source){
-  const ref=S.db.doc(`subs/${uid}/items/${id}`);
-  const forest=uid===meId()?S.forest:null;
-  const emptyQuiz=data.answers?.every(answer=>answer==null||!String(answer).trim());
-  const eligible=forest&&data.status==='submitted'&&!emptyQuiz&&myTasks().some(t=>t.id===id&&t.kind!=='material'&&(t.to||[]).includes(uid));
-  if(!eligible)return ref.set(data);
-  if(forestSubmissions.has(id))return forestSubmissions.get(id);
-  const origin=source?.getBoundingClientRect();
-  // The receipt survives a lost response or a closed tab between the two writes.
-  const saving=Promise.resolve().then(async()=>{
-    try{await ref.set({...data,forestCredit:true})}
-    catch(error){
-      const saved=(await ref.get().catch(()=>null))?.data();
-      if(saved?.forestCredit!==true||saved.status!=='submitted'||saved.updatedAt!==data.updatedAt)throw error;
-      S.subs[uid]={...S.subs[uid],[id]:saved};
-    }
-    forest.homework(id,origin);
-  }).finally(()=>forestSubmissions.delete(id));
-  forestSubmissions.set(id,saving);
-  return saving;
-}
+};
 
 function toast(msg,ms=2600){const t=$('#toast'),host=[...document.querySelectorAll('dialog[open]')].pop()||document.body;if(t.parentNode!==host)host.appendChild(t);
   t.textContent=msg;t.classList.add('on');clearTimeout(toast.h);if(ms)toast.h=setTimeout(()=>t.classList.remove('on'),ms);else toast.h=setTimeout(()=>t.classList.remove('on'),120000)}
@@ -1505,7 +1503,7 @@ function fail(e){
 const name=uid=>{const p=S.people.find(x=>x.id===uid);return p?(p.label||'Без имени'):'Ученица удалена'};
 const forMe=x=>T()||(x.to||[]).includes(meId());
 const forMePost=x=>T()||!(x.to||[]).length||(x.to||[]).includes(meId());
-const allMyTasks=()=>T()?S.tasks:S.tasks.filter(t=>(t.to||[]).includes(meId()));
+const allMyTasks=()=>T()?S.tasks:S.tasks.filter(t=>publishedTask(t)&&(t.to||[]).includes(meId()));
 const myTasks=allMyTasks;
 /* assigners: students the teacher allowed (on «Ученицы») to give tasks and decks to the others.
    Their tasks live in assign/<their id>/tasks, decks in assign/<id>/decks and assign/<id>/dparts:
@@ -1571,17 +1569,47 @@ function checkQ(q,a){
 const testMax=t=>(t.q||[]).reduce((s,q)=>s+(q.pts||1),0);
 
 /* ---------- statuses ---------- */
+const maxOf=t=>t.kind==='test'?testMax(t):t.max;
+const publishedTask=t=>!(t.draft===true||t.published===false||t.status==='draft');
+const requiredHomework=t=>publishedTask(t)&&['test','task','homework'].includes(t.kind)&&t.nb==null&&t.required!==false&&t.optional!==true;
+const lessonHomework=t=>!!t.lesson?.eventId&&requiredHomework(t);
+const actionNeeded=k=>k==='todo'||k==='late'||k==='revision';
+const handedIn=k=>k==='sub'||k==='graded'||k==='revision';
+const taskCredit=k=>k==='graded';
+const resultMax=(g,t)=>g?.max??maxOf(t);
+const pctText=pc=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(pc);
+function scoreFraction(score,max){
+  return score==null||score===''||!Number.isFinite(Number(score))||!(Number(max)>0)?null:Number(score)/Number(max);
+}
+function currentGrade(g,s,linked){
+  if(!g?.returnedAt)return null;
+  if(g.attemptId)return s?.status==='submitted'&&g.attemptId===s.attemptId?g:null;
+  if(s?.status==='submitted')return !s.attemptId&&(s.updatedAt||'')<=g.returnedAt?g:null;
+  return linked?null:g;
+}
 function status(t,uid){
   if(t.kind==='material')return{k:'mat',l:'Материал'};
-  const g=(S.grades[uid]||{})[t.id],s=(S.subs[uid]||{})[t.id];
-  const sub=s&&s.status==='submitted';
-  if(g&&g.returnedAt&&(!sub||(s.updatedAt||'')<=g.returnedAt))return{k:'graded',l:'Проверено',g};
-  if(sub&&t.kind==='test')return{k:'graded',l:'Тест пройден',g:{score:s.auto,returnedAt:s.updatedAt,auto:true}};
-  if(sub)return{k:'sub',l:g&&g.returnedAt?'Сдано повторно':'Сдано'};
+  const s=S.subs[uid]?.[t.id],linked=lessonHomework(t);
+  const review=currentGrade(S.grades[uid]?.[t.id],s,linked);
+  const submitted=s?.status==='submitted';
+  const auto=submitted&&t.kind==='test'&&s.auto!=null
+    ? {score:s.auto,max:s.total??maxOf(t),returnedAt:s.updatedAt,auto:true} : null;
+  const g=review&&((review.score!=null&&scoreFraction(review.score,resultMax(review,t))!==null)||(review.score==null&&review.feedback?.trim())||!linked)?review:auto;
+  if(g){
+    const ratio=scoreFraction(g.score,resultMax(g,t));
+    if(linked&&ratio!==null&&ratio<0.6)return{k:'revision',l:'На доработке',g};
+    return{k:'graded',l:g.auto?'Тест пройден':g.score==null&&linked?'Проверено без оценки':'Проверено',g};
+  }
+  if(submitted)return{k:'sub',l:S.grades[uid]?.[t.id]?.returnedAt?'Сдано повторно':'Сдано'};
   if(t.due&&t.due<today())return{k:'late',l:'Просрочено'};
   return{k:'todo',l:t.due?'Сдать до '+fmtDay(t.due):'Нужно сдать'};
 }
-const maxOf=t=>t.kind==='test'?testMax(t):t.max;
+function bundleStatus(tasks,uid){
+  const required=tasks.filter(requiredHomework);
+  if(!required.length)return '';
+  const count=required.filter(t=>taskCredit(status(t,uid).k)).length;
+  return count===required.length?'Комплект ДЗ зачтён':`Зачтено ${count} из ${required.length}`;
+}
 // v99 приписка к проценту выполнения
 const hwVerdict=pc=>pc>=90?['Шикарно!','var(--bio)']:pc>=85?['Хорошо','var(--bio)']:pc>=80?['Хорошо, но надо лучше','var(--bio)']:pc>=60?['Не ахти(','var(--chem)']:['Плохо, тема не закрыта','var(--accent)'];
 const hwPct=(score,max)=>score==null||score===''||!(Number(max)>0)||!isFinite(Number(score))?null:Math.round(Math.max(0,Math.min(1,Number(score)/Number(max)))*100);
@@ -1595,11 +1623,15 @@ function hwBonus(uid){const out=[];
     const pc=hwPct(own?g.score:sb.auto||0,maxOf(t)),col=pc==null?null:hwTier(pc),d=String((own?g.returnedAt:sb.updatedAt)||'').slice(0,10);
     if(col&&d>=HW_FROM)out.push({id:t.id,title:t.title||'Задание',pc,d,col})});
   return out.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.id<b.id?-1:1)}
-const hwPctHTML=(score,max,cls='')=>{const pc=hwPct(score,max);if(pc==null)return '';const[v,c]=hwVerdict(pc);
-  return `<div class="hwp ${cls}" style="--pc:${c}"><b>${pc}%</b><span><b>${v}</b><small>${esc(+(+score).toFixed(1))} из ${esc(max)} ${plural(Number(max),'балла','баллов','баллов')}</small></span></div>`};
+const hwPctHTML=(score,max,cls='')=>{
+  const ratio=scoreFraction(score,max);
+  if(ratio===null)return '';
+  const pc=100*ratio,[verdict,color]=hwVerdict(pc);
+  return `<div class="hwp ${cls}" style="--pc:${color}"><b>${pctText(pc)}%</b><span><b>${verdict}</b><small>${esc(score)} из ${esc(max)} ${plural(Number(max),'балла','баллов','баллов')}</small></span></div>`;
+};
 const markHTML=(g,max,cls='')=>g&&g.score!=null?`<span class="mark ${cls}">${esc(g.score)}${max?`<small>из ${esc(max)}</small>`:''}</span>`:'';
 function pending(){const out=[];if(!T())return out;
-  S.tasks.forEach(t=>{if(t.kind==='material'||t.kind==='test')return;(t.to||[]).forEach(uid=>{if(status(t,uid).k==='sub')out.push({t,uid})})});return out}
+  S.tasks.forEach(t=>{if(t.kind==='material'||!publishedTask(t))return;(t.to||[]).forEach(uid=>{if(status(t,uid).k==='sub')out.push({t,uid})})});return out}
 
 /* ---------- spaced repetition (SM-2) ---------- */
 const NEW_PER_DAY=20;
@@ -1850,7 +1882,7 @@ function calendarHours(o){
 const occLabel=o=>[calendarHours(o),o.type==='due'?'ДЗ: '+o.task.title:o.ev.title+(o.type==='ev'&&evFiles(o.ev,o.key).length?' 📎':'')].filter(Boolean).join(' ');
 function hwState(t){ // '' не сдано, done сдано, chk проверено, part часть класса сдала
   if(!t||t.kind==='material')return{c:''};
-  if(!T()){const k=status(t,meId()).k;return{c:k==='graded'?'done chk':k==='sub'?'done':''}}
+  if(!T()){const k=status(t,meId()).k;return{c:k==='graded'?'done chk':k==='sub'?'done':'',revision:k==='revision'}}
   const to=t.to||[];if(!to.length)return{c:''};
   const ks=to.map(u=>status(t,u).k),n=ks.filter(k=>k==='sub'||k==='graded').length;
   if(n===to.length)return{c:ks.every(k=>k==='graded')?'done chk':'done'};
@@ -1858,7 +1890,7 @@ function hwState(t){ // '' не сдано, done сдано, chk провере�
 }
 const hwCls=o=>{if(o.type!=='due')return'';const h=hwState(o.task);return h.c?' '+h.c:''};
 const hwN=o=>{if(o.type!=='due')return'';const h=hwState(o.task);return h.n?` data-n="${h.n}"`:''};
-const hwTip=o=>{if(o.type!=='due')return'';const h=hwState(o.task);return /chk/.test(h.c)?(T()?' (все проверены)':' (проверено)'):/done/.test(h.c)?(T()?' (все сдали)':' (сдано)'):h.n?` (сдали ${h.n})`:''};
+const hwTip=o=>{if(o.type!=='due')return'';const h=hwState(o.task);return h.revision?' (на доработке)':/chk/.test(h.c)?(T()?' (все проверены)':' (проверено)'):/done/.test(h.c)?(T()?' (все сдали)':' (сдано)'):h.n?` (сдали ${h.n})`:''};
 const occColor=o=>o.type==='due'?sc(o.task.subject):o.type==='mine'?'var(--other)':sc(o.ev.subject);
 function occAttrs(o){return o.type==='due'?`data-act="open" data-id="${o.task.id}"`:`data-act="occ" data-k="${o.type}" data-id="${o.ev.id}" data-d="${o.date}"${o.key?` data-occ="${o.key}"`:''}`}
 const evFiles=(ev,date)=>[...(ev.files||[]),...(((ev.ofiles||{})[date])||[])].filter(f=>f&&safeId(f.id));
@@ -1866,7 +1898,7 @@ const fileIcon=f=>/pdf/i.test(f.type||'')||/\.pdf$/i.test(f.name||'')?'📄':/^i
 const pillsHTML=fs=>fs.map(f=>`<a class="fpill" href="_blob/${f.id}" data-fid="${f.id}" data-fn="${esc(f.name||'файл')}" data-ft="${esc(f.type||'')}" target="_blank" rel="noopener" title="${esc(f.name||'файл')}">${fileIcon(f)} ${esc(f.name||'файл')}</a>`).join('');
 // A one-off lesson keeps its homework when its calendar date changes.
 // Weekly series still match the exact occurrence.
-const lessonTasks=(ev,date)=>myTasks().filter(t=>t.kind!=='material'&&t.lesson?.eventId===ev.id&&(ev.repeat!=='weekly'||t.lesson.date===date));
+const lessonTasks=(ev,date)=>myTasks().filter(t=>t.kind!=='material'&&publishedTask(t)&&t.lesson?.eventId===ev.id&&occurrenceKey(ev,t.lesson.date)===date);
 function myRsvp(uid,evId,date){return(((S.rsvp[uid]||{})[evId]||{}).occ||{})[date]}
 const RS={yes:'Приду',late:'Опоздаю',no:'Не смогу'};
 const lessonTitleKey=title=>String(title||'').trim().replace(/\s+/g,' ').toLowerCase();
@@ -1933,7 +1965,7 @@ function navHTML(){
   const dueCards=T()?0:myDecks().reduce((s,d)=>{const st=deckStats(d,(S.srs[meId()]||{})[d.id]);return s+st.due+st.newToday},0);
   const items=T()
     ?[['home','Главная',pending().length],['sum','Сводка',sumAlerts()],['cal','Расписание'],['track','Трекер'],['tasks','Задания'],['cards','Карточки'],['bio','Биовиз'],['journal','Журнал'],['people','Ученицы']]
-    :[['home','Главная'],['cal','Расписание'],['track','Трекер',tkLate(meId())],['tasks','Задания',myTasks().filter(t=>['todo','late'].includes(status(t,meId()).k)).length],['cards','Карточки',dueCards],...(forestOn()?[['forest','Лес']]:[]),['bio','Биовиз'],['marks','Журнал',errPile(meId()).length+bvPile(meId()).length]];
+    :[['home','Главная'],['cal','Расписание'],['track','Трекер',tkLate(meId())],['tasks','Задания',myTasks().filter(t=>actionNeeded(status(t,meId()).k)).length],['cards','Карточки',dueCards],...(forestOn()?[['forest','Лес']]:[]),['bio','Биовиз'],['marks','Журнал',errPile(meId()).length+bvPile(meId()).length]];
   const cur=S.view==='task'?'tasks':['deck','review','stview'].includes(S.view)?'cards':S.view==='fix'?'marks':S.view;
   const kb=/Mac|iPhone|iPad/.test(navigator.platform||'')?'⌥':'Alt+';
   return items.map(([v,l,n],i)=>`<button data-act="go" data-v="${v}" aria-current="${cur===v}" aria-label="${l}${n?`, ${n}`:''}" title="${l}${i<9?` (${kb}${i+1})`:''}"><span class="ni" aria-hidden="true"><svg viewBox="0 0 24 24">${IC[v]}</svg></span><span class="nl">${l}</span>${n?`<span class="badge">${n}</span>`:''}</button>`).join('');
@@ -1946,7 +1978,7 @@ function forestDue(t){
 /* срок рядом с заданием: близкий или прошедший цветной меткой, дальний обычным текстом */
 function dueTag(t){
   const d=diffDays(today(),t.due),plain=` <span class="muted small">до ${fmtDay(t.due)}</span>`;
-  const open=T()?(t.to||[]).some(u=>['todo','late'].includes(status(t,u).k)):!ownAsg(t)&&['todo','late'].includes(status(t,meId()).k);
+  const open=T()?(t.to||[]).some(u=>actionNeeded(status(t,u).k)):!ownAsg(t)&&actionNeeded(status(t,meId()).k);
   if(!open||d>3||(d<0&&(T()||forestDue(t))))return plain;
   const dn=n=>`${n} ${plural(n,'день','дня','дней')}`;
   const[c,l]=d<0?['late','просрочено на '+dn(-d)]:d===0?['now','сдать сегодня']:d===1?['soon','сдать завтра']:['soon','через '+dn(d)];
@@ -1956,10 +1988,10 @@ function taskRow(t,fu){
   const kindL=t.kind==='test'?'Тест':t.kind==='material'?'Материал':'';
   if(T()){
     if(t.kind==='material')right=`<span class="st">Материал</span>`;
-    else if(fu){const s=status(t,fu);right=s.k==='graded'&&s.g.score!=null?markHTML(s.g,maxOf(t),'sm'):`<span class="st ${s.k}">${esc(s.k==='todo'?'Не сдано':s.l)}</span>`}
-    else{const to=t.to||[];const done=to.filter(u=>['sub','graded'].includes(status(t,u).k)).length;right=`<span class="st">${done} из ${to.length} сдали</span>`}
+    else if(fu){const s=status(t,fu);right=s.k==='graded'&&s.g.score!=null?markHTML(s.g,resultMax(s.g,t),'sm'):`<span class="st ${s.k}">${esc(s.k==='todo'?'Не сдано':s.l)}</span>`}
+    else{const to=t.to||[];const done=to.filter(u=>handedIn(status(t,u).k)).length;right=`<span class="st">${done} из ${to.length} сдали</span>`}
   }else if(ownAsg(t))right=`<span class="st">для: ${toNames(t)}</span>`;
-  else{const s=status(t,meId()),nr=t.due&&['todo','late'].includes(s.k)&&diffDays(today(),t.due)<=3&&!forestDue(t);right=s.k==='graded'&&s.g.score!=null?markHTML(s.g,maxOf(t),'sm'):`<span class="st ${s.k}">${esc(nr?'Не сдано':s.l)}</span>`}
+  else{const s=status(t,meId()),nr=t.due&&['todo','late'].includes(s.k)&&diffDays(today(),t.due)<=3&&!forestDue(t);right=s.k==='graded'&&s.g.score!=null?markHTML(s.g,resultMax(s.g,t),'sm'):`<span class="st ${s.k}">${esc(nr?'Не сдано':s.l)}</span>`}
   return `<button class="item trow" style="--c:${sc(t.subject)}" data-act="open" data-id="${t.id}"><span class="grow"><span class="t">${esc(t.title)}</span><br>${subj(t.subject)}${byTag(t)}${kindL&&t.kind!=='material'?` <span class="muted small">${kindL}</span>`:''}${t.due&&t.kind!=='material'?dueTag(t):''}</span>${right}</button>`;
 }
 function postsHTML(){
@@ -1972,7 +2004,7 @@ function agendaList(list,empty){
   const HWI='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>';
   const CKI='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
   const hw=o=>{const t=o.task;let stt='';
-    if(T()){const to=t.to||[];if(to.length){const done=to.filter(u=>['sub','graded'].includes(status(t,u).k)).length;stt=`<span class="st ${done===to.length?'graded':''}">${done} из ${to.length}</span>`}}
+    if(T()){const to=t.to||[];if(to.length){const done=to.filter(u=>handedIn(status(t,u).k)).length;stt=`<span class="st ${done===to.length?'graded':''}">${done} из ${to.length}</span>`}}
     else{const x=status(t,meId());stt=`<span class="st ${x.k}">${x.k==='todo'?'Не сдано':esc(x.l)}</span>`}
     const h=hwState(t),dn=/done/.test(h.c),ck=/chk/.test(h.c);
     return `<button class="hw${dn?' done':''}" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="ico">${dn?CKI:HWI}</span><span class="grow"><span class="k">${t.kind==='test'?'Тест':'Домашка'} · ${dn?(T()?(ck?'все проверены':'все сдали'):(ck?'проверено':'сдано')):'срок сдачи'}</span><span class="t">${esc(t.title)}</span></span>${stt}</button>`};
@@ -2006,7 +2038,7 @@ function homeHTML(){
   <div class="row"><button class="btn" data-act="bvopen" data-m="viz">Визуализации</button><button class="btn ghost" data-act="bvopen" data-m="ege">Задания ЕГЭ</button><button class="btn ghost" data-act="bvopen" data-m="ol">Олимпиады</button></div></div></section>
     <section class="sheet" style="margin-top:16px"><h2>Объявления</h2>${postsHTML()}</section>`;
   }
-  const todo=myTasks().filter(t=>['todo','late'].includes(status(t,meId()).k)).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
+  const todo=myTasks().filter(t=>actionNeeded(status(t,meId()).k)).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
   const cards=myDecks().reduce((s,d)=>{const st=deckStats(d,(S.srs[meId()]||{})[d.id]);return s+st.due+st.newToday},0);
   const late=todo.filter(t=>status(t,meId()).k==='late').length,errs=errPile(meId()).length+(typeof bvPile==='function'?bvPile(meId()).length:0);
   return `<section class="hero"><div><span class="hk">${esc(heroKick())}</span><h1>${heroGreet()}, ${esc(S.myLabel||'')}!</h1>
@@ -2168,6 +2200,7 @@ function tasksHTML() {
     ['materials','Материалы',tasks.filter(t=>t.kind==='material').sort(recent)]
   ]:[
     ['active','Нужно сдать',tasks.filter(t=>['todo','late'].includes(status(t,meId()).k)).sort(deadline)],
+    ['revision','На доработке',tasks.filter(t=>status(t,meId()).k==='revision').sort(deadline)],
     ['submitted','На проверке',tasks.filter(t=>status(t,meId()).k==='sub').sort(recent)],
     ['graded','Проверено',tasks.filter(t=>status(t,meId()).k==='graded').sort(recent)],
     ['materials','Материалы',tasks.filter(t=>status(t,meId()).k==='mat').sort(recent)]
@@ -2205,15 +2238,31 @@ function testBody(t,answers,reveal,keyPrefix,extra){
   }).join('');
 }
 
+function revisionHTML(t){
+  return `<section class="sheet"><h2>На доработке</h2><p>Для зачёта нужно набрать минимум 60%. ${t.kind==='test'?'Можно разобрать ответы и пройти тест заново.':'Можно исправить работу и отправить её снова.'}</p><button class="btn" data-act="retryattempt" data-id="${esc(t.id)}">${t.kind==='test'?'Пройти тест заново':'Исправить работу'}</button></section>`;
+}
+const historyButton=(t,uid)=>`<button class="btn ghost sm" data-act="attempthistory" data-id="${esc(t.id)}" data-uid="${esc(uid)}">История попыток</button>`;
+function attemptHistoryHTML(t,attempts){
+  if(!attempts.length)return '<p>Здесь появятся отправленные попытки и оценки.</p>';
+  return attempts.map(({submission:s,questions,reviews=[]},i)=>{
+    if(!s)return '';
+    const when=fmtTime(s.updatedAt),qs=questions||t.q;
+    const marks=reviews.map(g=>`<div class="row"><small>${fmtTime(g.returnedAt)}</small>${g.score==null?'Проверено без оценки':markHTML(g,resultMax(g,t),'sm')}</div>${g.feedback?`<div class="feedback">${fbHTML(g.feedback)}</div>`:''}`).join('');
+    const content=t.kind==='test'
+      ? `<div class="row"><small>Автопроверка</small>${markHTML({score:s.auto},s.total??maxOf(t),'sm')}</div>${Array.isArray(s.answers)?`<ol>${s.answers.map((answer,j)=>`<li>${esc(qs?.[j]?.text||'Вопрос '+(j+1))}<div class="answer">${esc((Array.isArray(answer)?answer.map(k=>qs?.[j]?.opts?.[k]??k).join(', '):qs?.[j]?.opts?.[answer]??answer)??'Без ответа')}</div></li>`).join('')}</ol>`:''}`
+      : `${s.text?`<div class="answer">${rich(s.text)}</div>`:''}${filesHTML(s.files)}${okUrl(s.link)?`<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.link)}</a>`:''}`;
+    return `<details class="sheet"${i===0?' open':''}><summary>Отправлено ${when}</summary>${content}${marks}</details>`;
+  }).join('');
+}
 function taskHTML(){
-  const t=S.tasks.find(x=>x.id===S.taskId);
+  const t=myTasks().find(x=>x.id===S.taskId)||S.tasks.find(x=>x.id===S.taskId&&ownAsg(x));
   if(!t)return `<button class="back" data-act="go" data-v="tasks">← К заданиям</button><div class="empty">Задание удалено или ещё загружается.</div>`;
   const links=(t.links||[]).filter(okUrl),max=maxOf(t);
-  const lessonEv=t.lesson&&S.events.find(e=>e.id===t.lesson.eventId);
+  const lessonEv=t.lesson&&visEvents().find(e=>e.id===t.lesson.eventId);
   let html=`<button class="back" data-act="go" data-v="tasks">← К заданиям</button>
   <section class="sheet"><div class="row" style="justify-content:space-between"><span>${subj(t.subject)}${byTag(t)}</span><span class="muted small">${t.kind==='material'?'Материал':(t.kind==='test'?'Тест с автопроверкой, ':'')+(t.kind==='material'?'':(t.due?'срок '+fmtDay(t.due)+(t.studySlot?.from?' · '+esc(calendarHours({type:'due',task:t,date:t.due})):''):'без срока'))}${max&&t.kind!=='material'?', максимум '+esc(max)+' б.':''}${t.kind==='test'&&t.time?', на время: '+t.time+' мин':''}</span></div>
   <h1 style="font:700 22px/1.25 var(--d);color:var(--ink);margin:10px 0 12px">${esc(t.title)}</h1>
-  ${lessonEv?`<p class="small"><button class="back" style="margin:0;color:var(--ink)" data-act="occ" data-k="ev" data-id="${lessonEv.id}" data-occ="${occurrenceKey(lessonEv,t.lesson.date)}">К занятию «${esc(lessonEv.title)}», ${fmtDay(occurrenceDay(lessonEv,t.lesson.date))}</button></p>`:''}
+  ${lessonEv?`<p class="small"><button class="back" style="margin:0;color:var(--ink)" data-act="occ" data-k="ev" data-id="${lessonEv.id}" data-occ="${occurrenceKey(lessonEv,t.lesson.date)}">К занятию «${esc(lessonEv.title)}», ${fmtDay(occurrenceDay(lessonEv,occurrenceKey(lessonEv,t.lesson.date)))}</button></p>`:''}
   ${t.body?`<div class="body">${rich(t.body)}</div>`:''}
   ${filesHTML(t.files)}
   ${links.length?`<div class="links" style="margin-top:12px">${links.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join('')}</div>`:''}
@@ -2231,24 +2280,23 @@ function taskHTML(){
     if(t.kind==='test')html+=analysisHTML(t);
     if(!to.length)return html+`<div class="empty">Задание никому не назначено. Нажмите «Изменить» и отметьте учениц.</div>`;
     return html+to.map(uid=>{
-      const s=(S.subs[uid]||{})[t.id],g=(S.grades[uid]||{})[t.id],st=status(t,uid),k=`${t.id}-${uid}`;
+      const s=S.subs[uid]?.[t.id],savedGrade=S.grades[uid]?.[t.id],g=currentGrade(savedGrade,s,lessonHomework(t)),st=status(t,uid),k=`${t.id}-${uid}`;
       const submitted=s&&s.status==='submitted';
-      if(context && submitted && S.grades[uid] && !context.submitted){context.submitted=s.updatedAt;context.returned=g?.returnedAt??null;}
+      if(context && submitted && S.grades[uid] && !context.submitted){context.submitted=s.updatedAt;context.returned=savedGrade?.returnedAt??null;}
       let ans='';
-      if(t.kind==='test')ans=submitted?`<div class="row" style="margin:8px 0">${markHTML({score:s.auto},max,'sm')}<span class="muted small">Автопроверка, ${fmtTime(s.updatedAt)}${s.startedAt?`, решала ${durLabel(s.startedAt,s.updatedAt)}`:''}</span><span class="grow"></span><button class="btn ghost sm" data-act="retake" data-id="${t.id}" data-uid="${uid}">Разрешить пересдачу</button></div><details class="ansd" data-k="tv-${t.id}-${uid}"><summary><span class="ansd-o">Открыть ответы ученицы</span><span class="ansd-c">Свернуть ответы ученицы</span> <span class="muted">· верно ${(t.q||[]).filter((q,i)=>checkQ(q,(s.answers||[])[i])).length} из ${(t.q||[]).length}</span></summary>${testBody(t,s.answers||[],true,'tv-'+uid)}</details>`:`<p class="muted small">${s&&s.startedAt?`Тест начат ${fmtTime(s.startedAt)}, ответы ещё не отправлены.`:'Тест ещё не пройден.'}</p>`;
-      else ans=submitted?`<div class="answer">${s.text?rich(s.text):(s.files&&s.files.length?'':'<span class="muted">Без текста</span>')}${filesHTML(s.files)}${okUrl(s.link)?`<div class="links"><a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.link)}</a></div>`:''}<div class="muted small" style="margin-top:6px">Сдано ${fmtTime(s.updatedAt)}</div></div>${annotRow(t,uid,s,g)}`:`<p class="muted small">Работа ещё не сдана${s&&s.status==='draft'?' (есть черновик)':''}.</p>`;
-      const tsc=g&&g.score!=null?g.score:(t.kind==='test'&&submitted?s.auto||0:null);
-      return `<section class="sheet"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(name(uid))}</h2><span class="st ${st.k}">${esc(st.l)}</span></div>${hwPctHTML(tsc,max,'sm')}${ans}
-      <div class="row" style="align-items:flex-start;margin-top:10px"><label style="width:130px">${t.kind==='test'?'Своя оценка':'Оценка'}${max?' из '+esc(max):''}<input id="sc-${k}" type="number" min="0" step="0.5" value="${esc(val('sc-'+k,g&&g.score!=null?g.score:''))}"></label>
+      if(t.kind==='test')ans=submitted?`<div class="row" style="margin:8px 0">${markHTML({score:s.auto},s.total??max,'sm')}<span class="muted small">Автопроверка, ${fmtTime(s.updatedAt)}${s.startedAt?`, решала ${durLabel(s.startedAt,s.updatedAt)}`:''}</span><span class="grow"></span><button class="btn ghost sm" data-act="retake" data-id="${t.id}" data-uid="${uid}">Разрешить пересдачу</button></div><details class="ansd" data-k="tv-${t.id}-${uid}"><summary><span class="ansd-o">Открыть ответы ученицы</span><span class="ansd-c">Свернуть ответы ученицы</span> <span class="muted">· верно ${(t.q||[]).filter((q,i)=>checkQ(q,(s.answers||[])[i])).length} из ${(t.q||[]).length}</span></summary>${testBody(t,s.answers||[],true,'tv-'+uid)}</details>`:`<p class="muted small">${s&&s.startedAt?`Тест начат ${fmtTime(s.startedAt)}, ответы ещё не отправлены.`:'Тест ещё не пройден.'}</p>`;
+      else ans=submitted?`<div class="answer">${s.text?rich(s.text):(s.files&&s.files.length?'':'<span class="muted">Без текста</span>')}${filesHTML(s.files)}${okUrl(s.link)?`<div class="links"><a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.link)}</a></div>`:''}<div class="muted small" style="margin-top:6px">Сдано ${fmtTime(s.updatedAt)}</div></div>${annotRow(t,uid,s,savedGrade)}`:`<p class="muted small">Работа ещё не сдана${s&&s.status==='draft'?' (есть черновик)':''}.</p>`;
+      const tsc=st.g?.score,assessedMax=resultMax(st.g,t);
+      return `<section class="sheet"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(name(uid))}</h2><span class="st ${st.k}">${esc(st.l)}</span></div>${hwPctHTML(tsc,assessedMax,'sm')}${ans}${historyButton(t,uid)}
+      <div class="row" style="align-items:flex-start;margin-top:10px"><label style="width:130px">${t.kind==='test'?'Своя оценка':'Оценка'}${assessedMax?' из '+esc(assessedMax):''}<input id="sc-${k}" type="number" min="0" step="any" value="${esc(val('sc-'+k,g&&g.score!=null?g.score:''))}"></label>
       <label class="grow">Комментарий<textarea id="fb-${k}" rows="2">${esc(val('fb-'+k,g?g.feedback:''))}</textarea></label></div>
-      <div class="actions">${g?`<span class="muted small" style="margin-right:auto;align-self:center">Возвращено ${fmtTime(g.returnedAt)}</span>`:''}<button class="btn sm" ${context && !context.submitted?'disabled':''} data-act="grade" data-id="${t.id}" data-uid="${uid}">${context&&st.k==='sub'?'Вернуть и перейти дальше':g?'Обновить оценку':'Вернуть с оценкой'}</button></div></section>`}).join('');
+      <div class="actions">${g?`<span class="muted small" style="margin-right:auto;align-self:center">Возвращено ${fmtTime(g.returnedAt)}</span>`:''}<button class="btn sm" ${(lessonHomework(t)||context)&&!submitted?'disabled':''} data-act="grade" data-id="${t.id}" data-uid="${uid}">${context&&st.k==='sub'?'Вернуть и перейти дальше':g?'Обновить проверку':'Вернуть работу'}</button></div></section>`}).join('');
   }
   const uid=meId(),s=(S.subs[uid]||{})[t.id],st=status(t,uid),g=st.g;
   const submitted=s&&s.status==='submitted';
   if(t.kind==='test'){
     if(submitted){
-      const tg=(S.grades[uid]||{})[t.id];
-      html+=resultHTML(t,s,tg)+`<details class="sheet rs-all" data-k="rsall-${t.id}"><summary>Весь разбор: ${(t.q||[]).length} ${plural((t.q||[]).length,'задание','задания','заданий')}</summary>${testBody(t,s.answers||[],true,'r',(q,i,ok)=>ok?'':`<div style="margin-top:8px">${cardBtn(t,i)}</div>`)}</details>`;
+      html+=resultHTML(t,s,st.g)+`<details class="sheet rs-all" data-k="rsall-${t.id}"><summary>Весь разбор: ${(t.q||[]).length} ${plural((t.q||[]).length,'задание','задания','заданий')}</summary>${testBody(t,s.answers||[],true,'r',(q,i,ok)=>ok?'':`<div style="margin-top:8px">${cardBtn(t,i)}</div>`)}</details>`;
     }else{
       const tl=Number(t.time)||0;
       if(tl&&!(s&&s.startedAt)){
@@ -2262,14 +2310,14 @@ function taskHTML(){
         <section class="sheet"><h2>Тест</h2><p class="muted small">Отправить ответы можно один раз, проверка мгновенная.</p>${svHTML(t.id,s)}${quizNav(t)}${testBody(t,null,false,'ta-'+t.id)}<div class="actions"><button class="btn" data-act="submittest" data-id="${t.id}">Отправить ответы</button></div></section>`;
       }
     }
-    return html;
+    return html+(st.k==='revision'?revisionHTML(t):'')+`<div class="actions">${historyButton(t,uid)}</div>`;
   }
-  if(g&&g.returnedAt)html+=`<section class="sheet"><h2>Проверено ${fmtTime(g.returnedAt)}</h2>${hwPctHTML(g.score,max)}<div class="row" style="align-items:flex-start">${markHTML(g,max)}${g.feedback?`<div class="feedback grow">${fbHTML(g.feedback)}</div>`:''}</div></section>`;
+  if(g&&g.returnedAt)html+=`<section class="sheet"><h2>${g.score==null?'Проверено без оценки':'Проверено'} ${fmtTime(g.returnedAt)}</h2>${hwPctHTML(g.score,resultMax(g,t))}<div class="row" style="align-items:flex-start">${markHTML(g,resultMax(g,t))}${g.feedback?`<div class="feedback grow">${fbHTML(g.feedback)}</div>`:''}</div></section>`;
   const notes=((S.grades[uid]||{})[t.id]||{}).notes||[];
   if(notes.length)html+=`<section class="sheet notes"><h2>Пометки учителя</h2><p class="muted small" style="margin-top:-6px">Нажмите на фото, чтобы рассмотреть.</p>${filesHTML(notes)}</section>`;
   html+=`<section class="sheet"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Моя работа</h2><span class="st ${st.k}">${esc(st.l)}</span></div>`;
-  if(submitted&&st.k!=='graded'){
-    html+=`<div class="answer">${s.text?rich(s.text):(s.files&&s.files.length?'':'<span class="muted">Без текста</span>')}${filesHTML(s.files)}${okUrl(s.link)?`<div class="links"><a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.link)}</a></div>`:''}</div><div class="actions"><button class="btn ghost sm" data-act="unsubmit" data-id="${t.id}">Отменить сдачу</button></div>`;
+  if(submitted&&(lessonHomework(t)||st.k!=='graded')){
+    html+=`<div class="answer">${s.text?rich(s.text):(s.files&&s.files.length?'':'<span class="muted">Без текста</span>')}${filesHTML(s.files)}${okUrl(s.link)?`<div class="links"><a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.link)}</a></div>`:''}</div><div class="actions">${st.k==='sub'? `<button class="btn ghost sm" data-act="unsubmit" data-id="${t.id}">Отменить сдачу</button>` : ''}</div>`;
   }else{
     hwLocal(t.id);
     html+=`<label style="margin-top:12px">Ответ<textarea id="ans-${t.id}" rows="7" placeholder="Напиши ответ здесь">${esc(val('ans-'+t.id,s?s.text:''))}</textarea></label>
@@ -2277,7 +2325,7 @@ function taskHTML(){
     <label>Или ссылка на файл (Google Диск, Яндекс Диск)<input id="lnk-${t.id}" type="url" placeholder="https://" value="${esc(val('lnk-'+t.id,s?s.link:''))}"></label>
     ${svHTML(t.id,s)}<div class="actions"><button class="btn ghost" data-act="draft" data-id="${t.id}">Сохранить черновик</button><button class="btn" data-act="submit" data-id="${t.id}">${st.k==='graded'?'Сдать заново':'Сдать работу'}</button></div>`;
   }
-  return html+`</section>`;
+  return html+`</section>`+(st.k==='revision'?revisionHTML(t):'')+`<div class="actions">${historyButton(t,uid)}</div>`;
 }
 
 function deckMark(subject, own){
@@ -2403,23 +2451,25 @@ function learningJournal(teacher){
       rows.push({person,task,state,day:String(at).slice(0,10)});
     }
   }
-  const graded=rows.filter(x=>x.state.k==='graded');
-  const scores=graded.map(x=>hwPct(x.state.g?.score,maxOf(x.task))).filter(x=>x!==null);
+  const graded=rows.filter(x=>taskCredit(x.state.k));
+  const assessed=rows.filter(x=>x.state.g);
+  const scores=assessed.map(x=>hwPct(x.state.g.score,resultMax(x.state.g,x.task))).filter(x=>x!==null);
   const average=scores.length?Math.round(scores.reduce((a,b)=>a+b,0)/scores.length)+'%':'—';
   const tab=S.journalTab==='mistakes'?'mistakes':'works';
-  const opts=teacher?[['all','Все статусы'],['sub','На проверке'],['graded','Проверено'],['late','Просрочено'],['todo','Назначено']]:[['all','Все результаты'],['graded','Проверено'],['sub','На проверке']];
+  const opts=teacher?[['all','Все статусы'],['sub','На проверке'],['graded','Зачтено'],['revision','На доработке'],['late','Просрочено'],['todo','Назначено']]:[['all','Все результаты'],['graded','Зачтено'],['revision','На доработке'],['sub','На проверке']];
   const filter=opts.some(([v])=>v===S.journalStatus)?S.journalStatus:'all';
-  const scope=teacher?rows:rows.filter(x=>['graded','sub'].includes(x.state.k));
+  const scope=teacher?rows:rows.filter(x=>handedIn(x.state.k));
   const matches=scope.filter(x=>filter==='all'||x.state.k===filter).sort((a,b)=>b.day.localeCompare(a.day)||a.task.title.localeCompare(b.task.title,'ru')||a.person.id.localeCompare(b.person.id));
   const pageSize=16,pages=Math.max(1,Math.ceil(matches.length/pageSize)),page=Math.min(pages-1,Math.max(0,S.journalPage||0));
   const personPicker=teacher&&people.length?`<label class="jr-select">Ученица<select id="jr-person"><option value="">Все ученицы</option>${people.map(p=>`<option value="${esc(p.id)}"${selected===p.id?' selected':''}>${esc(p.label||'Без имени')}</option>`).join('')}</select></label>`:'';
   const statusPicker=`<label class="jr-select">Статус<select id="jr-status">${opts.map(([v,label])=>`<option value="${v}"${v===filter?' selected':''}>${label}</option>`).join('')}</select></label>`;
-  const stats=`<dl class="jr-stats"><div><dt>Проверено работ</dt><dd>${graded.length}</dd></div><div><dt>На проверке</dt><dd>${rows.filter(x=>x.state.k==='sub').length}</dd></div><div><dt>Средний результат</dt><dd>${average}</dd></div></dl>`;
+  const stats=`<dl class="jr-stats"><div><dt>Зачтено работ</dt><dd>${graded.length}</dd></div><div><dt>На проверке</dt><dd>${rows.filter(x=>x.state.k==='sub').length}</dd></div><div><dt>Средний результат</dt><dd>${average}</dd></div></dl>`;
   const list=matches.slice(pageSize*page,pageSize*(page+1)).map(({task,person,state,day})=>{
-    const result=state.k==='graded'&&state.g?.score!=null?String(state.g.score)+(maxOf(task)?' / '+maxOf(task):''):'';
+    const max=resultMax(state.g,task);
+    const result=state.g?.score!=null?String(state.g.score)+(max?' / '+max:''):'';
     const note=!teacher&&state.g?.feedback?short(String(state.g.feedback).replace(/\*\*/g,''),115):'';
-    const stateName={graded:'Проверено',sub:'На проверке',late:'Просрочено',todo:'Назначено'}[state.k]||state.l;
-    const action=teacher&&(state.k==='graded'||state.k==='sub')?`data-act="openanswer" data-uid="${esc(person.id)}"`:'data-act="open"';
+    const stateName={graded:state.l,revision:'На доработке',sub:'На проверке',late:'Просрочено',todo:'Назначено'}[state.k]||state.l;
+    const action=teacher&&handedIn(state.k)?`data-act="openanswer" data-uid="${esc(person.id)}"`:'data-act="open"';
     return `<button class="jr-entry" ${action} data-id="${esc(task.id)}" style="--subject:${sc(task.subject)}"><span class="jr-work"><strong>${esc(task.title)}</strong><small>${esc(SUBJ[task.subject]?.n||'Другой предмет')}${teacher&&!selected?' · '+esc(person.label||'Без имени'):''}${day?' · '+esc(fmtDay(day)):''}</small>${note?`<span class="jr-note">${esc(note)}</span>`:''}</span><span class="jr-grade"><span class="jr-state ${state.k}">${stateName}</span>${result?`<b>${esc(result)}</b>`:''}</span><span aria-hidden="true" class="jr-next">›</span></button>`;
   }).join('');
   const pager=pages>1?`<div class="jr-pager"><button class="btn ghost sm" data-act="journalpage" data-n="${page-1}" ${page===0?'disabled':''}>Назад</button><span>${page+1} из ${pages}</span><button class="btn ghost sm" data-act="journalpage" data-n="${page+1}" ${page+1===pages?'disabled':''}>Далее</button></div>`:'';
@@ -2821,36 +2871,74 @@ function fixHTML(){
   ${st&&st.res==='bad'&&st.key===k?'<div class="verdict bad">Неверно. Попробуйте ещё раз</div>':''}
   <div class="actions"><span style="margin-right:auto">${cardBtn(it.t,it.i)}</span>${pile.length>1?'<button class="btn ghost" data-act="fixskip">Пропустить</button>':''}<button class="btn" data-act="fixcheck">Проверить</button></div></section>`;
 }
-async function submitTest(id,force,source){
-  const t=S.tasks.find(x=>x.id===id);if(!t)return;
-  const uid=meId(),old=(S.subs[uid]||{})[t.id];if(old&&old.status==='submitted')return;
-  const pre='ta-'+t.id,answers=(t.q||[]).map((q,i)=>{const v=val(`${pre}-${i}`,'');return q.t==='text'?v:q.t==='single'?(v===''?null:Number(v)):(v?String(v).split(',').filter(Boolean).map(Number):[])});
-  const empty=answers.filter(a=>a==null||String(a).trim()==='').length;
-  if(!force && empty){
-    const missing=answers.flatMap((a,i)=>a==null || String(a).trim()===''?[i]:[]);
-    if(S.view==='task' ? !await confirmQuiz(missing) : !await askConfirm('Без ответа: '+empty+'. Всё равно отправить?','Отправить'))return;
-  }
-  if((S.subs[uid]||{})[id]?.status==='submitted')return;
-  const auto=(t.q||[]).reduce((sum,q,i)=>sum+(checkQ(q,answers[i])?(q.pts||1):0),0);
-  const d={answers,auto,total:testMax(t),status:'submitted',updatedAt:now()};if(old&&old.startedAt)d.startedAt=old.startedAt;
-  if(draftTask&&draftTask.id===t.id){clearTimeout(draftT);draftTask=null}
-  await finishDraft(t.id);
-  try{await writeSubmission(uid,t.id,d,source)}catch(e){autoSub.delete(t.id);return fail(e)}
-  hwClear(t.id);
-  S.resAnim=S.resAnim||{};S.resAnim[t.id]=Date.now();S.resSel=null;S.resTask=t.id;
-  (t.q||[]).forEach((q,i)=>delete S.fv[`${pre}-${i}`]);if(S.view==='task')window.scrollTo(0,0);
-  const wrong=(t.q||[]).filter((q,i)=>!checkQ(q,answers[i])).length;
-  render();
-  toast((force?'Время вышло, ответы отправлены. ':'')+`Результат: ${auto} из ${testMax(t)}`+(wrong?`. Ошибки (${wrong}) попали в стопку в «Журнале»`:''));
+function submitTest(id,force){
+  return submitOnce(id,async()=>{
+    const t=myTasks().find(x=>x.id===id),uid=meId(),old=S.subs[uid]?.[id];
+    if(!t||old?.status==='submitted')return;
+    hwLocal(id);
+    if(old?.draft)for(const [key,value] of Object.entries(old.draft))if(!(key in S.fv))S.fv[key]=value;
+    const pre='ta-'+id,answers=(t.q||[]).map((q,i)=>{
+      const value=val(`${pre}-${i}`,'');
+      if(q.t==='text')return value;
+      if(q.t==='single')return value===''?null:Number(value);
+      return value?String(value).split(',').filter(Boolean).map(Number):[];
+    });
+    const missing=answers.flatMap((answer,i)=>answer==null||String(answer).trim()===''?[i]:[]);
+    if(!force&&missing.length){
+      if(S.view==='task'?!await confirmQuiz(missing):!await askConfirm('Без ответа: '+missing.length+'. Всё равно отправить?','Отправить'))return;
+    }
+    await finishDraft(id);
+    if(S.subs[uid]?.[id]?.status==='submitted')return;
+    const data={answers,status:'submitted',updatedAt:now()};
+    const startedAt=S.subs[uid]?.[id]?.startedAt;
+    if(startedAt)data.startedAt=startedAt;
+    let saved;
+    try{saved=await writeSubmission(uid,id,data);}
+    catch(e){return submissionFailed(e);}
+    hwClear(id);
+    S.resAnim=S.resAnim||{};S.resAnim[id]=Date.now();S.resSel=null;S.resTask=id;
+    for(const key of Object.keys(S.fv))if(key.startsWith(pre+'-'))delete S.fv[key];
+    if(S.view==='task'&&S.taskId===id)window.scrollTo(0,0);
+    render();
+    toast((force?'Время вышло, ответы отправлены. ':'')+(saved.auto==null?'Ответы отправлены':`Результат: ${saved.auto} из ${saved.total}`));
+  }).finally(()=>{
+    if(!force||S.subs[meId()]?.[id]?.status==='submitted')return;
+    const started=autoSub.get(id);
+    setTimeout(()=>{if(autoSub.get(id)===started)autoSub.delete(id);},8000);
+  });
 }
-const autoSub=new Set();
+function submissionFailed(e){
+  if(e.message?.includes('attempt changed')){
+    void PHCLOUD.sync();
+    return toast('Попытка изменилась на другом устройстве. После обновления можно продолжить с сохранённого состояния.',6000);
+  }
+  fail(e);
+}
+const autoSub=new Map();
 const fmtLeft=ms=>{ms=Math.max(0,ms);const m=Math.floor(ms/60000),x=Math.floor(ms%60000/1000);return `${m}:${String(x).padStart(2,'0')}`};
 const durLabel=(a,b)=>{const m=Math.max(1,Math.round((Date.parse(b)-Date.parse(a))/60000));return m<60?`${m} мин`:`${Math.floor(m/60)} ч ${m%60} мин`};
-setInterval(()=>{document.querySelectorAll('.timer[data-end]').forEach(el=>{
-  const left=Number(el.dataset.end)-Date.now(),tot=Number(el.dataset.total)||1;
-  el.querySelector('.tval').textContent=fmtLeft(left);el.querySelector('.tfill').style.width=Math.max(0,Math.min(100,left/tot*100))+'%';
-  el.classList.toggle('low',left<60000);el.classList.toggle('mid',left>=60000&&left<tot*.25);
-  if(left<=0&&!autoSub.has(el.dataset.id)){autoSub.add(el.dataset.id);submitTest(el.dataset.id,true)}})},500);
+function submitExpiredTests(at){
+  if(T()||!S.joined||!S.subs[meId()])return;
+  for(const task of myTasks()){
+    if(task.kind!=='test'||!task.time||submitting.has(task.id))continue;
+    const sub=S.subs[meId()][task.id];
+    if(sub?.status!=='draft'||!sub.startedAt||autoSub.get(task.id)===sub.startedAt)continue;
+    const end=Date.parse(sub.startedAt)+task.time*60000;
+    if(end<=at){
+      autoSub.set(task.id,sub.startedAt);
+      void submitTest(task.id,true);
+    }
+  }
+}
+setInterval(()=>{
+  const at=Date.now();
+  document.querySelectorAll('.timer[data-end]').forEach(el=>{
+    const left=Number(el.dataset.end)-at,tot=Number(el.dataset.total)||1;
+    el.querySelector('.tval').textContent=fmtLeft(left);el.querySelector('.tfill').style.width=Math.max(0,Math.min(100,left/tot*100))+'%';
+    el.classList.toggle('low',left<60000);el.classList.toggle('mid',left>=60000&&left<tot*.25);
+  });
+  submitExpiredTests(at);
+},500);
 /* autosave of unfinished work: every test (timed or not) and the homework answer.
    Kept in localStorage (hwd:<uid>:<task>) at once and on the server 1.2 s after typing; after a refused write the
    server part pauses 10 min so it never loops. Restored by hwLocal() into S.fv before the form is drawn. */
@@ -2901,7 +2989,7 @@ function draftSave(){
   if(t.kind==='test')p=s?ref.update({draft:f}):ref.set({status:'draft',draft:f,updatedAt:now()});
   else if(s&&s.status==='submitted'){SV[t.id]=null;return} // already handed in (resubmitting after a mark): keep it local, «Сдать заново» saves it
   else{const text=val('ans-'+t.id,s?s.text||'':''),link=val('lnk-'+t.id,s?s.link||'':'');
-    p=ref.set({text,link,files:(s&&s.files)||[],status:'draft',updatedAt:now(),...forestReceipt(s)})}
+    p=ref.set({text,link,files:(s&&s.files)||[],status:'draft',updatedAt:now()})}
   const write=p.then(()=>{draftFail=0;svSet(t.id,'ok')}).catch(bad);
   draftWrites.set(t.id,Promise.all([draftWrites.get(t.id),write]));
 }
@@ -3012,9 +3100,12 @@ function qState(q,a){
   if(q.t==='multi'&&Array.isArray(a)&&a.some(j=>(q.ans||[]).includes(j)))return 'part';
   return 'bad';
 }
-function resultHTML(t,s,tg){
+function resultHTML(t,s,grade){
   const qs=t.q||[],ans=s.answers||[],st=qs.map((q,i)=>qState(q,ans[i])),cnt={ok:0,part:0,bad:0,empty:0};st.forEach(x=>cnt[x]++);
-  const own=tg&&tg.score!=null,pts=own?Number(tg.score):(s.auto||0),max=testMax(t)||1,p=Math.max(0,Math.min(1,pts/max)),pc=Math.round(p*100),col=hwVerdict(pc)[1];
+  const own=grade&&!grade.auto,graded=grade?.score!=null;
+  const pts=graded?Number(grade.score):0,max=resultMax(grade,t);
+  const p=Math.max(0,Math.min(1,scoreFraction(grade?.score,max)??0)),pc=p*100,col=hwVerdict(pc)[1];
+  const tg=own?grade:null;
   S.rsShown=S.rsShown||{};const t0=(S.resAnim||{})[t.id],anim=!!t0&&Date.now()-t0<4000&&!S.rsShown[t.id];if(anim)S.rsShown[t.id]=1;
   const d=ms=>anim?`animation-delay:${ms}ms;`:'',now0=Date.now();
   const num=(v,ms,suf='')=>anim?`<b data-count="${v}" data-t0="${now0+ms}" data-suf="${suf}">0${suf}</b>`:`<b>${v}${suf}</b>`;
@@ -3033,14 +3124,14 @@ function resultHTML(t,s,tg){
     det=`<div class="rs-det ${k}"><div class="rs-det-h"><span>Задание ${sel+1}</span><span class="st ${k==='ok'?'graded':k==='part'?'sub':'late'}">${{ok:'Верно',part:'Частично',bad:'Ошибка',empty:'Без ответа'}[k]}</span><button class="icon" data-act="rq" data-i="${sel}" aria-label="Закрыть">×</button></div>
     ${testBody({q:[q]},[ans[sel]],true,'rs',(qq,i,ok)=>ok?'':`<div style="margin-top:8px">${cardBtn(t,sel)}</div>`).replace('<span class="num">1</span>',`<span class="num">${sel+1}</span>`)}</div>`}
   const facts=[s.startedAt?`<span>⏱ <b>${durLabel(s.startedAt,s.updatedAt)}</b> на решение</span>`:'',`<span>🔥 <b>${best}</b> ${plural(best,'верное','верных','верных')} подряд</span>`,
-    delta!=null?`<span class="${delta>=0?'up':'down'}">${delta>=0?'▲':'▼'} <b>${delta>0?'+':''}${delta}%</b> к прошлому тесту</span>`:'',own?`<span>✎ оценку поставил учитель</span>`:''].filter(Boolean).join('');
+    delta!=null?`<span class="${delta>=0?'up':'down'}">${delta>=0?'▲':'▼'} <b>${delta>0?'+':''}${pctText(delta)}%</b> к прошлому тесту</span>`:'',own?`<span>✎ оценку поставил учитель</span>`:''].filter(Boolean).join('');
   const tg2=Object.entries(tags);
   const sig=esc(JSON.stringify([t.id,st,pts,max,sel,left,tg&&tg.feedback||'',delta,best]));
   return `<section class="sheet rs${anim?'':' still'}" data-sig="${sig}" style="--rc:${col}">
   <div class="rs-top"><div class="rs-ringw"><svg class="rs-ring" viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="74" class="rs-glass"/><circle cx="80" cy="80" r="${R}" class="rs-track"/><circle cx="80" cy="80" r="${R}" class="rs-pg" style="--c:${C};--off:${off};stroke-dasharray:${C};stroke-dashoffset:${off};${d(250)}" transform="rotate(-90 80 80)"/></svg>
-    <div class="rs-pct${pc>=100?' w3':''}">${num(pc,250,'%')}</div><div class="rs-conf">${conf}</div></div>
-    <div class="rs-sum"><div class="rs-pts" style="${d(200)}">${num(+pts.toFixed?+(+pts).toFixed(1):pts,250)} <span>из ${max}</span></div><div class="muted small">${plural(max,'балл','балла','баллов')}</div>
-    <div class="rs-v" style="${d(1500)}"><b>${V[0]}</b><span>${V[1]}</span></div></div></div>
+    <div class="rs-pct${pc>=100?' w3':''}">${graded?(Number.isInteger(pc)?num(pc,250,'%'):pctText(pc)+'%'):'—'}</div><div class="rs-conf">${conf}</div></div>
+    <div class="rs-sum"><div class="rs-pts" style="${d(200)}">${graded?`${Number.isInteger(pts)?num(pts,250):esc(pts)} <span>из ${esc(max)}</span>`:'Проверено без оценки'}</div><div class="muted small">${plural(max,'балл','балла','баллов')}</div>
+    <div class="rs-v" style="${d(1500)}"><b>${graded?V[0]:''}</b><span>${graded?V[1]:''}</span></div></div></div>
   <div class="rs-tiles">${tile('ok','✓','Верно',cnt.ok,500)}${tile('part','½','Частично',cnt.part,580)}${tile('bad','✗','Ошибки',cnt.bad,660)}${tile('empty','○','Без ответа',cnt.empty,740)}</div>
   ${facts?`<div class="rs-facts" style="${d(900)}">${facts}</div>`:''}
   <h3 class="rs-h">Задания</h3>
@@ -3070,7 +3161,7 @@ function sumRows(uid){
   const subj={};pcs.forEach(x=>{const k=x.t.subject||'other';(subj[k]=subj[k]||[]).push(x.pc)});
   const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null;
   const weak=tagStats(uid).filter(x=>x.n>=3&&x.ok/x.n<0.6).sort((a,b)=>a.ok/a.n-b.ok/b.n).slice(0,5);
-  return {ts,wait:by('sub'),late:by('late'),todo:by('todo'),graded:by('graded'),avg:avg(pcs.map(x=>x.pc)),subj:Object.entries(subj).map(([k,a])=>[k,avg(a),a.length]),weak}}
+  return {ts,wait:by('sub'),late:by('late'),todo:by('todo'),revision:by('revision'),graded:by('graded'),avg:avg(pcs.map(x=>x.pc)),subj:Object.entries(subj).map(([k,a])=>[k,avg(a),a.length]),weak}}
 function sumAlerts(){if(!T())return 0;return S.people.reduce((n,p)=>{const r=sumRows(p.id);return n+r.wait.length+r.late.length},0)}
 function sumHTML(){
   if(!T())return `<div class="empty">Сводка видна учителю.</div>`;
@@ -3078,7 +3169,7 @@ function sumHTML(){
   const pcC=pc=>pc==null?'var(--muted)':pc>=85?'var(--bio)':pc>=60?'var(--chem)':'var(--accent)';
   const cards=S.people.map(p=>{const r=sumRows(p.id);
     return `<section class="sheet sum-c"><div class="row" style="justify-content:space-between;align-items:baseline"><h2 style="margin:0">${esc(p.label||'Без имени')}</h2>${r.avg!=null?`<b class="sum-avg" style="--c:${pcC(r.avg)}">${r.avg}%</b>`:''}</div>
-      <div class="sum-k"><span><b>${r.ts.length}</b>задано</span><span><b>${r.graded.length}</b>проверено</span><span class="${r.wait.length?'on':''}"><b>${r.wait.length}</b>ждут проверки</span><span class="${r.late.length?'bad':''}"><b>${r.late.length}</b>просрочено</span><span><b>${r.todo.length}</b>в работе</span></div>
+      <div class="sum-k"><span><b>${r.ts.length}</b>задано</span><span><b>${r.graded.length}</b>зачтено</span><span class="${r.wait.length?'on':''}"><b>${r.wait.length}</b>ждут проверки</span><span class="${r.late.length?'bad':''}"><b>${r.late.length}</b>просрочено</span><span><b>${r.todo.length+r.revision.length}</b>в работе</span></div>
       ${r.subj.length?`<div class="sum-s">${r.subj.map(([k,a,n])=>`<span>${subj(k)} <b style="color:${pcC(a)}">${a}%</b> <small>${n} ${plural(n,'работа','работы','работ')}</small></span>`).join('')}</div>`:''}
       ${r.wait.length?`<h3>Ждут проверки</h3><div class="sum-ls">${r.wait.map(t=>link(t,p.id)).join('')}</div>`:''}
       ${r.late.length?`<h3>Просрочено</h3><div class="sum-ls">${r.late.map(link).join('')}</div>`:''}
@@ -3157,6 +3248,7 @@ function patchMain(M,html){
 }
 function draw(soft){
   checkLessonRoute();
+  refreshOccurrenceHomework();
   const a=document.activeElement,aid=a&&a.id;let ss,se;try{ss=a.selectionStart;se=a.selectionEnd}catch{}
   const sy=window.scrollY;
   $('#who').textContent=S.dual?'':T()?'Учитель':(S.mode==='student'&&S.joined?S.myLabel:'');
@@ -3168,11 +3260,12 @@ function draw(soft){
   const nav=navHTML();if(nav!==lastNav){$('#nav').innerHTML=nav;lastNav=nav}
   const M=$('#main');let html;DISH.main=true;DISH.m=0;try{html=forestBack()+mainHTML()}finally{DISH.main=false}
   // nothing changed on the page: leave the DOM alone, so images do not reload and nothing jumps or closes
-  if(html===lastMain&&M.childNodes.length){held=false;runCounters();ctRefresh();return}
+  if(html===lastMain&&M.childNodes.length){held=false;PhagiForest.sync?.(M,S.forest,forestRoutes);runCounters();ctRefresh();return}
   if(soft&&typingInMain()){held=true;return}
   held=false;lastMain=html;dSave(M);
   if(S.view!==lastView){lastView=S.view;M.classList.remove('vin');void M.offsetWidth;M.classList.add('vin');setTimeout(()=>M.classList.remove('vin'),320)}
   patchMain(M,html);
+  PhagiForest.sync?.(M,S.forest,forestRoutes);
   mountQuizNav();
   dRestore(M);
   if(aid){const e=document.getElementById(aid);if(e&&e!==document.activeElement&&!$('#dlg').open){e.focus({preventScroll:true});try{if(ss!=null)e.setSelectionRange(ss,se)}catch{}}}
@@ -3213,9 +3306,9 @@ function watch(uid){
   if(S.watched.has(uid))return;S.watched.add(uid);
   const db=S.db,map=q=>Object.fromEntries(q.docs.map(d=>[d.id,d.data()]));
   if(!T()&&uid===meId())S.forest=PhagiForestProgress.connect(db,uid,{
-    change:forestRefresh, reward:PhagiForest.reward, loaded:forestRecoverHomework
+    change:forestRefresh, reward:PhagiForest.reward
   });
-  db.collection('subs/'+uid+'/items').onSnapshot(q=>{S.subs[uid]=map(q);if(uid===meId())forestRecoverHomework();render(true)},err);
+  db.collection('subs/'+uid+'/items').onSnapshot(q=>{S.subs[uid]=map(q);render(true)},err);
   db.collection('srs/'+uid+'/meta').onSnapshot(q=>{const m=map(q),srv=m.streak||{days:{}};
     if(uid===meId()){mergeStreak(srv);markReady('streak',q)}else S.streak[uid]=srv;syncPeek();render(true)},err);
   if(T())db.collection('petri/'+uid+'/from').onSnapshot(q=>{S.peek[uid]=map(q);syncPeek();render(true)},err);
@@ -3919,6 +4012,27 @@ function openEventDialog(ev,preset={}){ // teacher: shared event; student: perso
   });
 }
 
+function occurrenceHomeworkHTML(ev,date,hw=lessonTasks(ev,date)){
+  const uid=meId(),summary=T()?'':bundleStatus(hw,uid);
+  const items=hw.map(t=>{
+    const state=T()?null:status(t,uid);
+    return `<div><button class="item" data-dact="hw" data-id="${esc(t.id)}"><span class="grow"><span class="t">${esc(t.title)}</span><br><span class="muted small">${t.due?'до '+fmtDay(t.due):'без срока'}</span></span>${state?`<span class="st ${state.k}">${esc(state.l)}</span>`:''}</button>${filesHTML(t.files)}</div>`;
+  }).join('');
+  return (summary?`<p class="small muted" data-homework-bundle>${summary}</p>`:'')+
+    (items?`<div class="list" style="margin-top:8px">${items}</div>`:'<p class="muted small" style="margin:6px 0 0">Пока не задано.</p>');
+}
+function refreshOccurrenceHomework(){
+  const target=$('#dlg[open] [data-lesson-homework]');
+  if(!target||!occCtx)return;
+  const ev=visEvents().find(e=>e.id===occCtx.ev.id);
+  if(!ev)return;
+  const html=occurrenceHomeworkHTML(ev,occCtx.date);
+  if(target._homeworkHTML===html)return;
+  const focused=target.contains(document.activeElement)?document.activeElement.dataset.id:null;
+  target._homeworkHTML=html;
+  target.innerHTML=html;
+  if(focused)target.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
+}
 function openOcc(k,id,date){
   if(k==='mine'){
     const ev=S.mine.find(e=>e.id===id);if(!ev)return;
@@ -3926,7 +4040,7 @@ function openOcc(k,id,date){
     <div class="actions"><button class="btn danger sm" data-dact="del">Удалить</button><button class="btn ghost sm" data-dact="edit">Изменить</button><button class="btn sm" data-dact="close">Закрыть</button></div>`,
     {close:closeDlg,edit:()=>openEventDialog(ev),del:async()=>{await S.db.doc(`data/users/${meId()}/${ev.id}`).delete();closeDlg();toast('Удалено')}});
   }
-  const ev=S.events.find(e=>e.id===id);if(!ev)return toast('Событие удалено');
+  const ev=visEvents().find(e=>e.id===id);if(!ev)return toast('Событие недоступно');
   date=occurrenceKey(ev,date);
   const visibleDay=occurrenceDay(ev,date);
   const cancel=ev.repeat==='weekly'&&(ev.skip||[]).includes(date),hw=lessonTasks(ev,date);
@@ -3942,7 +4056,7 @@ function openOcc(k,id,date){
     ${of.length?filesHTML(of,T()?'data-dact="rmocc"':''):(T()?`<p class="muted small" style="margin:6px 0 0">К этому уроку файлов пока нет.</p>`:'')}
     ${sf.length?`<p class="muted small" style="margin:8px 0 0">Ко всем занятиям${ev.repeat==='weekly'?' серии':''}:</p>${filesHTML(sf)}`:''}
     ${T()&&S.assets?`<div class="actions" style="justify-content:flex-start"><label class="upl"><input type="file" accept="application/pdf,image/*" multiple data-dact="addocc"><span class="btn sm">Прикрепить PDF к уроку ${fmtDay(visibleDay)}</span></label><span class="muted small">или перетащите файл в это окно</span></div>`:''}</div>`})()}
-  <div class="sheet" style="padding:12px 14px;background:var(--soft);border:0"><b>Домашнее задание к занятию</b>${hw.length?`<div class="list" style="margin-top:8px">${hw.map(t=>`<div><button class="item" data-dact="hw" data-id="${t.id}"><span class="grow"><span class="t">${esc(t.title)}</span><br><span class="muted small">${t.due?'до '+fmtDay(t.due):'без срока'}</span></span>${T()?'':`<span class="st ${status(t,meId()).k}">${esc(status(t,meId()).l)}</span>`}</button>${(t.files||[]).length?filesHTML(t.files):''}</div>`).join('')}</div>`:`<p class="muted small" style="margin:6px 0 0">Пока не задано.</p>`}
+  <div class="sheet" style="padding:12px 14px;background:var(--soft);border:0"><b>Домашнее задание к занятию</b><div data-lesson-homework>${occurrenceHomeworkHTML(ev,date,hw)}</div>
   ${T()?`<div class="actions" style="justify-content:flex-start">${!cancel?'<button class="btn sm" data-dact="prepare">Подготовить урок</button>':''}<button class="btn ghost sm" data-dact="addhw">Задать ДЗ к этому занятию</button></div>`:''}</div>`;
 
   const acts={close:closeDlg,hw:el=>{closeDlg();S.view='task';S.taskId=el.dataset.id;window.scrollTo(0,0)}};
@@ -3991,6 +4105,8 @@ function openOcc(k,id,date){
     });
   }else body+=`<div class="actions"><button class="btn sm" data-dact="close">Закрыть</button></div>`;
   openDlg(body,acts,{ev,date});
+  const homework=$('#dlgbox [data-lesson-homework]');
+  if(homework)homework._homeworkHTML=occurrenceHomeworkHTML(ev,date,hw);
 }
 
 function openDeckDialog(d,mode){ // mode: new | add | edit
@@ -4097,7 +4213,7 @@ function rate(g,source){
   if(g!==1){const first=bumpStreak();if(first)r.newDay=true;const n=(S.streak[uid].days||{})[t]||0;if(n>=GOAL)S.growPop={t:Date.now(),n,first}}
   if(g===1)r.queue.splice(Math.min(r.queue.length,3),0,ent);
   else{
-    r.done++;S.forest?.card(t,dk,cid,(source||document.querySelector('.grades4 .g'+g))?.getBoundingClientRect())}
+    r.done++;S.forest?.card(t,dk,cid,g,(source||document.querySelector('.grades4 .g'+g))?.getBoundingClientRect())}
   rvCid(r);aiStop();r.shown=false;r.verdict=null;delete S.fv.rvin;queueSave(dk);render();focusTyped();
 }
 const focusTyped=()=>{const r=S.rev;if(r&&typeMode(S.decks.find(x=>x.id===r.deckId)))setTimeout(()=>{const i=$('#rvin');if(i&&document.activeElement!==i)i.focus({preventScroll:true})},80)};
@@ -4118,19 +4234,13 @@ const actions={
   motivation:el=>{
     if(!S.forest||S.forest.mode===el.dataset.mode)return;
     S.forest.setMode(el.dataset.mode);
-    S.forestGlade=0;
     if(S.view==='forest'&&!forestOn()){S.cardsTab='lab';S.view='cards'}
-  },
-  forestglade:el=>{
-    const next=Number(el.dataset.glade);
-    if(next>=1&&next<=PhagiForest.glades(S.forest.points))S.forestGlade=next;
   },
   go:el=>{
     const view=el.dataset.v;
     if(view==='forest'){
       if(!forestOn())return;
       if(S.view==='review')actions.endreview();
-      S.forestGlade=0;
     }
     review=null;S.fixTask=null;S.shadHw=null;S.view=view;if(S.view==='fix'){S.fixState=null;S.fixPos=0}if(S.view==='cal')S.calMonth=null;window.scrollTo(0,0)},
   open:el=>{review=null;S.view='task';S.taskId=el.dataset.id;window.scrollTo(0,0)},
@@ -4142,12 +4252,12 @@ const actions={
   delpost:async el=>{if(await askConfirm('Удалить объявление?'))await S.db.doc('posts/'+el.dataset.id).delete()},
   join:async()=>{const label=val('joinname').trim();if(!label)return toast('Напиши своё имя');await S.db.doc('people/'+meId()).set({label,joinedAt:now()});delete S.fv.joinname},
   draft:el=>saveSub(el.dataset.id,'draft'),
-  submit:el=>saveSub(el.dataset.id,'submitted',el),
+  submit:el=>saveSub(el.dataset.id,'submitted'),
   unsubmit:async el=>{const id=el.dataset.id,s=(S.subs[meId()]||{})[id]||{};
-    await S.db.doc(`subs/${meId()}/items/${id}`).set({text:s.text||'',link:s.link||'',files:s.files||[],status:'draft',updatedAt:now(),...forestReceipt(s)});toast('Сдача отменена, можно исправить')},
+    await S.db.doc(`subs/${meId()}/items/${id}`).set({text:s.text||'',link:s.link||'',files:s.files||[],status:'draft',updatedAt:now()});void S.forest?.refresh();toast('Сдача отменена, можно исправить')},
   rmfile:async el=>{const id=el.dataset.id,s=(S.subs[meId()]||{})[id]||{};const files=(s.files||[]).slice();files.splice(Number(el.dataset.i),1);
-    await S.db.doc(`subs/${meId()}/items/${id}`).set({text:val('ans-'+id,s.text||''),link:val('lnk-'+id,s.link||''),files,status:'draft',updatedAt:now(),...forestReceipt(s)})},
-  submittest:el=>submitTest(el.dataset.id,false,el),
+    await S.db.doc(`subs/${meId()}/items/${id}`).set({text:val('ans-'+id,s.text||''),link:val('lnk-'+id,s.link||''),files,status:'draft',updatedAt:now()})},
+  submittest:el=>submitTest(el.dataset.id,false),
   starttest:async el=>{const id=el.dataset.id;await S.db.doc(`subs/${meId()}/items/${id}`).set({status:'draft',startedAt:now(),updatedAt:now(),draft:{}});toast('Время пошло')},
   fixcheck:async()=>{
     const uid=meId(),pile=errPile(uid),it=pile[Math.min(S.fixPos,pile.length-1)];if(!it)return;
@@ -4191,16 +4301,44 @@ const actions={
   annot:el=>{const{uid,tid,fid,fn}=el.dataset;openAnnot({uid,tid,fid,fn})},
   fixnext:()=>{S.fixState=null;if(!errPile(meId()).length)S.view='marks';window.scrollTo(0,0)},
   fixskip:()=>{const n=errPile(meId()).length;S.fixPos=n?(Math.min(S.fixPos,n-1)+1)%n:0;S.fixState=null},
-  retake:async el=>{const{id,uid}=el.dataset;if(!await askConfirm(`Разрешить ${name(uid)} пройти тест заново? Её прошлые ответы удалятся.`,'Разрешить'))return;
-    await S.db.doc(`subs/${uid}/items/${id}`).delete();if((S.grades[uid]||{})[id])await S.db.doc(`grades/${uid}/items/${id}`).delete();toast('Пересдача разрешена')},
-  grade:async el=>{const id=el.dataset.id,uid=el.dataset.uid,k=`${id}-${uid}`,g=(S.grades[uid]||{})[id]||{};
-    const raw=val('sc-'+k,g.score!=null?String(g.score):'');const score=raw===''?null:Number(raw);
-    if(score!=null&&Number.isNaN(score))return toast('Оценка должна быть числом');
-    if(review?.id===id && review.uid===uid && review.submitted){
-      try{await S.db.reviewAnswer(id,uid,review.submitted,review.returned,val('fb-'+k,g.feedback||'').trim(),score);}
-      catch(e){if(e.message?.includes('review changed')){toast('Ответ или оценка изменились. Откройте работу заново перед проверкой.',7000);return;}throw e;}
-      nextAnswer();
-    }else await S.db.doc(`grades/${uid}/items/${id}`).set({score,feedback:val('fb-'+k,g.feedback||'').trim(),returnedAt:now(),...(g.notes?{notes:g.notes}:{})});delete S.fv['sc-'+k];delete S.fv['fb-'+k];toast('Работа возвращена')},
+  retryattempt:el=>resetAttempt(el.dataset.id,meId()),
+  retake:async el=>{
+    const{id,uid}=el.dataset;
+    if(await askConfirm(`Разрешить ${name(uid)} пройти тест заново? Ответы и оценка сохранятся в истории.`,'Разрешить'))await resetAttempt(id,uid);
+  },
+  attempthistory:async el=>{
+    const{id,uid}=el.dataset,t=myTasks().find(x=>x.id===id);
+    if(!t||(!T()&&uid!==meId())||!(t.to||[]).includes(uid))return;
+    const attempts=await S.db.attemptHistory(id,uid);
+    if(S.view!=='task'||S.taskId!==id||!Array.isArray(attempts))return;
+    openDlg(`<h2>История попыток</h2><p>${esc(t.title)}</p>${attemptHistoryHTML(t,attempts)}<div class="actions"><button class="btn" data-dact="close">Закрыть</button></div>`,{close:closeDlg});
+  },
+  grade:async el=>{
+    const {id,uid}=el.dataset,t=S.tasks.find(x=>x.id===id),k=`${id}-${uid}`;
+    const s=S.subs[uid]?.[id],savedGrade=S.grades[uid]?.[id],g=currentGrade(savedGrade,s,lessonHomework(t))||{};
+    const raw=String(val('sc-'+k,g.score??'')).trim(),score=raw===''?null:Number(raw);
+    const feedback=String(val('fb-'+k,g.feedback||'')).trim(),max=Number(resultMax(g,t));
+    if(score!=null&&(!Number.isFinite(score)||score<0||(max>0&&score>max)))return toast(max>0?`Укажите оценку от 0 до ${max}.`:'Укажите положительный балл или 0.');
+    if(s?.status==='submitted'){
+      if(score==null&&!feedback)return toast('Добавьте комментарий или укажите оценку.');
+      const context=reviewContext(t);
+      try{
+        await S.db.reviewAnswer(id,uid,context?.submitted||s.updatedAt,context?.submitted?context.returned:savedGrade?.returnedAt??null,feedback,score);
+      }catch(e){
+        if(e.message?.includes('review changed')){
+          void PHCLOUD.sync();
+          if(context){delete context.submitted;delete context.returned;}
+          return toast('Ответ или оценка изменились. Проверьте обновлённую работу и сохраните оценку ещё раз.',7000);
+        }
+        throw e;
+      }
+      if(context)nextAnswer();
+    }else{
+      if(lessonHomework(t))return toast('Работа ещё не отправлена.');
+      await S.db.doc(`grades/${uid}/items/${id}`).set({score,feedback,returnedAt:now(),...(savedGrade?.notes?{notes:savedGrade.notes}:{})});
+    }
+    delete S.fv['sc-'+k];delete S.fv['fb-'+k];toast('Работа возвращена');
+  },
   rename:async el=>{const uid=el.dataset.uid,label=val('lbl-'+uid).trim();if(!label)return;await S.db.doc('people/'+uid).update({label});delete S.fv['lbl-'+uid];toast('Имя сохранено')},
   remove:async el=>{const uid=el.dataset.uid;if(!await askConfirm(`Убрать ${name(uid)} из класса? Чтобы закрыть доступ полностью, удалите её и в меню «Поделиться».`,'Убрать'))return;await S.db.doc('people/'+uid).delete();
     const drop=[...Object.keys(S.peek[uid]||{}).map(s=>`petri/${uid}/from/${s}`),...Object.keys(S.peek).filter(v=>(S.peek[v]||{})[uid]).map(v=>`petri/${v}/from/${uid}`)];
@@ -4247,16 +4385,32 @@ const actions={
   rate:el=>rate(Number(el.dataset.g),el),
   endreview:()=>{aiStop();flush();if(S.rev&&S.rev.mix){S.view='cards';window.scrollTo(0,0)}else{S.view='deck';S.deckId=S.rev?S.rev.deckId:S.deckId}S.rev=null}
 };
-async function saveSub(id,status,source){
-  const uid=meId(),s=(S.subs[uid]||{})[id]||{};
-  const text=val('ans-'+id,s.text||'').trim(),link=val('lnk-'+id,s.link||'').trim();
-  if(link&&!okUrl(link))return toast('Ссылка должна начинаться с https://');
-  const files=s.files||[];
-  if(status==='submitted'&&!text&&!link&&!files.length)return toast('Добавь ответ, фото или ссылку');
-  await finishDraft(id);
-  await writeSubmission(uid,id,{text,link,files,status,updatedAt:now(),...forestReceipt(s)},source);
-  if(draftTask&&draftTask.id===id){clearTimeout(draftT);draftTask=null}if(status==='submitted')hwClear(id);
-  delete S.fv['ans-'+id];delete S.fv['lnk-'+id];toast(status==='submitted'?'Работа сдана':'Черновик сохранён');
+async function resetAttempt(id,uid){
+  const current=S.subs[uid]?.[id];
+  if(current?.status!=='submitted')return;
+  if(!T()&&uid!==meId())return;
+  try{await S.db.retakeAttempt(id,uid,current.updatedAt);}
+  catch(e){return submissionFailed(e);}
+  if(uid===meId()){
+    autoSub.delete(id);hwClear(id);quizMemo(id,{flags:[],position:0});S.resSel=null;
+    for(const key of Object.keys(S.fv))if(key.startsWith('ta-'+id+'-')||key==='ans-'+id||key==='lnk-'+id)delete S.fv[key];
+    void S.forest?.refresh();
+  }
+  toast(T()?'Пересдача разрешена':'Можно приступить к новой попытке');
+}
+function saveSub(id,status){
+  return submitOnce(id,async()=>{
+    const uid=meId(),s=S.subs[uid]?.[id]||{};
+    const text=val('ans-'+id,s.text||'').trim(),link=val('lnk-'+id,s.link||'').trim();
+    if(link&&!okUrl(link))return toast('Ссылка должна начинаться с https://');
+    const files=s.files||[];
+    if(status==='submitted'&&!text&&!link&&!files.length)return toast('Добавь ответ, фото или ссылку');
+    await finishDraft(id);
+    try{await writeSubmission(uid,id,{text,link,files,status,updatedAt:now()});}
+    catch(e){return submissionFailed(e);}
+    if(status==='submitted')hwClear(id);
+    delete S.fv['ans-'+id];delete S.fv['lnk-'+id];toast(status==='submitted'?'Работа сдана':'Черновик сохранён');
+  });
 }
 
 bindCalendarMove();
@@ -4286,7 +4440,7 @@ document.addEventListener('change',async e=>{const el=e.target;
     const id=el.dataset.upload,uid=meId();toast('Загружаю…');
     const added=await uploadFiles([...el.files]);el.value='';if(!added.length)return;
     const s=(S.subs[uid]||{})[id]||{};
-    try{await S.db.doc(`subs/${uid}/items/${id}`).set({text:val('ans-'+id,s.text||''),link:val('lnk-'+id,s.link||''),files:[...(s.files||[]),...added],status:'draft',updatedAt:now(),...forestReceipt(s)});toast('Файл прикреплён. Не забудь нажать «Сдать работу»')}catch(x){fail(x)}
+    try{await S.db.doc(`subs/${uid}/items/${id}`).set({text:val('ans-'+id,s.text||''),link:val('lnk-'+id,s.link||''),files:[...(s.files||[]),...added],status:'draft',updatedAt:now()});toast('Файл прикреплён. Не забудь нажать «Сдать работу»')}catch(x){fail(x)}
     return}
   if(el.closest('dialog'))return;if(el.dataset.q)el.dispatchEvent(new Event('input',{bubbles:true}));else if(el.id&&el.tagName==='SELECT')S.fv[el.id]=el.value});
 document.addEventListener('keydown',e=>{
@@ -4567,14 +4721,14 @@ const RM=()=>window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').m
 /* ---------- v85: фильтр заданий, кнопка «Наверх», Alt+1…9 ---------- */
 Object.assign(actions,{tsubj:el=>{S.tSubj=el.dataset.s||'';tfSave()}});
 /* v91: фильтры учителя в «Заданиях»: ученица (S.tStu) и статус сдачи (S.tSt). Сочетаются с предметом, выбор хранится в localStorage tFilt. */
-const TFS=[['','Все'],['no','Не сдано','var(--accent)'],['done','Сдано','var(--ink)'],['wait','Ждёт проверки','var(--phys)'],['chk','Проверено','var(--bio)']];
+const TFS=[['','Все'],['no','Не сдано','var(--accent)'],['done','Сдано','var(--ink)'],['wait','Ждёт проверки','var(--phys)'],['chk','Зачтено','var(--bio)'],['revision','На доработке','var(--accent)']];
 function tfLoad(){if(S.tfOk)return;S.tfOk=true;try{const v=JSON.parse(localStorage.getItem('tFilt')||'null');if(v&&typeof v==='object'){S.tSubj=typeof v.s==='string'?v.s:'';S.tStu=typeof v.u==='string'?v.u:'';S.tSt=TFS.some(x=>x[0]===v.k)?v.k:''}}catch(e){}}
 function tfSave(){if(!T())return;try{(S.tSubj||S.tStu||S.tSt)?localStorage.setItem('tFilt',JSON.stringify({s:S.tSubj||'',u:S.tStu||'',k:S.tSt||''})):localStorage.removeItem('tFilt')}catch(e){}}
 // k: no — кто-то не сдал; done — сдали все; wait — есть работа без проверки; chk — проверено у всех. С выбранной ученицей только её статус.
 function tfStat(t,k,u){if(!k)return true;if(t.kind==='material')return false;
   const to=u?[u]:(t.to||[]);if(!to.length)return false;
   const ks=to.map(x=>status(t,x).k),has=a=>ks.some(x=>a.includes(x)),each=a=>ks.every(x=>a.includes(x));
-  return k==='no'?has(['todo','late']):k==='done'?each(['sub','graded']):k==='wait'?has(['sub']):each(['graded'])}
+  return k==='no'?has(['todo','late']):k==='done'?each(['sub','graded','revision']):k==='wait'?has(['sub']):k==='revision'?has(['revision']):each(['graded'])}
 const tfStu=(t,u)=>!u||(t.to||[]).includes(u);
 Object.assign(actions,{tstu:el=>{S.tStu=el.dataset.s||'';tfSave()},tst:el=>{S.tSt=el.dataset.s||'';tfSave()},tfreset:()=>{S.tSubj='';S.tStu='';S.tSt='';tfSave()}});
 const TOP={on:false};

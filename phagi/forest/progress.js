@@ -1,150 +1,138 @@
-/* Personal forest rewards. The existing srs/<uid> rules cover this collection. */
+/* The forest is read from the server. Only unsent card reviews are kept on this device. */
 window.PhagiForestProgress = (() => {
   'use strict';
 
-  const CARD_POINTS = 1;
-  const HOMEWORK_POINTS = 10;
-  const homeworkDoc = task => 'hw-' + task;
-  const isCardDay = id => /^cards-\d{4}-\d{2}-\d{2}$/.test(id);
-  const isHomeworkDoc = id => /^hw-[\w.~:@+-]+$/.test(id);
-  const hasClaim = (doc, key) => key === null ? !!doc : doc?.cards?.[key] === true;
-
-  function connect(db, uid, { change, reward, loaded }) {
-    const collection = db.collection(`srs/${uid}/forest`);
+  function connect(db, uid, { change, reward }) {
     const modeKey = 'ph-forest-mode:' + uid;
-    const outboxKey = 'ph-forest-outbox:' + uid + ':';
-    const docs = new Map();
+    const outboxKey = 'ph-forest-card:' + uid + ':';
     const queue = new Map();
     let mode = 'bacteria';
-    let ready = false;
+    let state = null;
+    let error = false;
+    let snapshot = '';
+    let revision = 0;
+    let activeRead;
+    let refreshAgain = false;
     let busy = false;
-    let timer = null;
+    let retryTimer;
     let delay = 1000;
-    let cards = 0;
-    let assignments = 0;
 
-    function accept(id, data) {
-      if (!data || !Number.isSafeInteger(data.rev) || data.rev < 1) return;
-      const previous = docs.get(id);
-      if (previous && previous.rev >= data.rev) return;
-      if (isCardDay(id)) {
-        cards += Object.keys(data.cards || {}).length - Object.keys(previous?.cards || {}).length;
-      } else if (isHomeworkDoc(id) && !previous) assignments++;
-      docs.set(id, data);
+    function announce(next) {
+      if (!next || !Array.isArray(next.plants)) throw Error('Нет данных леса');
+      const sig = JSON.stringify(next);
+      if (sig === snapshot && !error) return;
+      error = false;
+      snapshot = sig;
+      state = next;
+      change();
     }
 
-    function forget(claim) {
-      queue.delete(claim.storageKey);
-      try { localStorage.removeItem(claim.storageKey); } catch {}
-    }
-
-    function enqueue(id, key, origin, play = true) {
-      if (hasClaim(docs.get(id), key)) return;
-      const storageKey = outboxKey + JSON.stringify([id, key]);
-      if (queue.has(storageKey)) return;
-      queue.set(storageKey, { id, key, storageKey, origin, play });
-      try { localStorage.setItem(storageKey, '1'); } catch {}
-      schedule(90);
-    }
-
-    function restore() {
-      try {
-        if (localStorage.getItem(modeKey) === 'forest') mode = 'forest';
-        for (const storageKey of Object.keys(localStorage)) {
-          if (!storageKey.startsWith(outboxKey)) continue;
-          let parts;
-          try { parts = JSON.parse(storageKey.slice(outboxKey.length)); } catch { continue; }
-          if (!Array.isArray(parts)) continue;
-          const [id, key] = parts;
-          if (!(isHomeworkDoc(id) && key === null) && !(isCardDay(id) && typeof key === 'string')) continue;
-          queue.set(storageKey, { id, key, storageKey, play: false });
-        }
-      } catch {}
-    }
-
-    function schedule(ms) {
-      if (!ready || busy || !queue.size) return;
-      clearTimeout(timer);
-      timer = setTimeout(flush, ms);
-    }
-
-    async function flush() {
-      const next = queue.values().next().value;
-      if (busy || !next) return;
-      busy = true;
-      const batch = [...queue.values()].filter(claim => claim.id === next.id);
-      const ref = collection.doc(next.id);
-      let doc = docs.get(next.id) || null;
-      let earned = [];
-      try {
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const fresh = batch.filter(({ key }) => !hasClaim(doc, key));
-          if (!fresh.length) break;
-          const update = { rev: (doc?.rev || 0) + 1, op: crypto.randomUUID() };
-          if (isCardDay(next.id)) {
-            update.cards = { ...doc?.cards };
-            for (const { key } of fresh) update.cards[key] = true;
+    async function refresh() {
+      if (activeRead) {
+        refreshAgain = true;
+        return activeRead;
+      }
+      const version = revision;
+      activeRead = (async () => {
+        try {
+          const next = await db.forestState();
+          if (revision === version) announce(next);
+        } catch {
+          if (!error && revision === version) {
+            error = true;
+            change();
           }
-          const result = await ref.setIfCurrent(doc, update);
-          if (result.ok) {
-            doc = update;
-            earned = fresh;
-            break;
-          }
-          doc = result.cur;
         }
-        accept(next.id, doc);
-        const saved = docs.get(next.id);
-        for (const claim of batch) if (hasClaim(saved, claim.key)) forget(claim);
-        delay = batch.some(claim => queue.has(claim.storageKey)) ? Math.min(delay * 2, 30000) : 1000;
-        change();
-        for (const claim of earned) {
-          if (claim.play && mode === 'forest') reward(claim.key === null ? HOMEWORK_POINTS : CARD_POINTS, claim.origin);
-        }
-      } catch (error) {
-        console.warn('Forest reward sync', error);
-        delay = Math.min(delay * 2, 30000);
+      })();
+      try {
+        await activeRead;
       } finally {
-        busy = false;
-        schedule(delay === 1000 ? 90 : delay);
+        activeRead = null;
+        if (refreshAgain) {
+          refreshAgain = false;
+          void refresh();
+        }
       }
     }
 
-    function subscribe() {
-      const unsubscribe = collection.onSnapshot(snapshot => {
-        snapshot.docs.forEach(doc => accept(doc.id, doc.data()));
-        const wasReady = ready;
-        ready = true;
-        if (!wasReady) loaded();
-        change();
-        schedule(90);
-      }, () => {
-        unsubscribe();
-        setTimeout(subscribe, 5000);
-      });
+    function schedule(ms) {
+      if (busy || !queue.size) return;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(flush, ms);
     }
 
-    restore();
-    subscribe();
-    window.addEventListener('online', () => schedule(0));
+    async function flush() {
+      if (busy || !queue.size) return;
+      const [key, claim] = queue.entries().next().value;
+      busy = true;
+      let nextDelay = 0;
+      try {
+        const result = await db.forestCard(claim);
+        revision++;
+        announce(result?.state);
+        queue.delete(key);
+        try { localStorage.removeItem(key); } catch {}
+        if (result.earned && mode === 'forest' && claim.origin) reward(1, claim.origin);
+        delay = 1000;
+      } catch (failure) {
+        if (failure?.dbCode === '22023' || failure?.dbCode === '42501') {
+          queue.delete(key);
+          try { localStorage.removeItem(key); } catch {}
+        } else {
+          nextDelay = delay;
+          delay = Math.min(delay * 2, 30000);
+        }
+      } finally {
+        busy = false;
+        schedule(nextDelay);
+      }
+    }
+
+    try {
+      if (localStorage.getItem(modeKey) === 'forest') mode = 'forest';
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(outboxKey)) continue;
+        const [day, deck, card] = JSON.parse(key.slice(outboxKey.length));
+        const rating = Number(localStorage.getItem(key));
+        if (/^\d{4}-\d{2}-\d{2}$/.test(day) && typeof deck === 'string' &&
+            typeof card === 'string' && [2, 3, 4].includes(rating)) {
+          queue.set(key, { day, deck, card, rating });
+        }
+      }
+    } catch {}
+    window.addEventListener('online', () => { void refresh(); schedule(0); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) { void refresh(); schedule(0); }
+    });
+    setInterval(() => { if (!document.hidden && mode === 'forest') void refresh(); }, 6000);
+    void refresh();
+    schedule(0);
+
     return {
       get mode() { return mode; },
-      get ready() { return ready; },
-      get points() { return cards * CARD_POINTS + assignments * HOMEWORK_POINTS; },
+      get ready() { return Boolean(state); },
+      get error() { return error; },
+      get points() { return this.legacyPoints + (state?.cardPoints ?? 0); },
+      get legacyPoints() { return state?.legacyPoints ?? 0; },
+      get pendingPoints() { return state?.pendingPoints ?? 0; },
+      get plants() { return state?.plants ?? []; },
+      refresh,
       setMode(value) {
         mode = value === 'forest' ? 'forest' : 'bacteria';
         try { localStorage.setItem(modeKey, mode); } catch {}
+        if (mode === 'forest') void refresh();
         change();
       },
-      card(day, deck, card, origin) {
-        enqueue('cards-' + day, JSON.stringify([String(deck), String(card)]), origin);
-      },
-      homework(task, origin, play = true) {
-        const id = homeworkDoc(task);
-        if (isHomeworkDoc(id)) enqueue(id, null, origin, play);
+      card(day, deck, card, rating, origin) {
+        if (![2, 3, 4].includes(rating)) return;
+        const key = outboxKey + JSON.stringify([day, String(deck), String(card)]);
+        if (queue.has(key)) return;
+        queue.set(key, { day, deck: String(deck), card: String(card), rating, origin });
+        try { localStorage.setItem(key, String(rating)); } catch {}
+        schedule(0);
       }
     };
   }
 
-  return { CARD_POINTS, HOMEWORK_POINTS, connect };
+  return { connect };
 })();

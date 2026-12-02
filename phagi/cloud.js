@@ -208,6 +208,34 @@ const db={doc:docRef,collection:colRef,
     if(rows.some(d=>!d))throw Error('Publication not confirmed');
     paths.forEach((p,i)=>put(p,rows[i],''));notify(paths);
   },
+  forestState(){
+    return rpc('ph_forest_state',{p_code:getCode()});
+  },
+  forestCard({day,deck,card,rating}){
+    return rpc('ph_forest_card',{p_code:getCode(),p_deck:deck,p_card:card,p_day:day,p_rating:rating});
+  },
+  async submitAttempt(id,data,previous){
+    const path='subs/'+me.id+'/items/'+id;
+    const args={p_code:getCode(),p_task:id,p_data:data,p_previous:previous};
+    let result;
+    try{result=await rpc('ph_submit_attempt',args);}
+    catch(e){
+      if(e.code!=='unavailable'||e.dbCode)throw e;
+      result=await rpc('ph_submit_attempt',args);
+    }
+    if(!result?.data||!result.t)throw Error('Сдача не подтверждена сервером');
+    if(put(path,result.data,result.t))notify([path]);
+    return result.data;
+  },
+  async retakeAttempt(id,uid,submitted){
+    const result=await rpc('ph_retake_task',{p_code:getCode(),p_task:id,p_uid:uid,p_submitted:submitted});
+    if(!result?.t)throw Error('Пересдача не подтверждена сервером');
+    const path='subs/'+uid+'/items/'+id;
+    if(put(path,result.data??null,result.t))notify([path]);
+  },
+  attemptHistory(id,uid){
+    return rpc('ph_forest_attempts',{p_code:getCode(),p_task:id,p_uid:uid});
+  },
   async reviewAnswer(id,uid,submitted,returned,feedback,score){
     await rpc('ph_review_answer',{p_code:getCode(),p_task:id,p_uid:uid,p_submitted:submitted,p_returned:returned,p_feedback:feedback,p_score:score});
     const path='grades/'+uid+'/items/'+id;

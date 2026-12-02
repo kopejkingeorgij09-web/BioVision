@@ -125,19 +125,19 @@ function lessonHome(todo){
   for(const o of occs(addDays(today(),-7),today())){
     if(o.type==='ev' && !o.cancel && evFiles(o.ev,o.key).length)group(o.ev,o.key);
   }
-  const due=g=>g.tasks.filter(t=>['todo','late'].includes(status(t,uid).k)).map(t=>t.due||'9999').sort()[0];
+  const due=g=>g.tasks.filter(t=>actionNeeded(status(t,uid).k)).map(t=>t.due||'9999').sort()[0];
   const all=[...groups.values()].sort((a,b)=>(due(a)||'zz').localeCompare(due(b)||'zz') || occurrenceDay(b.ev,b.day).localeCompare(occurrenceDay(a.ev,a.day)));
   const errors=errPile(uid);
   function row(t){
     const st=status(t,uid), draft=t.kind==='test' && ['todo','late'].includes(st.k) ? quizProgress(t) : null;
     const left=errors.filter(x=>x.t.id===t.id).length;
     const n=draft?.filter(Boolean).length || 0;
-    const title=draft?(n?'Продолжить':'Начать тест'):left?'Разобрать ошибки':'Открыть';
+    const title=st.k==='revision'?'К доработке':draft?(n?'Продолжить':'Начать тест'):left?'Разобрать ошибки':'Открыть';
     return `<div class="lesson-task"><span><b>${esc(t.title)}</b><small>${t.kind==='test'?'Тест с самопроверкой':t.kind==='material'?'Материал':'Письменная работа'}${draft?` · ${n} из ${draft.length}`:''}${t.due?' · до '+fmtDay(t.due):''} · ${esc(st.k==='todo'?'К сдаче':st.l)}</small></span>
-      <button class="btn ghost sm" data-act="${left?'quizerrors':draft?'quizresume':'open'}" data-id="${esc(t.id)}">${title}</button></div>`;
+      <button class="btn ghost sm" data-act="${st.k==='revision'?'open':left?'quizerrors':draft?'quizresume':'open'}" data-id="${esc(t.id)}">${title}</button></div>`;
   }
   function card({ev,day,tasks}){
-    return `<article class="lesson-card"><button class="back" data-act="occ" data-k="ev" data-id="${esc(ev.id)}" data-occ="${esc(day)}"><strong>${esc(ev.title)}</strong> · ${fmtDay(occurrenceDay(ev,day))}</button>${pillsHTML(evFiles(ev,day))}${tasks.sort((a,b)=>(a.due||'9').localeCompare(b.due||'9')).map(row).join('')}</article>`;
+    return `<article class="lesson-card"><button class="back" data-act="occ" data-k="ev" data-id="${esc(ev.id)}" data-occ="${esc(day)}"><strong>${esc(ev.title)}</strong> · ${fmtDay(occurrenceDay(ev,day))}</button>${pillsHTML(evFiles(ev,day))}${bundleStatus(tasks,uid)?`<p class="small muted" data-homework-bundle>${bundleStatus(tasks,uid)}</p>`:''}${tasks.sort((a,b)=>(a.due||'9').localeCompare(b.due||'9')).map(row).join('')}</article>`;
   }
   const others=todo.filter(t=>!grouped.has(t.id));
   return `<h2>Мои уроки</h2>${all.slice(0,3).map(card).join('')}${all.length>3?`<details><summary>Другие уроки · ${all.length-3}</summary>${all.slice(3).map(card).join('')}</details>`:''}

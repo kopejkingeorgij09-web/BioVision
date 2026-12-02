@@ -15,8 +15,14 @@ function checkLessonRoute(){
   routePending = false;
   const day = lessonRoute.get('date'), eid = lessonRoute.get('lesson'), uid = lessonRoute.get('review');
   if (eid){
-    if (/^\d{4}-\d{2}-\d{2}$/.test(day) && occs(day,day).some(o=>o.type==='ev' && o.ev.id===eid)){
-      S.calDay=day; S.calMonth=null; S.view='cal'; openOcc('ev',eid,day); return;
+    const ev=visEvents().find(e=>e.id===eid);
+    if (ev && /^\d{4}-\d{2}-\d{2}$/.test(day)){
+      const preferred=lessonRoute.get('occ');
+      const key=preferred || eventOccurrences(ev,day,day)[0]?.key || day;
+      const visible=occurrenceDay(ev,key);
+      if(eventOccurrences(ev,visible,visible).some(o=>o.key===key)){
+        S.calDay=visible; S.calMonth=null; S.view='cal'; openOcc('ev',eid,key); return;
+      }
     }
   } else {
     const t=allMyTasks().find(t=>t.id===lessonRoute.get('task'));
@@ -112,15 +118,15 @@ function lessonHome(todo){
   }
   for(const t of myTasks()){
     const ev=events.get(t.lesson?.eventId);
-    const day=ev?.repeat==='weekly'?t.lesson?.date:ev?.date;
+    const day=ev&&occurrenceKey(ev,t.lesson?.date);
     if(!ev || !day)continue;
     group(ev,day).tasks.push(t);grouped.add(t.id);
   }
   for(const o of occs(addDays(today(),-7),today())){
-    if(o.type==='ev' && !o.cancel && evFiles(o.ev,o.date).length)group(o.ev,o.date);
+    if(o.type==='ev' && !o.cancel && evFiles(o.ev,o.key).length)group(o.ev,o.key);
   }
   const due=g=>g.tasks.filter(t=>['todo','late'].includes(status(t,uid).k)).map(t=>t.due||'9999').sort()[0];
-  const all=[...groups.values()].sort((a,b)=>(due(a)||'zz').localeCompare(due(b)||'zz') || b.day.localeCompare(a.day));
+  const all=[...groups.values()].sort((a,b)=>(due(a)||'zz').localeCompare(due(b)||'zz') || occurrenceDay(b.ev,b.day).localeCompare(occurrenceDay(a.ev,a.day)));
   const errors=errPile(uid);
   function row(t){
     const st=status(t,uid), draft=t.kind==='test' && ['todo','late'].includes(st.k) ? quizProgress(t) : null;
@@ -131,7 +137,7 @@ function lessonHome(todo){
       <button class="btn ghost sm" data-act="${left?'quizerrors':draft?'quizresume':'open'}" data-id="${esc(t.id)}">${title}</button></div>`;
   }
   function card({ev,day,tasks}){
-    return `<article class="lesson-card"><button class="back" data-act="occ" data-k="ev" data-id="${esc(ev.id)}" data-d="${esc(day)}"><strong>${esc(ev.title)}</strong> · ${fmtDay(day)}</button>${pillsHTML(evFiles(ev,day))}${tasks.sort((a,b)=>(a.due||'9').localeCompare(b.due||'9')).map(row).join('')}</article>`;
+    return `<article class="lesson-card"><button class="back" data-act="occ" data-k="ev" data-id="${esc(ev.id)}" data-occ="${esc(day)}"><strong>${esc(ev.title)}</strong> · ${fmtDay(occurrenceDay(ev,day))}</button>${pillsHTML(evFiles(ev,day))}${tasks.sort((a,b)=>(a.due||'9').localeCompare(b.due||'9')).map(row).join('')}</article>`;
   }
   const others=todo.filter(t=>!grouped.has(t.id));
   return `<h2>Мои уроки</h2>${all.slice(0,3).map(card).join('')}${all.length>3?`<details><summary>Другие уроки · ${all.length-3}</summary>${all.slice(3).map(card).join('')}</details>`:''}

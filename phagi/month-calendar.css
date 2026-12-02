@@ -41,7 +41,18 @@
 .calendar-entry:hover,.calendar-entry:focus-visible{background:color-mix(in srgb,var(--entry) 18%,var(--card))}
 .calendar-entry-title{overflow-wrap:anywhere}
 .calendar-time{white-space:nowrap;font-size:.9em;font-weight:650;font-variant-numeric:tabular-nums;margin-inline-end:.42em;color:color-mix(in srgb,var(--entry) 55%,var(--ink))}
-.calendar-entry.cancelled .calendar-entry-title{text-decoration:line-through}
+.calendar-entry:is(.cancelled,.lesson-done) .calendar-entry-title,.planner-event.lesson-done strong{text-decoration:line-through}
+.calendar-done{margin-inline-end:.42em;color:var(--entry);font-weight:750}
+.calendar-manage [data-act="occ"][data-k="ev"]{cursor:grab}
+body.calendar-dragging .planner,body.calendar-dragging .planner *{cursor:grabbing;user-select:none}
+.calendar-drag-source{opacity:.55}
+.calendar-day.calendar-drop-target,.planner-agenda.calendar-drop-target,
+.calendar-drop-target :is(.calendar-number,.calendar-group){
+  background:color-mix(in srgb,var(--study-accent) 15%,var(--card));
+}
+.lesson-completion{padding:9px 12px;border:1px solid var(--line);border-radius:8px;margin:12px 0}
+.lesson-completion legend{padding:0 4px;font-weight:650}
+.lesson-completion label.check{margin:4px 0}
 .planner .calendar-week-list{margin:0 0 18px}
 .calendar-week-list .planner-agenda{margin:0;padding:14px 0 6px;border-top:1px solid var(--line)}
 .calendar-week-list .planner-agenda h2{font-size:15px}

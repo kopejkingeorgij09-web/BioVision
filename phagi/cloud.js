@@ -184,7 +184,20 @@ function query(col,q){return{
 function colRef(col){checkCol(col);const base=query(col,{where:[],order:null,lim:0});
   return Object.assign(base,{path:col,doc:id=>docRef(col+'/'+(id||newId())),
     async add(data){const r=docRef(col+'/'+newId());await r.set(data);return r}})}
+async function calendarWrite(method,args){
+  const result=await rpc(method,{p_code:getCode(),...args});
+  if(!Array.isArray(result?.ch))throw Error('Запись в расписании не подтверждена');
+  const paths=[];
+  for(const {p,d,t} of result.ch)if(put(p,d,t))paths.push(p);
+  if(paths.length)notify(paths);
+}
 const db={doc:docRef,collection:colRef,
+  moveCalendarEvent(event,occurrence,from,to){
+    return calendarWrite('ph_move_calendar_event',{p_event:event,p_occurrence:occurrence,p_from:from,p_to:to});
+  },
+  setLessonCompleted(event,occurrence,uid,done){
+    return calendarWrite('ph_set_lesson_completed',{p_event:event,p_occurrence:occurrence,p_uid:uid,p_done:done});
+  },
   async publishLesson(bundle){
     await rpc('ph_publish_lesson',{p_code:getCode(),p_bundle:bundle});
     const paths=['events/'+bundle.eventId,...bundle.tasks.map(t=>'tasks/'+bundle.batch+'-'+t.kind)];

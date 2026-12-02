@@ -1,11 +1,11 @@
 function prepareLesson(ev,day,preset={}){
   if(!T())return;
   const batch=S.db.collection('tasks').doc().id, eid=ev?.id || S.db.collection('events').doc().id;
-  const d={title:ev?.title||'',date:day||today(),start:ev?.start||preset.start||'',subject:ev?.subject||'bio',
+  const d={title:ev?.title||'',date:ev?occurrenceDay(ev,day):day||today(),start:ev?.start||preset.start||'',subject:ev?.subject||'bio',
     to:[...(ev?.to||[])],q:'',quizDue:'',written:'',writtenDue:'',max:'',quizTitle:'',writtenTitle:''};
   let file=null, fileId=null, uploaded=false, packet=null, publishing=false;
   function edit(){
-    openDlg(`<h2>Подготовить урок</h2>${ev?`<p><b>${esc(ev.title)}</b> · ${fmtDayW(day)} · ${esc(d.to.map(name).join(', ')||'без учениц')}</p>`:`
+    openDlg(`<h2>Подготовить урок</h2>${ev?`<p><b>${esc(ev.title)}</b> · ${fmtDayW(d.date)} · ${esc(d.to.map(name).join(', ')||'без учениц')}</p>`:`
       <label>Тема урока<input name="title" maxlength="100" value="${esc(d.title)}"></label>
       <div class="row"><label class="grow">Дата<input name="date" type="date" value="${esc(d.date)}"></label><label>Начало<input name="start" type="time" value="${esc(d.start)}"></label></div>
       <label>Предмет<select name="subject">${subjOptions(d.subject)}</select></label>${toBox(new Set(d.to))}`}
@@ -31,7 +31,7 @@ function prepareLesson(ev,day,preset={}){
         const tasks=[];
         if(d.q)tasks.push({kind:'test',title:d.quizTitle||'Тест · '+d.title,q:parsed.qs,due:d.quizDue});
         if(d.written)tasks.push({kind:'task',title:d.writtenTitle||'Письменная работа · '+d.title,body:d.written,due:d.writtenDue,max:d.max?+d.max:null});
-        packet={batch,eventId:eid,day:d.date,to:d.to,tasks};
+        packet={batch,eventId:eid,day:ev?day:d.date,to:d.to,tasks};
         if(!ev)packet.event={title:d.title,date:d.date,start:d.start,subject:d.subject,to:d.to};
         if(file)packet.file={id:fileId,name:file.name,type:'application/pdf'};
         preview();
@@ -56,7 +56,7 @@ function prepareLesson(ev,day,preset={}){
         try{
           if(file && !uploaded){dlgErr('Загружается PDF…');await S.assets.upload(file,{id:fileId,type:'application/pdf'});uploaded=true;}
           dlgErr('Публикуется урок…');await S.db.publishLesson(packet);
-          S.calDay=d.date;S.calMonth=null;S.view='cal';closeDlg();openOcc('ev',eid,d.date);toast('Урок опубликован');
+          S.calDay=d.date;S.calMonth=null;S.view='cal';closeDlg();openOcc('ev',eid,packet.day);toast('Урок опубликован');
         }catch(e){dlgErr(e.message?.includes('lesson changed')?'Занятие изменилось. Откройте его из календаря ещё раз.':'Публикация не подтверждена. Повторите с теми же материалами.');}
         finally{publishing=false;}
       }});

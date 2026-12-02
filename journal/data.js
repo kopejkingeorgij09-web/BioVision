@@ -35,6 +35,7 @@ const MESSAGES = {
   journal_forbidden: 'У вас нет доступа к этому действию.',
   journal_conflict: 'Запись уже изменилась. Откройте свежую версию и повторите действие.',
   journal_invalid_entry: 'Проверьте название, дату и время записи.',
+  journal_invalid_body_format: 'Сократите подробности или количество форматирования и ссылок.',
   journal_invalid_attachment: 'Проверьте формат и размер вложений. На запись можно добавить до 12 файлов по 50 МБ.',
   journal_upload_missing: 'Вложение ещё не загрузилось. Попробуйте снова.',
   journal_invalid_recovery: 'Проверьте код восстановления. Он должен отличаться от кода приглашения.',
@@ -77,9 +78,15 @@ function sameMoment(first, second) {
   return (!first && !second) || Date.parse(first) === Date.parse(second);
 }
 
+function sameBodyFormat(first, second) {
+  if (first == null || second == null) return first == null && second == null;
+  return first.v === second.v && first.html === second.html;
+}
+
 function entryMatches(row, entry, previousVersion) {
   return row && !row.deleted_at && row.updated_at !== previousVersion &&
     row.title === entry.title && row.body === entry.body && row.status === entry.status &&
+    sameBodyFormat(row.body_format, entry.body_format) &&
     sameMoment(row.scheduled_at, entry.scheduled_at) && sameMoment(row.completed_at, entry.completed_at);
 }
 
@@ -219,6 +226,7 @@ export class JournalData {
     const updates = {
       title: entry.title.trim(),
       body: (entry.body ?? '').trim(),
+      body_format: entry.body_format ?? null,
       status: entry.status,
       scheduled_at: entry.scheduled_at || null,
       completed_at: entry.completed_at || null,
@@ -265,6 +273,7 @@ export class JournalData {
       p_entry_id: entryId,
       p_title: updates.title,
       p_body: updates.body,
+      p_body_format: updates.body_format,
       p_status: updates.status,
       p_scheduled_at: updates.scheduled_at,
       p_completed_at: updates.completed_at,

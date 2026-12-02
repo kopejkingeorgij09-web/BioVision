@@ -1,5 +1,7 @@
-import { JournalData, MEDIA_MAX_BYTES, MEDIA_MAX_COUNT, mediaType } from "./data.js";
+import { JournalData, MEDIA_MAX_BYTES, MEDIA_MAX_COUNT, mediaType } from "./data.js?v=20261202-details";
 import { journalConfig } from "./config.js";
+import { decodeDetails, DETAILS_MAX_LENGTH, DETAILS_MAX_HTML_BYTES, normalizeDetailUrl } from "./editor-document.js?v=20261202-details";
+import { DetailsEditor } from "./details-editor.js?v=20261202-details";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -16,6 +18,14 @@ const entryForm = get("entry-form");
 const entryDialog = get("entry-dialog");
 const mediaDialog = get("media-dialog");
 const actionDialog = get("action-dialog");
+const detailsEditor = new DetailsEditor({
+  input: get("entry-details"),
+  toolbar: get("details-toolbar"),
+  floating: get("details-selection-tools"),
+  template: get("details-tools"),
+  entryDialog,
+  linkDialog: get("detail-link-dialog"),
+});
 
 const data = new JournalData(journalConfig);
 const state = {
@@ -411,16 +421,19 @@ function entryCard(entry, archive) {
   const whenLabel = `${shownDay ? `${dayHeading.format(date)}, ` : ""}${clock.format(date)}`;
   const attachments = state.attachments.filter((item) => item.entry_id === entry.id);
   const id = text(entry.id);
+  const details = entry.body ? decodeDetails(entry.body, entry.body_format) : "";
   return `<article class="entry-card">
-    <div class="entry-top">
-      <div class="entry-meta">
-        <span class="badge ${done ? "done" : "planned"}">${icon(done ? "checks" : "clock")}${done ? "Выполнено" : "В планах"}</span>
-        <time datetime="${text(when)}">${whenLabel}</time>
+    <header class="entry-heading${details ? " has-details" : ""}">
+      <div class="entry-top">
+        <div class="entry-meta">
+          <span class="badge ${done ? "done" : "planned"}">${icon(done ? "checks" : "clock")}${done ? "Выполнено" : "В планах"}</span>
+          <time datetime="${text(when)}">${whenLabel}</time>
+        </div>
+        ${mayEdit(entry) ? `<button type="button" class="button ghost icon-button" data-action="edit" data-id="${id}" aria-label="Редактировать: ${text(entry.title)}">${icon("edit")}</button>` : ""}
       </div>
-      ${mayEdit(entry) ? `<button type="button" class="button ghost icon-button" data-action="edit" data-id="${id}" aria-label="Редактировать: ${text(entry.title)}">${icon("edit")}</button>` : ""}
-    </div>
-    <h3 class="entry-title">${text(entry.title)}</h3>
-    ${entry.body ? `<p class="entry-body">${text(entry.body)}</p>` : ""}
+      <h3 class="entry-title">${text(entry.title)}</h3>
+    </header>
+    ${details ? `<div class="entry-body rich-text">${details}</div>` : ""}
     ${attachments.length ? `<div class="media-grid">${attachments.map(mediaTile).join("")}</div>` : ""}
     <div class="entry-footer"><span class="muted">${text(entry.author_name)}</span>
       ${!done && mayEdit(entry) ? `<button type="button" class="button secondary" data-action="complete" data-id="${id}">${icon("checks")} Отметить выполненным</button>` : ""}
@@ -501,6 +514,20 @@ function openAction(title, body, buttons) {
 
 function cancelAction() {
   actionDialog.close();
+}
+
+function showDetailDestination(href) {
+  const url = normalizeDetailUrl(href);
+  if (!url) return;
+  openAction("Адрес ссылки", `<div class="link-preview"><p class="link-preview-url">${text(url)}</p></div>`,
+    [{ label: "Закрыть", run: cancelAction }]);
+  const link = document.createElement("a");
+  link.className = "button primary";
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "Перейти по ссылке";
+  get("action-footer").append(link);
 }
 
 async function copy(value, success) {
@@ -651,6 +678,7 @@ function leaveGroup() {
   state.freshCodes = null;
   for (const dialog of $$("dialog[open]")) dialog.close();
   entryForm.reset();
+  detailsEditor.set();
   screen.replaceChildren();
   history.replaceState(null, "", journalLink());
   document.title = "Журнал группы";
@@ -675,7 +703,7 @@ function openEntry(entry = null, complete = false) {
   get("save-entry").textContent = complete ? "Отметить выполненным" : "Сохранить";
   get("delete-entry").hidden = !entry || complete;
   entryForm.elements.title.value = entry?.title ?? "";
-  entryForm.elements.body.value = entry?.body ?? "";
+  detailsEditor.set(entry?.body, entry?.body_format);
   entryForm.elements.scheduledAt.value = entry ? (entry.scheduled_at ? inputTime(entry.scheduled_at) : "") : state.draft.defaultScheduled;
   entryForm.elements.status.value = complete ? "done" : entry?.status ?? "planned";
   entryForm.elements.completedAt.value = entry?.completed_at ? inputTime(entry.completed_at) : "";
@@ -747,6 +775,7 @@ function removeFile(id) {
 function setEntryBusy(busy) {
   state.busyEntry = busy;
   $$("button,input,textarea,select", entryForm).forEach((field) => { field.disabled = busy; });
+  detailsEditor.setLocked(busy);
 }
 
 async function saveEntry(event) {
@@ -766,12 +795,19 @@ async function saveEntry(event) {
     setNotice(get("entry-error"), "Проверьте дату и время.");
     return;
   }
+  const details = detailsEditor.value();
+  if (Array.from(details.body).length > DETAILS_MAX_LENGTH ||
+      (details.body_format && new TextEncoder().encode(details.body_format.html).length > DETAILS_MAX_HTML_BYTES)) {
+    setNotice(get("entry-error"), "Сократите подробности или упростите их оформление. Максимум 10 000 символов.");
+    get("entry-details").focus();
+    return;
+  }
   const draft = state.draft;
   const version = activeGroupVersion;
   const values = {
     id: draft.id,
     title,
-    body: form.body.value,
+    ...details,
     status: form.status.value,
     scheduled_at: scheduled?.toISOString() ?? null,
     completed_at: completed?.toISOString() ?? null,
@@ -919,9 +955,21 @@ const actions = {
   logout,
 };
 
+function previewEntryLink(event) {
+  const link = event.target.closest(".entry-body a");
+  if (!link) return false;
+  event.preventDefault();
+  showDetailDestination(link.getAttribute("href"));
+  return true;
+}
+
 screen.addEventListener("click", (event) => {
+  if (previewEntryLink(event)) return;
   const button = event.target.closest("[data-action]");
   if (button) actions[button.dataset.action]?.(button.dataset);
+});
+screen.addEventListener("auxclick", (event) => {
+  if (event.button === 1) previewEntryLink(event);
 });
 access.addEventListener("click", (event) => {
   const button = event.target.closest("[data-mode]");

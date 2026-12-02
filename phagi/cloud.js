@@ -20,6 +20,14 @@ async function rpc(fn,args,keepalive=false){
   if(!r.ok){const den=r.status===403||(j&&j.code==='42501');throw {code:den||(j&&j.code==='22023')?'invalid_argument':'unavailable',dbCode:j&&j.code,message:(j&&j.message)||('HTTP '+r.status)}}
   return j}
 
+async function retryWrite(method,args){
+  try{return await rpc(method,args);}
+  catch(e){
+    if(e.code!=='unavailable'||e.dbCode)throw e;
+    return rpc(method,args);
+  }
+}
+
 /* ---------- вход ---------- */
 let me=null;
 const ready=(async()=>{const c=getCode();if(!c)return null;
@@ -208,8 +216,31 @@ const db={doc:docRef,collection:colRef,
     if(rows.some(d=>!d))throw Error('Publication not confirmed');
     paths.forEach((p,i)=>put(p,rows[i],''));notify(paths);
   },
+  forestState(){
+    return rpc('ph_forest_state',{p_code:getCode()});
+  },
+  forestCard({day,deck,card,rating}){
+    return rpc('ph_forest_card',{p_code:getCode(),p_deck:deck,p_card:card,p_day:day,p_rating:rating});
+  },
+  async submitAttempt(id,data,previous){
+    const path='subs/'+me.id+'/items/'+id;
+    const args={p_code:getCode(),p_task:id,p_data:data,p_previous:previous};
+    const result=await retryWrite('ph_submit_attempt',args);
+    if(!result?.data||!result.t)throw Error('Сдача не подтверждена сервером');
+    if(put(path,result.data,result.t))notify([path]);
+    return result.data;
+  },
+  async retakeAttempt(id,uid,submitted){
+    const result=await retryWrite('ph_retake_task',{p_code:getCode(),p_task:id,p_uid:uid,p_submitted:submitted});
+    if(!result?.t)throw Error('Пересдача не подтверждена сервером');
+    const path='subs/'+uid+'/items/'+id;
+    if(put(path,result.data??null,result.t))notify([path]);
+  },
+  attemptHistory(id,uid){
+    return rpc('ph_forest_attempts',{p_code:getCode(),p_task:id,p_uid:uid});
+  },
   async reviewAnswer(id,uid,submitted,returned,feedback,score){
-    await rpc('ph_review_answer',{p_code:getCode(),p_task:id,p_uid:uid,p_submitted:submitted,p_returned:returned,p_feedback:feedback,p_score:score});
+    await retryWrite('ph_review_answer',{p_code:getCode(),p_task:id,p_uid:uid,p_submitted:submitted,p_returned:returned,p_feedback:feedback,p_score:score});
     const path='grades/'+uid+'/items/'+id;
     const data=await rpc('ph_get',{p_code:getCode(),p_path:path});put(path,data,'');notify([path]);
   },

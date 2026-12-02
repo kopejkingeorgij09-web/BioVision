@@ -10,7 +10,7 @@
   <title>Журнал группы</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./app.css?v=20261202-details">
-  <script type="module" src="./app.js?v=20261202-details"></script>
+  <script type="module" src="./app.js?v=20261203-owner"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
@@ -45,7 +45,7 @@
         <span>Журнал группы</span>
       </div>
       <h1 id="access-title" tabindex="-1">Войти в журнал</h1>
-      <p id="access-intro" class="muted">Введите имя и код, который вам отправил владелец.</p>
+      <p id="access-intro" class="muted">Введите своё имя и код приглашения или код владельца.</p>
       <form id="access-form">
         <label id="group-name-field" class="field" hidden>
           <span>Название журнала</span>
@@ -61,10 +61,11 @@
           <small id="setup-code-hint">Вставьте код, который получили для первого запуска.</small>
         </div>
         <div class="field">
-          <label for="access-code" id="access-code-label">Код приглашения</label>
+          <label for="access-code" id="access-code-label">Код доступа</label>
           <div class="input-action">
-            <input id="access-code" name="code" maxlength="90" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="code-hint" required>
+            <input id="access-code" name="code" maxlength="120" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="code-hint" required>
             <button type="button" class="button secondary" id="generate-code" hidden>Случайный</button>
+            <button type="button" class="button secondary" id="toggle-access-code" aria-controls="access-code" aria-label="Показать код">Показать</button>
           </div>
           <small id="code-hint" class="muted"></small>
         </div>
@@ -74,7 +75,7 @@
             <code class="code-value" id="recovery-preview-value"></code>
             <button type="button" class="button secondary icon-button" id="copy-recovery-preview" aria-label="Скопировать код владельца"><svg class="icon"><use href="#i-copy"/></svg></button>
           </div>
-          <p class="muted">Сохраните этот код для входа с другого устройства.</p>
+          <p class="muted">Код начнёт действовать после создания журнала. Его можно скопировать на следующем экране.</p>
         </details>
         <p id="access-error" class="form-error" role="alert" hidden></p>
         <button id="access-submit" class="button primary wide" type="submit">Войти</button>

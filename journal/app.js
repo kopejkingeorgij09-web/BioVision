@@ -1,4 +1,4 @@
-import { JournalData, MEDIA_MAX_BYTES, MEDIA_MAX_COUNT, mediaType } from "./data.js?v=20261202-details";
+import { JournalData, MEDIA_MAX_BYTES, MEDIA_MAX_COUNT, mediaType } from "./data.js?v=20261203-owner";
 import { journalConfig } from "./config.js";
 import { decodeDetails, DETAILS_MAX_LENGTH, DETAILS_MAX_HTML_BYTES, normalizeDetailUrl } from "./editor-document.js?v=20261202-details";
 import { DetailsEditor } from "./details-editor.js?v=20261202-details";
@@ -116,10 +116,18 @@ function accessError(message = "", field = null) {
 }
 
 function normalizedCode(value, minimum) {
-  const trimmed = value.trim();
-  if (!/^[A-Za-z0-9-]+$/.test(trimmed)) return null;
-  const code = trimmed.replaceAll("-", "").toUpperCase();
-  return code.length >= minimum && code.length <= 64 ? code : null;
+  const code = value.normalize("NFKC").replace(/[\u200B-\u200F\u2060\uFEFF]/gu, "").trim()
+    .replace(/^Код\s+(?:владельца|приглашения|запуска)\s*:\s*/iu, "")
+    .replace(/[\s\p{Dash_Punctuation}\u2212]/gu, "");
+  return /^[A-Za-z0-9]+$/.test(code) && code.length >= minimum && code.length <= 64
+    ? code.toUpperCase() : null;
+}
+
+function showCodeInput(visible) {
+  get("access-code").type = visible ? "text" : "password";
+  const toggle = get("toggle-access-code");
+  toggle.textContent = visible ? "Скрыть" : "Показать";
+  toggle.setAttribute("aria-label", visible ? "Скрыть код" : "Показать код");
 }
 
 function setAccessMode(mode) {
@@ -132,12 +140,13 @@ function setAccessMode(mode) {
     ? "Укажите название журнала и своё имя."
     : recovering
       ? "Введите своё имя и код владельца, сохранённый при создании журнала."
-      : "Введите имя и код, который вам отправил владелец.";
+      : "Введите своё имя и код приглашения или код владельца.";
   get("group-name-field").hidden = !creating;
   accessForm.elements.groupName.required = creating;
-  get("access-code-label").textContent = recovering ? "Код владельца" : "Код приглашения";
-  get("access-code").type = creating ? "text" : "password";
+  get("access-code-label").textContent = recovering ? "Код владельца" : creating ? "Код приглашения" : "Код доступа";
+  showCodeInput(creating);
   get("generate-code").hidden = !creating;
+  get("toggle-access-code").hidden = creating;
   get("setup-code-field").hidden = !hasSetup;
   const recoveryPreview = get("recovery-preview");
   recoveryPreview.hidden = !creating;
@@ -164,7 +173,8 @@ function showAccess(focus = false) {
   access.hidden = false;
   get("startup").hidden = true;
   $(".skip-link").hidden = true;
-  setAccessMode("join");
+  const ownerLink = new URLSearchParams(location.search).get("owner") === "1";
+  setAccessMode(ownerLink ? "recover" : "join");
   if (focus) get("access-title").focus();
 }
 
@@ -490,8 +500,9 @@ function paintSettings() {
         <p class="muted">${text(state.group.member_name)} · ${owner ? "Владелец" : "Участник"}</p>
       </div></div>
       <div class="settings-actions"><button type="button" class="button secondary" data-action="share">${icon("link")} Скопировать ссылку</button>
-        ${owner ? `<button type="button" class="button secondary" data-action="rotate">${icon("key")} Сменить код приглашения</button>` : ""}
-        ${owner && state.freshCodes ? '<button type="button" class="button secondary" data-action="codes">Показать коды</button>' : ""}
+        ${owner ? `<button type="button" class="button secondary" data-action="rotate">${icon("key")} Сменить код приглашения</button>
+          <button type="button" class="button secondary" data-action="rotate-owner">Обновить код владельца</button>` : ""}
+        ${owner && state.freshCodes ? `<button type="button" class="button secondary" data-action="codes">${state.freshCodes.invite ? "Показать коды" : "Показать код владельца"}</button>` : ""}
         <button type="button" class="button ghost" data-action="logout">Выйти</button></div>
       ${owner ? '<p class="muted">Участнику нужны ссылка и код приглашения. Держите код владельца у себя.</p>' : ""}
     </section>`;
@@ -558,16 +569,16 @@ function codeRow(label, id) {
 }
 
 function showCodes({ invite, recovery }, title) {
+  const share = invite
+    ? [{ label: "Скопировать приглашение", run: () => copy(`${journalLink()}\nКод приглашения: ${invite}`, "Приглашение скопировано.") }]
+    : [];
   openAction(title,
-    `<p class="muted">Отправьте участникам ссылку на журнал и код приглашения.</p>
-     ${codeRow("Код приглашения", "invite-value")}
+    `${invite ? `<p class="muted">Отправьте участникам ссылку на журнал и код приглашения.</p>
+       ${codeRow("Код приглашения", "invite-value")}` : ""}
      ${recovery ? `${codeRow("Код владельца", "recovery-value")}
        <p class="muted">Сохраните код владельца. Он нужен для входа с другого устройства или после выхода.</p>` : ""}`,
-    [
-      { label: "Скопировать приглашение", run: () => copy(`${journalLink()}\nКод приглашения: ${invite}`, "Приглашение скопировано.") },
-      { label: "Готово", run: cancelAction, primary: true },
-    ]);
-  get("invite-value").textContent = invite;
+    [...share, { label: "Готово", run: cancelAction, primary: true }]);
+  if (invite) get("invite-value").textContent = invite;
   if (recovery) get("recovery-value").textContent = recovery;
   for (const button of $$("[data-copy-id]", actionDialog)) {
     button.addEventListener("click", () => copy(get(button.dataset.copyId).textContent, "Код скопирован."));
@@ -639,6 +650,35 @@ async function applyCode() {
     input.disabled = false;
     const button = $(".primary", actionDialog);
     if (button) button.disabled = false;
+  }
+}
+
+function rotateOwnerCode() {
+  const code = makeCode(32);
+  openAction("Обновить код владельца?",
+    `<p class="muted">Для следующих входов с нового устройства будет действовать новый код владельца. Сохраните его у себя.</p>
+     <p id="action-error" class="form-error" role="alert" hidden></p>`,
+    [{ label: "Отмена", run: cancelAction }, {
+      label: "Создать новый код", run: () => applyOwnerCode(code), primary: true,
+    }]);
+}
+
+async function applyOwnerCode(code) {
+  const button = $(".primary", actionDialog);
+  if (button.disabled) return;
+  const version = activeGroupVersion;
+  button.disabled = true;
+  try {
+    await data.rotateRecovery(state.group.group_id, code);
+    if (version !== activeGroupVersion) return;
+    state.freshCodes = { ...state.freshCodes, recovery: code };
+    actionDialog.close();
+    paintSettings();
+    showCodes({ recovery: code }, "Код владельца обновлён");
+  } catch (error) {
+    if (version === activeGroupVersion) showError(get("action-error"), error, "Не удалось обновить код владельца.");
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -951,6 +991,7 @@ const actions = {
   retry: queueRefresh,
   share: () => copy(journalLink(), "Ссылка скопирована."),
   rotate: rotateCode,
+  "rotate-owner": rotateOwnerCode,
   codes: () => showCodes(state.freshCodes, "Коды доступа"),
   logout,
 };
@@ -982,6 +1023,9 @@ get("generate-code").addEventListener("click", () => {
   get("access-code").value = makeCode();
   get("access-code").focus();
 });
+get("toggle-access-code").addEventListener("click", () => {
+  showCodeInput(get("access-code").type === "password");
+});
 get("copy-recovery-preview").addEventListener("click", () => copy(state.creationCode, "Код владельца скопирован."));
 accessForm.addEventListener("input", (event) => {
   if (event.target.hasAttribute("aria-invalid")) accessError();
@@ -1007,7 +1051,7 @@ accessForm.addEventListener("submit", async (event) => {
   const code = normalizedCode(values.code, mode === "recover" ? 24 : 16);
   if (!code) {
     const hint = mode === "create" ? "Введите код приглашения или нажмите «Случайный»."
-      : mode === "recover" ? "Проверьте, что ввели код владельца целиком." : "Проверьте, что ввели код приглашения целиком.";
+      : mode === "recover" ? "Проверьте, что ввели код владельца целиком." : "Проверьте, что ввели код доступа целиком.";
     accessError(hint, inputs.code);
     return;
   }
@@ -1022,28 +1066,34 @@ accessForm.addEventListener("submit", async (event) => {
   const originalLabel = button.textContent;
   button.textContent = mode === "create" ? "Создаём журнал…" : "Входим…";
   accessError();
-  let incorrectSetup = false;
+  let codeError = null;
   try {
     const group = await data.access(mode, {
       groupName: values.groupName.trim(),
       memberName: values.memberName.trim(),
-      code: values.code.trim(),
-      setupCode: values.setupCode?.trim(),
+      code,
+      setupCode,
       recoveryCode,
-    });
+    }, { recoverOnUnknown: true });
     state.userId = group.user_id;
     accessForm.reset();
     get("recovery-preview-value").textContent = "";
     if (mode === "create") {
-      state.freshCodes = { invite: values.code.trim(), recovery: recoveryCode };
+      const invite = values.code.trim();
+      state.freshCodes = { invite: /^[A-Za-z0-9-]+$/.test(invite) ? invite : code, recovery: recoveryCode };
       state.creationCode = "";
     }
     openGroup(group);
     $("#page-title")?.focus({ preventScroll: true });
     if (mode === "create") showCodes(state.freshCodes, "Журнал создан");
   } catch (error) {
-    incorrectSetup = mode === "create" && error.code === "journal_invalid_setup";
-    if (!incorrectSetup) showError(get("access-error"), error, "Не удалось открыть журнал.");
+    if (mode === "create" && error.code === "journal_invalid_setup") {
+      codeError = ["Код запуска не подошёл. Сверьте его с кодом, который получили для первого запуска.", inputs.setupCode];
+    } else if (mode === "recover" && ["access_denied", "journal_code_unknown"].includes(error.code)) {
+      codeError = ["Код владельца не подошёл. Используйте код с экрана «Журнал создан» или обновите его на устройстве, где у вас уже есть права владельца.", inputs.code];
+    } else {
+      showError(get("access-error"), error, "Не удалось открыть журнал.");
+    }
     if (mode === "create" && !["journal_invalid_setup", "journal_invalid_code", "journal_code_taken", "invalid_input", "rate_limited"].includes(error.code)) {
       get("recovery-preview").open = true;
     }
@@ -1051,9 +1101,7 @@ accessForm.addEventListener("submit", async (event) => {
     button.textContent = originalLabel;
     fields.forEach((element) => { element.disabled = false; });
   }
-  if (incorrectSetup) {
-    accessError("Код запуска не подошёл. Сверьте его с кодом, который получили для первого запуска.", inputs.setupCode);
-  }
+  if (codeError) accessError(...codeError);
 });
 
 document.addEventListener("click", (event) => {

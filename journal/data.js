@@ -83,6 +83,11 @@ function sameBodyFormat(first, second) {
   return first.v === second.v && first.html === second.html;
 }
 
+function couldBeRecoveryCode(code) {
+  const candidate = typeof code === 'string' ? code.trim() : '';
+  return candidate.length <= 90 && /^[a-z0-9]{24,64}$/i.test(candidate.replaceAll('-', ''));
+}
+
 function entryMatches(row, entry, previousVersion) {
   return row && !row.deleted_at && row.updated_at !== previousVersion &&
     row.title === entry.title && row.body === entry.body && row.status === entry.status &&
@@ -117,9 +122,20 @@ export class JournalData {
     return { userId: session.user.id, memberships: memberships ?? [] };
   }
 
-  async access(mode, { groupName, memberName, code, recoveryCode, setupCode }) {
+  async access(mode, details, { recoverOnUnknown = false } = {}) {
     if (!Object.hasOwn(ACCESS_MODES, mode)) throw new TypeError('Unknown journal access mode');
+    try {
+      return await this.accessOnce(mode, details);
+    } catch (error) {
+      const unknownCode = error.code === 'journal_code_unknown' || error.code === 'access_denied';
+      if (mode === 'join' && recoverOnUnknown && unknownCode && couldBeRecoveryCode(details.code)) {
+        return this.accessOnce('recover', details);
+      }
+      throw error;
+    }
+  }
 
+  async accessOnce(mode, { groupName, memberName, code, recoveryCode, setupCode }) {
     let activeSession = await this.session();
     if (!activeSession && this.accessFunction) {
       const body = { mode, groupName, memberName, code, recoveryCode: mode === 'recover' ? code : recoveryCode, setupCode };
@@ -320,6 +336,10 @@ export class JournalData {
 
   async rotate(groupId, code) {
     return dataOf(await this.client.rpc('journal_rotate_code', { p_group_id: groupId, p_code: code }));
+  }
+
+  async rotateRecovery(groupId, code) {
+    return dataOf(await this.client.rpc('journal_rotate_recovery_code', { p_group_id: groupId, p_code: code }));
   }
 
   async signUrl(path, { refresh = false } = {}) {

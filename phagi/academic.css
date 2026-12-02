@@ -41,8 +41,8 @@
 .planner-agenda{margin:18px 0 24px}.planner-agenda h2,.tracker-blocks h2,.stage-summary h2{margin:0 0 7px;font:600 17px/1.35 var(--f)}
 .planner-agenda h2::first-letter,.period-nav h2::first-letter{text-transform:uppercase}
 .planner-event,.track-entry,.track-note{width:100%;box-sizing:border-box;border:0;background:transparent;color:var(--text);font-family:var(--f);text-align:left;cursor:pointer}
-.planner-event{display:grid;grid-template-columns:63px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 6px;border-top:1px solid var(--line)}
-.event-time{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}.event-time small,.event-label small,.track-name small,.track-note span{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:3px}
+.planner-event{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 6px;border-top:1px solid var(--line)}
+.event-label small,.track-name small,.track-note span{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:3px}
 .event-label{padding-left:12px;border-left:3px solid var(--entry);overflow-wrap:anywhere}
 .event-label strong,.track-name strong,.track-note strong{font-size:15px;line-height:1.4;font-weight:600}
 .event-open{color:var(--muted);font-size:19px}.cancelled .event-label strong{text-decoration:line-through}
@@ -74,7 +74,7 @@
  .study-head{margin:2px 0 14px}.study-head .btn{font-size:13px}
  .planner-toolbar{gap:8px}.period-nav{gap:4px;flex:1}.period-nav h2{flex:1}.planner-modes{margin:2px 0 0;width:100%}.planner-modes button{flex:1}
  .study-nav-btn{min-width:32px}.days-strip{padding:3px;gap:1px}.day-pick{padding:9px 0 6px}.day-pick strong{font-size:18px}
- .planner-agenda{margin-top:16px}.planner-event{grid-template-columns:47px minmax(0,1fr) 8px;gap:7px}
+ .planner-agenda{margin-top:16px}.planner-event{gap:7px}
  .planner-notes-grid{grid-template-columns:1fr}.month-event{display:none}.month-date{min-height:43px;padding:4px}.month-count{font-size:0;color:var(--study-accent)}.month-count::after{content:'•';font-size:12px}
  .study-filters{gap:8px;margin-bottom:15px}.study-select{flex:1 1 110px}.study-select select{width:100%}.tracker-tools .study-seg{margin-left:0}
  .track-entry{grid-template-columns:28px minmax(0,1fr);gap:4px 9px}.track-day{grid-row:span 2}.track-status{grid-column:2}

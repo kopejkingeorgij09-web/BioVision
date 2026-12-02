@@ -1837,9 +1837,9 @@ function occs(from,to){
   for(const t of myTasks())if(t.due&&t.kind!=='material'&&t.due>=from&&t.due<=to)out.push({type:'due',task:t,date:t.due});
   return out.sort((a,b)=>a.date.localeCompare(b.date));
 }
-// Some older assignments include the deadline in the authored title. The schedule shows it separately.
+// Some older assignments include a deadline with a clock time in the authored title.
 function calendarDeadlineTitle(task){
-  return String(task.title||'').replace(/\s*\(до\s+(?:понедельника|вторника|среды|четверга|пятницы|субботы|воскресенья)\s+(?:[01]?[0-9]|2[0-3]):[0-5][0-9]\)\s*$/iu,'')||'Домашнее задание';
+  return String(task.title||'').replace(/(\(до\s+(?:понедельника|вторника|среды|четверга|пятницы|субботы|воскресенья))\s+(?:[01]?[0-9]|2[0-3]):[0-5][0-9](\)\s*)$/iu,'$1$2')||'Домашнее задание';
 }
 const calendarEntryTitle=o=>o.type==='due'?calendarDeadlineTitle(o.task):o.ev.title;
 const occLabel=o=>o.type==='due'?'ДЗ: '+calendarEntryTitle(o):o.ev.title+(o.type==='ev'&&evFiles(o.ev,o.key).length?' 📎':'');

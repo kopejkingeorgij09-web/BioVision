@@ -53,7 +53,7 @@ function fixture() {
   put(trackPath(student,one),tracker);
   put(trackPath(owner,one),{...tracker,stage:3});
   put(`data/users/${student}/${personal}`,{kind:'event',title:'Личное событие QA',date:moved,start:'11:05'});
-  put(`tasks/${homework}`,{kind:'task',title:'Задание к перенесённому уроку',subject:'bio',to:[student],
+  put(`tasks/${homework}`,{kind:'task',title:'Задание к перенесённому уроку (до пятницы 19:00)',subject:'bio',to:[student],
     due:weeklyMoved,createdAt:day,lesson:{eventId:weekly,date:weeklyDay},studySlot:{from:'21:25',to:'22:15'}});
   put(`tasks/${timedTest}`,{kind:'test',title:'Тест с таймером QA',subject:'bio',to:[student],time:27,
     due:weeklyNext,createdAt:day,studySlot:{from:'13:10',to:'13:37'},q:[{t:'text',text:'Ответьте словом.',acc:['да']}]});
@@ -202,6 +202,7 @@ async function check(browser) {
     await assertDayOnly(learner.event(one,day));
     const deadline = admin.page.locator(`.calendar-entry[data-id="${homework}"]`);
     await assertDayOnly(deadline);
+    assert.match(await deadline.innerText(),/\(до пятницы\)/);
     assert.match(await deadline.innerText(),/ДЗ/);
 
     await admin.page.locator('.study-head [data-act="pwnew"]').click();
@@ -243,7 +244,9 @@ async function check(browser) {
     assert.equal(await admin.event(weekly,weeklyDay).count(),0);
     await admin.event(weekly,weeklyNext).waitFor();
     await admin.event(weekly,weeklyMoved).click();
-    assert.match(await admin.page.locator('#dlg').innerText(),/Задание к перенесённому уроку/);
+    assert.match(await admin.page.locator('#dlg').innerText(),/Задание к перенесённому уроку \(до пятницы\)/);
+    assert.doesNotMatch(await admin.page.locator('#dlg').innerText(),/19:00/);
+    assert.match(server.docs.get(`tasks/${homework}`).d.title,/\(до пятницы 19:00\)$/);
     assert.match(await admin.page.locator('#dlg').innerText(),/Материалы первого урока\.pdf/);
     assert.match(await admin.page.locator('#dlg').innerText(),/Смогу присутствовать/);
     await admin.close();
@@ -459,7 +462,7 @@ async function checkSecondaryInputs(browser) {
     assert.deepEqual(server.writes.at(-1),{fn:'ph_move_calendar_deadline',args:{p_code:teacherCode,p_task:`tasks/${homework}`,p_from:weeklyMoved,p_to:mobileMove}});
     assert.deepEqual(server.docs.get(`tasks/${homework}`).d.lesson,{eventId:weekly,date:weeklyDay},'moving a deadline preserves the lesson link');
     await deadline(admin,mobileMove).click();
-    const taskDetails=page.locator('#main .sheet').filter({has:page.getByRole('heading',{name:'Задание к перенесённому уроку',exact:true})});
+    const taskDetails=page.locator('#main .sheet').filter({has:page.getByRole('heading',{name:'Задание к перенесённому уроку (до пятницы)',exact:true})});
     await assertDayOnly(taskDetails);
     assert.match(await taskDetails.innerText(),/19 дек\S*/);
   } finally {

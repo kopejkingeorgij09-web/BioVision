@@ -1,10 +1,10 @@
 // Service worker: нужен, чтобы сайт можно было установить как приложение.
 // Стратегия «сначала сеть»: всегда свежая версия, кеш только на случай отсутствия интернета.
 // Запросы к другим доменам (Supabase, шрифты) не трогаем.
-const CACHE = 'phagi-v50-vector-forest';
+const CACHE = 'phagi-v51-vector-forest';
 const SHELL = [
   './', './phage-mascot.js?v=2', './phage-mascot.css?v=2', './companion.js?v=4', './companion.css?v=4',
-  './cloud.js?v=20', './calendar-move.js?v=2', './academic.css?v=3', './learning-lab.css?v=2', './month-calendar.css?v=5', './tracker.css?v=1', './cards-study.webp',
+  './cloud.js?v=20', './calendar-move.js?v=3', './academic.css?v=3', './learning-lab.css?v=2', './month-calendar.css?v=5', './tracker.css?v=1', './cards-study.webp',
   './bioviz/classroom.js?v=1', './bioviz/library.css?v=2', './bioviz/library.js?v=2', './bioviz/classroom-models.css?v=1',
   './lesson-workspace.js?v=3', './prepare-lesson.js?v=3', './lesson-files.js?v=2',
   './lesson-workspace.css?v=1', './forest/progress.js?v=2', './forest/vector-trees.js?v=1', './forest/vector-grove.js?v=1',

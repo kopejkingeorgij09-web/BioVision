@@ -10,7 +10,7 @@
   <title>Журнал группы</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./app.css?v=20261202">
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=20261202-code"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
@@ -51,6 +51,11 @@
           <span>Ваше имя</span>
           <input name="memberName" maxlength="60" placeholder="Как вас подписывать" autocomplete="nickname" required>
         </label>
+        <div id="setup-code-field" class="field" hidden>
+          <label for="setup-code">Одноразовый код запуска</label>
+          <input id="setup-code" name="setupCode" maxlength="90" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="setup-code-hint">
+          <small id="setup-code-hint">Вставьте код, который получили для первого запуска.</small>
+        </div>
         <div class="field">
           <label for="access-code" id="access-code-label">Код приглашения</label>
           <div class="input-action">
@@ -59,10 +64,6 @@
           </div>
           <small id="code-hint" class="muted"></small>
         </div>
-        <label id="setup-code-field" class="field" hidden>
-          <span>Одноразовый код запуска</span>
-          <input name="setupCode" maxlength="90" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-        </label>
         <details id="recovery-preview" class="recovery-preview" hidden>
           <summary>Показать код владельца</summary>
           <div class="code-row">

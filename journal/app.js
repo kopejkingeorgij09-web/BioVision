@@ -96,6 +96,22 @@ function showError(element, error, fallback) {
   setNotice(element, error?.message || fallback);
 }
 
+function accessError(message = "", field = null) {
+  for (const input of $$("[aria-invalid]", accessForm)) input.removeAttribute("aria-invalid");
+  setNotice(get("access-error"), message);
+  if (field) {
+    field.setAttribute("aria-invalid", "true");
+    field.focus();
+  }
+}
+
+function normalizedCode(value, minimum) {
+  const trimmed = value.trim();
+  if (!/^[A-Za-z0-9-]+$/.test(trimmed)) return null;
+  const code = trimmed.replaceAll("-", "").toUpperCase();
+  return code.length >= minimum && code.length <= 64 ? code : null;
+}
+
 function setAccessMode(mode) {
   state.mode = mode;
   const creating = mode === "create";
@@ -103,7 +119,7 @@ function setAccessMode(mode) {
   const hasSetup = creating && Boolean(journalConfig.accessFunction);
   get("access-title").textContent = creating ? "Создать журнал" : recovering ? "Войти как владелец" : "Войти в журнал";
   get("access-intro").textContent = creating
-    ? "Задайте название и придумайте код, которым поделитесь с группой."
+    ? "Укажите название журнала и своё имя."
     : recovering
       ? "Введите своё имя и код владельца, сохранённый при создании журнала."
       : "Введите имя и код, который вам отправил владелец.";
@@ -123,12 +139,14 @@ function setAccessMode(mode) {
     get("recovery-preview-value").textContent = "";
   }
   accessForm.elements.setupCode.required = hasSetup;
-  get("code-hint").textContent = creating ? "От 16 латинских букв и цифр. Можно использовать дефисы." : "";
+  get("code-hint").textContent = creating
+    ? "Придумайте код для участников или нажмите «Случайный». Минимум 16 латинских букв и цифр."
+    : "";
   get("access-submit").textContent = creating ? "Создать журнал" : "Войти";
   for (const button of $$("[data-mode]", access)) button.hidden = button.dataset.mode === mode;
   accessForm.elements.code.value = "";
   accessForm.elements.setupCode.value = "";
-  setNotice(get("access-error"), "");
+  accessError();
 }
 
 function showAccess(focus = false) {
@@ -912,18 +930,41 @@ access.addEventListener("click", (event) => {
   get("access-title").focus();
 });
 get("generate-code").addEventListener("click", () => {
+  if (get("access-code").hasAttribute("aria-invalid")) accessError();
   get("access-code").value = makeCode();
   get("access-code").focus();
 });
 get("copy-recovery-preview").addEventListener("click", () => copy(state.creationCode, "Код владельца скопирован."));
+accessForm.addEventListener("input", (event) => {
+  if (event.target.hasAttribute("aria-invalid")) accessError();
+});
 accessForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(accessForm));
   const mode = state.mode;
-  const codeLength = values.code.trim().replaceAll("-", "").length;
-  if (![values.memberName, mode === "create" ? values.groupName : "журнал"].every((value) => value.trim()) ||
-      !/^[a-zA-Z0-9-]+$/.test(values.code.trim()) || codeLength < (mode === "recover" ? 24 : 16) || codeLength > 64) {
-    setNotice(get("access-error"), "Проверьте имя и код. В коде можно использовать латинские буквы, цифры и дефисы.");
+  const inputs = accessForm.elements;
+  if (mode === "create" && !values.groupName.trim()) {
+    accessError("Введите название журнала.", inputs.groupName);
+    return;
+  }
+  if (!values.memberName.trim()) {
+    accessError("Введите своё имя.", inputs.memberName);
+    return;
+  }
+  const setupCode = inputs.setupCode.required ? normalizedCode(values.setupCode, 24) : null;
+  if (inputs.setupCode.required && !setupCode) {
+    accessError("Вставьте одноразовый код запуска целиком в поле «Одноразовый код запуска».", inputs.setupCode);
+    return;
+  }
+  const code = normalizedCode(values.code, mode === "recover" ? 24 : 16);
+  if (!code) {
+    const hint = mode === "create" ? "Введите код приглашения или нажмите «Случайный»."
+      : mode === "recover" ? "Проверьте, что ввели код владельца целиком." : "Проверьте, что ввели код приглашения целиком.";
+    accessError(hint, inputs.code);
+    return;
+  }
+  if (setupCode && code === setupCode) {
+    accessError("Для приглашения придумайте отдельный код или нажмите «Случайный».", inputs.code);
     return;
   }
   const recoveryCode = mode === "create" ? state.creationCode : undefined;
@@ -932,7 +973,8 @@ accessForm.addEventListener("submit", async (event) => {
   const button = get("access-submit");
   const originalLabel = button.textContent;
   button.textContent = mode === "create" ? "Создаём журнал…" : "Входим…";
-  setNotice(get("access-error"), "");
+  accessError();
+  let incorrectSetup = false;
   try {
     const group = await data.access(mode, {
       groupName: values.groupName.trim(),
@@ -952,13 +994,17 @@ accessForm.addEventListener("submit", async (event) => {
     $("#page-title")?.focus({ preventScroll: true });
     if (mode === "create") showCodes(state.freshCodes, "Журнал создан");
   } catch (error) {
-    showError(get("access-error"), error, "Не удалось открыть журнал.");
+    incorrectSetup = mode === "create" && error.code === "journal_invalid_setup";
+    if (!incorrectSetup) showError(get("access-error"), error, "Не удалось открыть журнал.");
     if (mode === "create" && !["journal_invalid_setup", "journal_invalid_code", "journal_code_taken", "invalid_input", "rate_limited"].includes(error.code)) {
       get("recovery-preview").open = true;
     }
   } finally {
     button.textContent = originalLabel;
     fields.forEach((element) => { element.disabled = false; });
+  }
+  if (incorrectSetup) {
+    accessError("Код запуска не подошёл. Сверьте его с кодом, который получили для первого запуска.", inputs.setupCode);
   }
 });
 

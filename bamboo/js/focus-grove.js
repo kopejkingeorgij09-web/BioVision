@@ -85,15 +85,31 @@
   }
   const scriptBase=document.currentScript?.src || document.baseURI;
   const assetRoot=new URL(scriptBase.includes('/js/focus-grove.js')?'../focus/scenes/':'focus/scenes/',scriptBase);
+  const legacyRoot=new URL('../../phagi/forest/art/',scriptBase);
   const textureRevision=new URL(scriptBase).searchParams.get('v') || '1';
   const images=new Map();
-  function asset(name){
-    if(!images.has(name)) images.set(name,new Promise(resolve=>{
+  function asset(name,root=assetRoot){
+    const url=new URL(name,root);
+    if(root===assetRoot)url.searchParams.set('v',textureRevision);
+    if(!images.has(url.href)) images.set(url.href,new Promise(resolve=>{
       const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>resolve(null);
-      const url=new URL(name,assetRoot);url.searchParams.set('v',textureRevision);
       img.src=url.href;
     }));
-    return images.get(name);
+    return images.get(url.href);
+  }
+  const legacyTypes=['spruce','pine','birch','oak','rowan','flowers'];
+  let legacyTexture;
+  function legacyAtlas(){
+    return legacyTexture ||= Promise.all(legacyTypes.map(type=>asset(type+'.webp',legacyRoot))).then(pictures=>{
+      const atlas=document.createElement('canvas');atlas.width=atlas.height=TILE*4;
+      const brush=atlas.getContext('2d');
+      pictures.forEach((img,i)=>{
+        if(!img)return;
+        const scale=(TILE-4)/Math.max(img.height,img.width),w=img.width*scale,h=img.height*scale;
+        brush.drawImage(img,(i%4+.5)*TILE-w*.5,(Math.floor(i/4)+1)*TILE-h-2,w,h);
+      });
+      return atlas;
+    });
   }
   let foliageAtlas, boughImage, crownImage;
   function makeAtlas() {
@@ -262,7 +278,8 @@
     varying vec3 world,norm,tint,uvMat;
     varying vec4 shadowCoord;
     uniform vec3 eye,lightExtent;
-    uniform sampler2D atlas,sm,soilTex,ridgeTex;
+    uniform sampler2D atlas,legacyTex,sm,soilTex,ridgeTex;
+    uniform vec4 pickColor;
     uniform float hasRidge;
     uniform float hasSoil,shadowPass,hasShadow;
     ${atmosphere}
@@ -286,10 +303,14 @@
 
       vec3 base=tint; float alpha=1.;
       if(mat>.5){
-        vec4 leaf=texture2D(atlas,uvMat.xy);
+        vec4 leaf=mat>1.5 ? texture2D(legacyTex,uvMat.xy) : texture2D(atlas,uvMat.xy);
         if(leaf.a < (shadowPass>.5 ? .47 : .20)) discard;
         base*=leaf.rgb/max(.02,leaf.a);
         alpha=smoothstep(.17,.67,leaf.a);
+      }
+      if(pickColor.a>.5){
+        if(alpha<.26)discard;
+        gl_FragColor=pickColor;return;
       }
       if(shadowPass>.5) {
         float d=gl_FragCoord.z; vec3 enc=fract(d*vec3(1.,255.,65025.));
@@ -437,6 +458,26 @@
     }
     return {data,vertex,tri,card,limb};
   }
+  function legacyPlant(g,p,x,z){
+    const type=legacyTypes.indexOf(p.legacyType);
+    if(type<0)return false;
+    const h=plantHeight(p),base=[x,height(x,z)-.02,z],spin=random(hash(p.id))()*TAU;
+    for(let i=0;i<3;i++){
+      const a=spin+i*Math.PI/3;
+      g.card(base,[0,h,0],[Math.cos(a)*h,0,Math.sin(a)*h],type,[1.12,1.12,1.12],undefined,2);
+    }
+    return true;
+  }
+  function sprout(g,x,z,h,seed){
+    const foot=[x,height(x,z),z],tip=add(foot,[0,h*.59,0]);
+    g.limb(foot,tip,h*.061,h*.028,[.47,.53,.21]);
+    const a=random(seed)()*TAU;
+    for(const dir of [-1,1]){
+      const root=add(tip,[0,dir*h*.035,0]),reach=[Math.cos(a)*dir*h*.42,h*.32,Math.sin(a)*dir*h*.42];
+      const side=[-Math.sin(a)*h*.34,h*.09,Math.cos(a)*h*.34];
+      for(const lift of [0,.16])g.card(root,reach,add(side,[0,h*lift,0]),2,[1.18,1.35,.86]);
+    }
+  }
   function tree(g,x,z,h,name,seed,full,withered) {
     const rnd=random(seed), y=height(x,z)-.024;
     const spin=rnd()*TAU, [family,width,crownBase,hue]=varieties[name];
@@ -547,6 +588,10 @@
     const rnd=random(hash(id));
     return [r*Math.cos(a)+(rnd()-.5)*.6,r*Math.sin(a)+(rnd()-.5)*.6];
   }
+  function plantPosition(p,index){
+    return Number.isFinite(p.x)&&Number.isFinite(p.z)?[p.x,p.z]:location(index,p.id);
+  }
+  function plantKey(p){return [p.id,p.species,p.size,!!p.withered,p.x,p.z,p.legacyType];}
   function currentPlants(model) {
     const plants=Array.isArray(model.plants)?model.plants:[];
     return model.growing?plants.concat([Object.assign({},model.growing,{active:true})]):plants;
@@ -687,12 +732,17 @@
     return {ridges:new Float32Array(ranges.data),terrain:new Float32Array(terrain.data),indices:new Uint16Array(indices),cover:new Float32Array(g.data),grassVertexCount};
   }
   let landscapeData;
-  function plantsGeometry(plants,start=0){
+  function plantsGeometry(plants,start=0,ranges){
     const g=geometry();
     plants.forEach((p,offset)=>{
-      const index=start+offset,[x,z]=location(index,p.id),r=Math.hypot(x,z);
-      if(r>22 && !p.active){distantTree(g,p,x,z);return;}
-      tree(g,x,z,plantHeight(p),species(p.species),hash(p.id),r<9||p.active,Boolean(p.withered));
+      const index=start+offset,[x,z]=plantPosition(p,index),r=Math.hypot(x,z);
+      const first=g.data.length/12,h=plantHeight(p),id=species(p.species),seed=hash(p.id);
+      if(!legacyPlant(g,p,x,z)){
+        if(p.species==='sprout')sprout(g,x,z,h,seed);
+        else if(r>22&&!p.active&&!(p.x!=null&&id==='fir'))distantTree(g,p,x,z);
+        else tree(g,x,z,h,id,seed,r<9||p.active,Boolean(p.withered));
+      }
+      ranges?.push({id:p.id,start:first,count:g.data.length/12-first,x,z,h});
     });
     return new Float32Array(g.data);
   }
@@ -711,7 +761,7 @@
     } catch(error){gl.deleteProgram(pr);throw error;}
     finally {shaders.forEach(sh=>gl.deleteShader(sh));}
   }
-  function renderer(canvas,refresh){
+  function renderer(canvas,refresh,interactive){
     const gl=canvas.getContext('webgl',{alpha:false,antialias:true,powerPreference:'low-power',preserveDrawingBuffer:false});
     if(!gl)throw Error('WebGL unavailable');
     const dispose=[];
@@ -722,7 +772,7 @@
       const loc=(p,names)=>Object.fromEntries(names.split(' ').map(n=>[n,gl.getUniformLocation(p,n)]));
       const vars='eye rightAxis upAxis forwardAxis lens';
       const lightVars=' sun lightDir fogColor zenith ambientColor beam daylit twilight';
-      const sLoc=loc(sky,vars+lightVars+' vapor cloudDetail hasCloudDetail'), wLoc=loc(world,vars+lightVars+' lightRight lightUp lightCenter lightExtent mountainScale shadowPass atlas sm hasShadow soilTex hasSoil ridgeTex hasRidge');
+      const sLoc=loc(sky,vars+lightVars+' vapor cloudDetail hasCloudDetail'), wLoc=loc(world,vars+lightVars+' lightRight lightUp lightCenter lightExtent mountainScale shadowPass atlas legacyTex sm hasShadow soilTex hasSoil ridgeTex hasRidge pickColor');
       const attrs=['pos','normal','color','tex'].map(a=>gl.getAttribLocation(world,a));
       const skyPos=gl.getAttribLocation(sky,'position');
       const buffer=arr=>{
@@ -736,7 +786,7 @@
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,landIndex);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,landscapeData.indices,gl.STATIC_DRAW);
       const meadowBounds=casterBounds(landscapeData.cover,landscapeData.grassVertexCount);
       let matureBounds=meadowBounds,bounds=meadowBounds;
-      let nPlants=0,nSapling=0,mountainScale=1,storedPlots='',shadowDirty=true,focusPoint=[0,1.3,0],lightKey='',lightState;
+      let plantRanges=[],nPlants=0,nSapling=0,mountainScale=1,storedPlots='',shadowDirty=true,focusPoint=[0,1.3,0],lightKey='',lightState;
       const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
       function improveFilter(){
         if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
@@ -815,6 +865,20 @@
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      let legacy,prepareLegacy;
+      if(interactive){
+        legacy=own(gl.createTexture(),'deleteTexture');
+        gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,legacy);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));
+        prepareLegacy=()=>{
+          legacyAtlas().then(source=>{
+            if(disposed||gl.isContextLost())return;
+            gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,legacy);
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+            gl.generateMipmap(gl.TEXTURE_2D);shadowDirty=true;refresh();
+          });
+        };
+      }
       const fb=own(gl.createFramebuffer(),'deleteFramebuffer');
       const rb=own(gl.createRenderbuffer(),'deleteRenderbuffer');
       gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.bindRenderbuffer(gl.RENDERBUFFER,rb);
@@ -822,6 +886,21 @@
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rb);
       gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,depth,0);
       const shadows=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+      let pickBuffer, pickingPixel, legacyStarted=false;
+      if(interactive){
+        pickBuffer=own(gl.createFramebuffer(),'deleteFramebuffer');
+        const color=own(gl.createRenderbuffer(),'deleteRenderbuffer');
+        const pickDepth=own(gl.createRenderbuffer(),'deleteRenderbuffer');
+        gl.bindFramebuffer(gl.FRAMEBUFFER,pickBuffer);
+        gl.bindRenderbuffer(gl.RENDERBUFFER,color);
+        gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA4,1,1);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,color);
+        gl.bindRenderbuffer(gl.RENDERBUFFER,pickDepth);
+        gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,1,1);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,pickDepth);
+        if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)pickBuffer=null;
+        pickingPixel=new Uint8Array(4);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       function paintLight(v){
         const {sun,light,fog,zenith,ambient,beam,daylit,twilight}=lightState;
@@ -838,12 +917,12 @@
         gl.uniform3fv(v.forwardAxis,forward);
         gl.uniform2f(v.lens,1.73*canvas.height/canvas.width,1.73);
       };
-      function drawMesh(buf,count,index){
+      function drawMesh(buf,count,index,start=0){
         if(!count)return;
         gl.bindBuffer(gl.ARRAY_BUFFER,buf);
         attrs.forEach((a,i)=>{gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,48,i*12);});
         if(index){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0);}
-        else gl.drawArrays(gl.TRIANGLES,0,count);
+        else gl.drawArrays(gl.TRIANGLES,start,count);
       }
       function drawWorld(shadow){
         paintLight(wLoc);
@@ -863,6 +942,8 @@
         gl.uniform1f(wLoc.mountainScale,mountainScale);
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(wLoc.atlas,0);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadow?tex:depth);gl.uniform1i(wLoc.sm,1);
+        if(legacy){gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,legacy);}
+        gl.uniform1i(wLoc.legacyTex,legacy?6:0);
         if(!shadow){
           drawMesh(ridgeBuffer,landscapeData.ridges.length/12);
           drawMesh(landBuffer,landscapeData.indices.length,landIndex);
@@ -873,11 +954,15 @@
       }
       return {
         update(model){
-          const plots=JSON.stringify(model.plants.map(p=>[p.id,p.species,p.size,!!p.withered]));
+          const plots=JSON.stringify(model.plants.map(plantKey));
           if(plots!==storedPlots){
             storedPlots=plots;
             mountainScale=Math.max(1,(2.86*Math.sqrt(model.plants.length)+100)/180);
-            const plants=plantsGeometry(model.plants);
+            if(prepareLegacy&&!legacyStarted&&model.plants.some(p=>p.legacyType)){
+              legacyStarted=true;prepareLegacy();
+            }
+            plantRanges=[];
+            const plants=plantsGeometry(model.plants,0,interactive?plantRanges:null);
             gl.bindBuffer(gl.ARRAY_BUFFER,plantBuffer);gl.bufferData(gl.ARRAY_BUFFER,plants,gl.STATIC_DRAW);
             nPlants=plants.length/12;
             matureBounds=casterBounds(plants,nPlants,meadowBounds);
@@ -891,7 +976,7 @@
         },
         draw(c){
           if(!canvas.width||!canvas.height||gl.isContextLost())return;
-          const now=new Date(), point=c.location, stamp=Math.floor(now.getTime()/60000)+':'+point.latitude+':'+point.longitude;
+          const now=new Date(c.time??Date.now()), point=c.location, stamp=Math.floor(now.getTime()/60000)+':'+point.latitude+':'+point.longitude;
           if(stamp!==lightKey){lightKey=stamp;lightState=sunlight(now,point);shadowDirty=true;}
           gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
           if(shadows&&shadowDirty&&lightState.direct>0){
@@ -909,6 +994,40 @@
           gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyPos);
           gl.vertexAttribPointer(skyPos,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,3);gl.disableVertexAttribArray(skyPos);
           gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.useProgram(world);cam(wLoc,c);gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);drawWorld(false);
+        },
+        pick(c,x,y){
+          if(!pickBuffer||!nPlants||gl.isContextLost())return;
+          gl.bindFramebuffer(gl.FRAMEBUFFER,pickBuffer);
+          // Shift the full viewport so the chosen screen pixel maps to this 1 × 1 target.
+          gl.viewport(-x,y+1-canvas.height,canvas.width,canvas.height);
+          gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+          gl.disable(gl.DITHER);gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);gl.enable(gl.DEPTH_TEST);
+          gl.useProgram(world);cam(wLoc,c);gl.uniform1f(wLoc.shadowPass,0);
+          gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+          if(legacy){gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,legacy);}
+          gl.uniform4f(wLoc.pickColor,0,0,0,1);
+          drawMesh(landBuffer,landscapeData.indices.length,landIndex);
+          drawMesh(coverBuffer,landscapeData.cover.length/12);
+          const candidates=[];
+          const sin=Math.sin(c.angle),cos=Math.cos(c.angle),tilt=c.tilt;
+          const forward=[-sin*Math.cos(tilt),-Math.sin(tilt),-cos*Math.cos(tilt)];
+          const right=[cos,0,-sin],up=cross(right,forward);
+          const eye=difference(focusPoint,times(forward,c.distance)),lens=canvas.height*.865;
+          const ray=add(forward,add(times(right,(x+.5-canvas.width*.5)/lens),times(up,(canvas.height*.5-y-.5)/lens)));
+          for(const range of plantRanges){
+            const toCenter=difference([range.x,height(range.x,range.z)+range.h*.5,range.z],eye);
+            if(length(cross(toCenter,ray))/length(ray)>range.h*1.04)continue;
+            candidates.push(range.id);
+            const id=candidates.length;
+            gl.uniform4f(wLoc.pickColor,(id&15)/15,((id>>4)&15)/15,((id>>8)&15)/15,1);
+            drawMesh(plantBuffer,range.count,null,range.start);
+          }
+          gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pickingPixel);
+          attrs.forEach(a=>gl.disableVertexAttribArray(a));
+          gl.uniform4f(wLoc.pickColor,0,0,0,0);gl.enable(gl.DITHER);
+          gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+          const [red,green,blue]=pickingPixel;
+          return candidates[Math.round(red/17)+16*Math.round(green/17)+256*Math.round(blue/17)-1];
         },
         destroy(release=false){
           disposed=true;dispose.reverse().forEach(f=>f());
@@ -1000,9 +1119,12 @@
   }
 
   // Perspective fallback with the same world positions, camera and sunlight.
-  function rasterRenderer(canvas,refresh){
+  function rasterRenderer(canvas,refresh,interactive){
     const ctx=canvas.getContext('2d');
-    let model,disposed=false,sprays=makeAtlas(),ridgePixels;
+    let model,disposed=false,sprays=makeAtlas(),ridgePixels,legacy,legacyStarted=false,objects=[];
+    const pickLayer=interactive?document.createElement('canvas'):null;
+    if(pickLayer)pickLayer.width=pickLayer.height=1;
+    const brushPick=pickLayer?.getContext('2d',{willReadFrequently:true});
     const horizon=document.createElement('canvas'), horizonContext=horizon.getContext('2d');
     asset('grove-ridges.webp').then(img=>{
       if(disposed||!img)return;
@@ -1010,9 +1132,9 @@
       const brush=map.getContext('2d');brush.drawImage(img,0,0);
       ridgePixels=brush.getImageData(0,0,map.width,map.height);refresh();
     });
-    asset('grove-boughs.webp').then(b=>{
+    Promise.all([asset('grove-boughs.webp'),asset('grove-crowns.webp')]).then(([b,c])=>{
       if(disposed||!b)return;
-      if(b!==boughImage){boughImage=b;foliageAtlas=null;}
+      if(b!==boughImage||c!==crownImage){boughImage=b;crownImage=c;foliageAtlas=null;}
       sprays=makeAtlas();refresh();
     });
     const soilLayer=document.createElement('canvas'), soilContext=soilLayer.getContext('2d');
@@ -1053,13 +1175,25 @@
     let vegetation=[],shadowKey='',footprints=[];
     function rebuildPlants(next){
       model=next;shadowKey='';vegetation=cover.slice();
-      function card(p,d,side,tile){vegetation.push([p,add(p,d),add(p,side),tile]);}
-      const mesh={card};
+      let id;
+      const mesh={
+        card(p,d,side,tile,_color,_normal,material){
+          vegetation.push([p,add(p,d),add(p,side),material===2?tile+16:tile,id]);
+        },
+        limb(p,tip,width){vegetation.push([p,tip,width,-1,id]);}
+      };
+      if(interactive&&!legacyStarted&&model.plants.some(p=>p.legacyType)){
+        legacyStarted=true;
+        legacyAtlas().then(source=>{if(!disposed){legacy=source;shadowKey='';refresh();}});
+      }
       currentPlants(model).forEach((p,i)=>{
-        const [x,z]=location(i,p.id);
-        if(Math.hypot(x,z)>22&&!p.active){distantTree(mesh,p,x,z);return;}
+        id=p.id;
+        const [x,z]=plantPosition(p,i);
+        if(legacyPlant(mesh,p,x,z))return;
+        if(p.species==='sprout'){sprout(mesh,x,z,plantHeight(p),hash(p.id));return;}
+        if(Math.hypot(x,z)>22&&!p.active&&!(p.x!=null&&p.species==='fir')){distantTree(mesh,p,x,z);return;}
         const y=height(x,z),H=plantHeight(p),[family,width,base]=varieties[species(p.species)];
-        vegetation.push([[x,y,z],[x,y+H,z],H*.034,-1]);
+        vegetation.push([[x,y,z],[x,y+H,z],H*.034,-1,id]);
         if(p.withered)return;
         const randomTree=random(hash(p.id)),conifer=family==='pine'||family==='spruce';
         const tile=['spruce','pine','birch','oak'].indexOf(family),tiers=conifer?8:6;
@@ -1069,13 +1203,17 @@
           const l=H*width*(.24+.88*crown)*(.89+randomTree()*.22);
           const d=[Math.cos(angle)*l,(conifer?.04:.36)*l,Math.sin(angle)*l];
           const side=[-Math.sin(angle)*l*.97,(randomTree()-.5)*l*.75,Math.cos(angle)*l*.97];
-          card([x,y+H*(base+(1-base)*f),z],d,side,tile);
+          mesh.card([x,y+H*(base+(1-base)*f),z],d,side,tile);
         }
       });
     }
     function trunk(brush,a,b,width,color){
       brush.setTransform(1,0,0,1,0,0);brush.lineWidth=width;brush.strokeStyle=color;
       brush.beginPath();brush.moveTo(a[0],a[1]);brush.lineTo(b[0],b[1]);brush.stroke();
+    }
+    function spray(brush,a,b,r,tile){
+      const texture=tile>=16?legacy:sprays;
+      if(texture)paintSpray(brush,texture,a,b,r,tile%16);
     }
     function paintShadows(sun,project,lens,w,h){
       const strength=sun.beam[1]*Math.max(0,sun.sun[1]);
@@ -1097,7 +1235,7 @@
         if(tile===-1)trunk(mask,a,b,Math.max(.15,edge*lens/a[2]),'#000');
         else {
           const r=project(edge);
-          if(r[2]>=.24)paintSpray(mask,sprays,a,b,r,tile);
+          if(r[2]>=.24)spray(mask,a,b,r,tile);
         }
       }
       mask.setTransform(1,0,0,1,0,0);mask.globalCompositeOperation='source-in';
@@ -1111,7 +1249,7 @@
       update:rebuildPlants,
       draw(c){
         const w=canvas.width,h=canvas.height;if(!w||!h||!ctx)return;
-        const minute=Math.floor(Date.now()/60000),sun=sunlight(new Date(minute*60000),c.location), ca=Math.cos(c.angle),sa=Math.sin(c.angle);
+        const minute=Math.floor((c.time??Date.now())/60000),sun=sunlight(new Date(minute*60000),c.location), ca=Math.cos(c.angle),sa=Math.sin(c.angle);
         const fwd=[-sa*Math.cos(c.tilt),-Math.sin(c.tilt),-ca*Math.cos(c.tilt)],right=[ca,0,-sa],up=cross(right,fwd);
         const eye=difference(model.focusPoint,times(fwd,c.distance)), lens=h*.865;
         const project=p=>{const d=difference(p,eye),z=dot(d,fwd);return [w*.5+dot(d,right)*lens/z,h*.5-dot(d,up)*lens/z,z];};
@@ -1163,23 +1301,38 @@
         }
         soilContext.putImageData(soilFrame,0,0);ctx.drawImage(soilLayer,0,0,w,h);
         paintShadows(sun,project,lens,w,h);
-        const objects=[];
-        for(const [p,tip,edge,tile] of vegetation){
+        objects=[];
+        for(const [p,tip,edge,tile,id] of vegetation){
           const a=project(p),b=project(tip);
           if(Math.min(a[2],b[2])<.24 || a[0]<-w*.2 || a[0]>w*1.2 || a[1]<-h*.2 || a[1]>h*1.4)continue;
-          if(tile===-1){objects.push([a[2]+.01,a,b,clamp(edge*lens/a[2],.7,30),tile]);continue;}
+          if(tile===-1){objects.push([a[2]+.01,a,b,clamp(edge*lens/a[2],.7,30),tile,id]);continue;}
           const r=project(edge);
-          if(r[2]>=.24)objects.push([a[2],a,b,r,tile]);
+          if(r[2]>=.24)objects.push([a[2],a,b,r,tile,id]);
         }
         objects.sort((a,b)=>b[0]-a[0]);
         for(const [,a,b,r,tile] of objects){
           if(tile===-1){
             trunk(ctx,a,b,r,rgb([.42,.34,.25].map((v,i)=>v*(sun.ambient[i]+sun.beam[i]*.42))));continue;
           }
-          paintSpray(ctx,sprays,a,b,r,tile);
+          spray(ctx,a,b,r,tile);
         }
         ctx.setTransform(1,0,0,1,0,0);
         if(sun.daylit<.9){ctx.fillStyle='rgba(15,29,53,'+(.34*(1-sun.daylit))+')';ctx.fillRect(0,0,w,h);}
+      },
+      pick(c,x,y){
+        if(!brushPick)return;
+        const shift=p=>[p[0]-x,p[1]-y];
+        // Canvas 2D paints back to front. Test the nearest visible texture fragments first.
+        for(let i=objects.length-1;i>=0;i--){
+          const [,a,b,r,tile,id]=objects[i],dx=tile===-1?r*.5:Math.abs(r[0]-a[0])*.5;
+          const dy=tile===-1?r*.5:Math.abs(r[1]-a[1])*.5;
+          if(x<Math.min(a[0],b[0])-dx||x>Math.max(a[0],b[0])+dx||
+             y<Math.min(a[1],b[1])-dy||y>Math.max(a[1],b[1])+dy)continue;
+          brushPick.setTransform(1,0,0,1,0,0);brushPick.clearRect(0,0,1,1);
+          if(tile===-1)trunk(brushPick,shift(a),shift(b),r,'#fff');
+          else spray(brushPick,shift(a),shift(b),shift(r),tile);
+          if(brushPick.getImageData(0,0,1,1).data[3]>=64)return id;
+        }
       },
       destroy(){disposed=true;}
     };
@@ -1195,11 +1348,12 @@
     return {plants,growing,totalTrees:Math.max(plants.length,Number(model.totalTrees)||0),anchor:[0,0],focusPoint:[0,1.35,0],location};
   }
   let rememberedCamera;
-  function mount(container,initial={},onZoom=()=>{}){
+  function mount(container,initial={},onZoom=()=>{},options={}){
+    const interactive=Boolean(options.onPlantHover||options.onPlantSelect);
     let model=normalized(initial), scene, canvas, frame=0, dead=false, lost=false;
-    let signature='', observer;
+    let signature='',observer,hoverFrame=0,hoverPoint=null,gesture=false;
     let moved=false;
-    const c={angle:-2.67,tilt:.10,distance:11.2,location:model.location};
+    const c={angle:-2.67,tilt:.10,distance:11.2,location:model.location,time:options.time};
     const near=3.6;
     const far=()=>Math.max(45,Math.sqrt(model.totalTrees)*5.2);
     function getZoom(){return Math.round(100*Math.log(far()/c.distance)/Math.log(far()/near));}
@@ -1212,7 +1366,8 @@
       c.tilt=m.plants.length>1?.17+.19*smooth(22,400,m.plants.length):.085;
     }
     framePlot(model);
-    if(rememberedCamera){Object.assign(c,rememberedCamera);c.distance=clamp(c.distance,near,far());moved=true;}
+    const initialCamera=options.camera||(options.remember===false?null:rememberedCamera);
+    if(initialCamera){Object.assign(c,initialCamera);c.distance=clamp(c.distance,near,far());moved=true;}
     onZoom(getZoom());
     const pointers=new Map(), unsubscribe=[];
     const listen=(el,event,fn,opts)=>{
@@ -1220,7 +1375,7 @@
     };
     const freshCanvas=()=>{
       const el=document.createElement('canvas');el.tabIndex=0;el.setAttribute('role','img');
-      el.setAttribute('aria-label','Лес фокуса. Вращение стрелками, масштаб клавишами плюс и минус.');
+      el.setAttribute('aria-label',options.label||'Лес фокуса. Вращение стрелками, масштаб клавишами плюс и минус.');
       el.style.cssText='display:block;width:100%;height:100%;touch-action:none;outline-offset:-3px';
       return el;
     };
@@ -1232,26 +1387,55 @@
       scene.draw(c);
     }
     function schedule(){if(!dead&&!frame)frame=requestAnimationFrame(draw);}
+    function pick(point){
+      const r=canvas.getBoundingClientRect();
+      if(lost||!r.width||!r.height||point.clientX<r.left||point.clientX>=r.right||
+         point.clientY<r.top||point.clientY>=r.bottom)return;
+      const x=Math.floor((point.clientX-r.left)*canvas.width/r.width);
+      const y=Math.floor((point.clientY-r.top)*canvas.height/r.height);
+      return scene.pick?.(c,x,y);
+    }
+    function clearHover(){
+      hoverPoint=null;
+      if(hoverFrame)cancelAnimationFrame(hoverFrame);
+      hoverFrame=0;
+      options.onPlantHover?.(null);
+    }
     function setScene(){
       canvas=freshCanvas();container.replaceChildren(canvas);
-      try{scene=renderer(canvas,schedule);canvas.dataset.renderer='webgl';}
+      try{scene=renderer(canvas,schedule,interactive);canvas.dataset.renderer='webgl';}
       catch(_){
         const next=freshCanvas();canvas.replaceWith(next);canvas=next;
-        scene=rasterRenderer(canvas,schedule);canvas.dataset.renderer='canvas2d';
+        scene=rasterRenderer(canvas,schedule,interactive);canvas.dataset.renderer='canvas2d';
       }
       scene.update(model);
       listen(canvas,'webglcontextlost',e=>{e.preventDefault();lost=true;});
       listen(canvas,'webglcontextrestored',()=>{
-        if(dead)return;lost=false;scene.destroy();scene=renderer(canvas,schedule);scene.update(model);schedule();
+        if(dead)return;lost=false;scene.destroy();scene=renderer(canvas,schedule,interactive);scene.update(model);schedule();
       });
       const start=e=>{
         if(e.button!==0)return;
-        pointers.set(e.pointerId,[e.clientX,e.clientY]);
+        if(!pointers.size)gesture=false;
+        pointers.set(e.pointerId,[e.clientX,e.clientY,e.clientX,e.clientY]);
+        if(pointers.size>1)gesture=true;
+        clearHover();
         canvas.setPointerCapture?.(e.pointerId);
       };
       const move=e=>{
-        const p=pointers.get(e.pointerId);if(!p)return; moved=true;
-        const next=[e.clientX,e.clientY], others=[...pointers.entries()].filter(([id])=>id!==e.pointerId);
+        const p=pointers.get(e.pointerId);
+        if(!p){
+          if(e.pointerType==='mouse'&&options.onPlantHover){
+            hoverPoint=e;
+            if(!hoverFrame)hoverFrame=requestAnimationFrame(()=>{
+              hoverFrame=0;if(hoverPoint)options.onPlantHover(pick(hoverPoint),hoverPoint);
+            });
+          }
+          return;
+        }
+        const next=[e.clientX,e.clientY,p[2],p[3]];
+        if(!gesture&&interactive&&Math.hypot(e.clientX-p[2],e.clientY-p[3])<6)return;
+        gesture=true;moved=true;
+        const others=[...pointers.entries()].filter(([id])=>id!==e.pointerId);
         if(others.length){
           const q=others[0][1], was=Math.hypot(p[0]-q[0],p[1]-q[1]),now=Math.hypot(next[0]-q[0],next[1]-q[1]);
           if(Math.min(was,now)>4)setDistance(c.distance*was/now);
@@ -1262,8 +1446,15 @@
         pointers.set(e.pointerId,next);schedule();
       };
       listen(canvas,'pointerdown',start);listen(canvas,'pointermove',move);
-      for(const ev of ['pointerup','pointercancel','lostpointercapture'])listen(canvas,ev,e=>pointers.delete(e.pointerId));
-      listen(canvas,'wheel',e=>{e.preventDefault();moved=true;setDistance(c.distance*Math.exp(clamp(e.deltaY,-180,180)*.0017));schedule();},{passive:false});
+      listen(canvas,'pointerleave',clearHover);
+      listen(canvas,'pointerup',e=>{
+        if(!gesture&&pointers.has(e.pointerId)&&options.onPlantSelect){
+          const id=pick(e);if(id!=null)options.onPlantSelect(id,canvas);
+        }
+        pointers.delete(e.pointerId);
+      });
+      for(const ev of ['pointercancel','lostpointercapture'])listen(canvas,ev,e=>pointers.delete(e.pointerId));
+      listen(canvas,'wheel',e=>{e.preventDefault();clearHover();moved=true;setDistance(c.distance*Math.exp(clamp(e.deltaY,-180,180)*.0017));schedule();},{passive:false});
       listen(canvas,'keydown',e=>{
         if(e.key==='ArrowLeft')c.angle-=.16;
         else if(e.key==='ArrowRight')c.angle+=.16;
@@ -1278,16 +1469,30 @@
     // Re-render on interactions and meaningful growth only. The timer remains
     // quiet when left running for hours and there is no automatic camera motion.
     function key(m){
-      return JSON.stringify([m.totalTrees,m.plants.map(p=>[p.id,p.species,p.size,!!p.withered]),
-        m.growing&&[m.growing.id,m.growing.species,m.growing.size,Math.floor((m.growing.progress||0)*100)]]);
+      return JSON.stringify([m.totalTrees,m.plants.map(plantKey),
+        m.growing&&[...plantKey(m.growing),Math.floor((m.growing.progress||0)*100)]]);
     }
     signature=key(model);setScene();schedule();
-    const clock=setInterval(()=>{if(!document.hidden)schedule();},60000);
+    const clock=c.time==null?setInterval(()=>{if(!document.hidden)schedule();},60000):null;
     listen(document,'visibilitychange',()=>{if(!document.hidden)schedule();});
     if('ResizeObserver' in window){observer=new ResizeObserver(schedule);observer.observe(container);}
     else listen(window,'resize',schedule);
     return {
       getZoom,
+      getCamera(){return moved?{angle:c.angle,tilt:c.tilt,distance:c.distance}:null;},
+      project(id){
+        const index=model.plants.findIndex(p=>p.id===id);
+        if(index<0)return null;
+        const p=model.plants[index],[x,z]=plantPosition(p,index),y=height(x,z),h=plantHeight(p);
+        const sa=Math.sin(c.angle),ca=Math.cos(c.angle);
+        const forward=[-sa*Math.cos(c.tilt),-Math.sin(c.tilt),-ca*Math.cos(c.tilt)];
+        const right=[ca,0,-sa],up=cross(right,forward);
+        const eye=difference(model.focusPoint,times(forward,c.distance)),r=canvas.getBoundingClientRect();
+        const d=difference([x,y+h*.63,z],eye),dot=(a,b)=>a.reduce((n,value,i)=>n+value*b[i],0),depth=dot(d,forward);
+        if(depth<.24)return null;
+        return {x:r.left+r.width*.5+dot(d,right)*r.height*.865/depth,
+          y:r.top+r.height*.5-dot(d,up)*r.height*.865/depth,height:h*r.height*.865/depth};
+      },
       setZoom(value){
         if(!dead && Number.isFinite(value))setDistance(far()*Math.pow(near/far(),clamp(value,0,100)/100));
       },
@@ -1302,7 +1507,7 @@
       },
       destroy(){
         if(dead)return;
-        dead=true;if(moved)rememberedCamera={angle:c.angle,tilt:c.tilt,distance:c.distance};
+        dead=true;clearHover();if(moved&&options.remember!==false)rememberedCamera={angle:c.angle,tilt:c.tilt,distance:c.distance};
         clearInterval(clock);observer?.disconnect();cancelAnimationFrame(frame);unsubscribe.forEach(f=>f());
         pointers.clear();scene.destroy(true);canvas.remove();
       }

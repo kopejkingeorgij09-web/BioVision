@@ -6,6 +6,7 @@ const { chromium, webkit } = require('playwright');
 const site = process.argv[2] || 'http://127.0.0.1:18748/phagi/';
 const day = '2026-12-14';
 const moved = '2026-12-16';
+const movedAgain = '2026-12-17';
 const weeklyDay = '2026-12-15';
 const weeklyMoved = '2026-12-18';
 const weeklyMovedAgain = '2026-12-17';
@@ -113,7 +114,7 @@ function fixture() {
     }
     return respond(null);
   }
-  return {route,writes,docs,rejectNextMove(){rejectMove=true}};
+  return {route,writes,docs,put,rejectNextMove(){rejectMove=true}};
 }
 
 async function openSession(browser, data, {teacher, width, dark}) {
@@ -258,6 +259,20 @@ async function check(browser) {
     await admin.page.locator('#dlg [data-dact="st"][data-v="1"]').click();
     await admin.page.locator('#dlg [data-dact="save"]').click();
     await learner.event(one,moved).and(learner.page.locator('.lesson-done')).waitFor({timeout:15000});
+
+    await checkStage(admin,'Проверка календаря',/Занятие прошло/,moved);
+    await admin.tracker(one).click();
+    const stalePath = trackPath(student,one);
+    assert.equal(await admin.page.locator('#dlg input[name="date"]').getAttribute('readonly'),'');
+    const currentEvent=server.docs.get(eventPath(one)).d;
+    server.put(eventPath(one),{...currentEvent,date:movedAgain});
+    server.put(stalePath,{...server.docs.get(stalePath).d,date:movedAgain,stage:2});
+    await admin.page.locator('#dlg textarea[name="note"]').fill('Уточнение из открытой карточки');
+    await admin.page.locator('#dlg [data-dact="save"]').click();
+    await admin.page.locator('#dlg').waitFor({state:'hidden'});
+    assert.equal(server.docs.get(stalePath).d.date,movedAgain);
+    assert.equal(server.docs.get(stalePath).d.stage,2);
+    assert.equal(server.docs.get(stalePath).d.note,'Уточнение из открытой карточки');
 
     await admin.page.setViewportSize({width:390,height:920});
     await admin.go('cal');

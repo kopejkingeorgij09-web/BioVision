@@ -4831,7 +4831,8 @@ function tkOpen(id,kind){
       ${x.note?`<span class="tk-lbl">Заметка учителя</span><div>${esc(x.note)}</div>`:''}</div>
       <div class="actions"><button class="btn" data-dact="close">Закрыть</button></div>`,{close:closeDlg,tkhw:el=>{closeDlg();actions.open(el);render()}});
   }
-  const isNew=!x.id,ev=x.kind==='event',calendarDate=!!x.calendarEventId&&!x.shad;let stage=x.stage|0;
+  const isNew=!x.id,ev=x.kind==='event',calendarDate=!!x.calendarEventId&&!x.shad;
+  let stage=x.stage|0,stageEdited=false;
   const body=ev?`<h2>${isNew?'Новая дата':'Дата олимпиады'}</h2><p class="muted small" style="margin-top:-6px">Трекер: ${esc(name(uid))}</p>
     <label>Название<input name="title" maxlength="140" value="${esc(x.title)}" placeholder="Например: отборочный этап БИБН"></label>
     <div class="row"><label class="grow">Начало<input type="date" name="date" value="${esc(x.date)}"></label><label class="grow">Конец, если несколько дней<input type="date" name="end" value="${esc(x.end||'')}"></label></div>
@@ -4846,7 +4847,7 @@ function tkOpen(id,kind){
     <label>Что разбираем, по пункту в строке<textarea name="points" rows="3">${esc((x.points||[]).join('\n'))}</textarea></label>`;
   openDlg(body+`<p class="err"></p><div class="actions">${isNew?'':'<button class="btn danger" data-dact="del" style="margin-right:auto">Удалить</button>'}<button class="btn ghost" data-dact="cancel">Отмена</button><button class="btn" data-dact="save">${isNew?'Добавить':'Сохранить'}</button></div>`,{
     cancel:closeDlg,
-    st:el=>{stage=Number(el.dataset.v);$('#dlgbox').querySelectorAll('.tk-stages button').forEach(b=>b.setAttribute('aria-pressed',b===el))},
+    st:el=>{stage=Number(el.dataset.v);stageEdited=true;$('#dlgbox').querySelectorAll('.tk-stages button').forEach(b=>b.setAttribute('aria-pressed',b===el))},
     del:async()=>{if(!await askConfirm(ev?'Удалить дату олимпиады?':'Удалить занятие из трекера?'))return;await S.db.doc(`track/${uid}/items/${x.id}`).delete();toast('Удалено')},
     save:async()=>{
       const data={kind:x.kind,title:fv('title').trim(),date:fv('date'),note:fv('note').trim(),updatedAt:now()};
@@ -4857,7 +4858,7 @@ function tkOpen(id,kind){
       if(isNew){data.createdAt=now();await S.db.collection(`track/${uid}/items`).add(data)}
       else{
         if(calendarDate||data.date===x.date)delete data.date;
-        if(!ev&&stage!==(x.stage|0))data.lessonCompleted={__delete__:true};
+        if(!ev&&stageEdited)data.lessonCompleted={__delete__:true};
         else delete data.stage;
         await S.db.doc(`track/${uid}/items/${x.id}`).update(data);
       }

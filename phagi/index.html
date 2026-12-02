@@ -4,7 +4,7 @@
 <script src="phage-mascot.js?v=2"></script>
 <script src="companion.js?v=4"></script>
 <script src="cloud.js?v=20"></script>
-<script src="calendar-move.js?v=1"></script>
+<script src="calendar-move.js?v=2"></script>
 <script src="forest/progress.js?v=2"></script>
 <script src="../bamboo/js/focus-grove.js?v=20261202-phagi-forest"></script>
 <script src="forest/scene.js?v=2"></script>
@@ -1346,7 +1346,7 @@ nav button{transition:background .15s,color .15s}
 <link rel="stylesheet" href="bioviz/library.css?v=2">
 <link rel="stylesheet" href="learning-lab.css?v=2">
 <link rel="stylesheet" href="tracker.css?v=1">
-<link rel="stylesheet" href="month-calendar.css?v=3">
+<link rel="stylesheet" href="month-calendar.css?v=4">
 <link rel="stylesheet" href="phage-mascot.css?v=2">
 <link rel="stylesheet" href="companion.css?v=4">
 </head>
@@ -2138,8 +2138,8 @@ function calHTML() {
   const fullPath=S.calFull?'M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5':'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5';
   const full=`<button class="calendar-expand study-nav-btn" type="button" aria-label="${fullLabel}" title="${fullLabel}" aria-pressed="${!!S.calFull}" data-act="calfull"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${fullPath}"/></svg></button>`;
   const tools=T()?'<details class="study-tools" data-k="cal-tools"><summary aria-label="Дополнительные действия расписания" title="Дополнительные действия">•••</summary><div><button data-act="preparelesson">Подготовить урок</button></div></details>':'';
-  const head=`<header class="study-head"><h1>Расписание</h1><div class="study-head-actions">${add}${canManageCalendar()?'<button type="button" class="btn ghost" data-act="calmove" aria-pressed="false">Перенести</button>':''}${full}${tools}</div></header><div class="planner-toolbar"><div class="period-nav"><button class="study-nav-btn" aria-label="${isMonth?'Предыдущий месяц':'Предыдущая неделя'}" data-act="calnav" data-n="-1">‹</button><h2>${title}</h2><button class="study-nav-btn" aria-label="${isMonth?'Следующий месяц':'Следующая неделя'}" data-act="calnav" data-n="1">›</button></div><button class="study-plain" data-act="caltoday">Сегодня</button><div class="study-seg planner-modes" role="group" aria-label="Вид календаря">${modes}</div></div>`;
-  const moving=canManageCalendar()?'<div class="calendar-move-bar" hidden><span role="status"></span><button type="button" class="btn ghost sm" data-act="calmovecancel">Отмена</button></div>':'';
+  const head=`<header class="study-head"><h1>Расписание</h1><div class="study-head-actions">${add}${canManageCalendar()?'<button type="button" class="btn ghost" data-act="calmove" aria-pressed="false" title="Выберите карточку и новый день или перетащите её">Перенести</button>':''}${full}${tools}</div></header><div class="planner-toolbar"><div class="period-nav"><button class="study-nav-btn" aria-label="${isMonth?'Предыдущий месяц':'Предыдущая неделя'}" data-act="calnav" data-n="-1">‹</button><h2>${title}</h2><button class="study-nav-btn" aria-label="${isMonth?'Следующий месяц':'Следующая неделя'}" data-act="calnav" data-n="1">›</button></div><button class="study-plain" data-act="caltoday">Сегодня</button><div class="study-seg planner-modes" role="group" aria-label="Вид календаря">${modes}</div></div>`;
+  const moving=canManageCalendar()?'<div class="calendar-move-bar" hidden><span role="status"></span><button type="button" class="btn ghost sm" data-act="calmovecancel">Отмена</button></div><div class="calendar-drag-preview" aria-hidden="true" hidden></div>':'';
   const dates=canManageCalendar()?Array.from({length:7},(_,i)=>addDays(from,i)):Object.keys(by).sort();
   const content=isMonth?monthCalendar(from,n,by,t):`<div class="calendar-week-list">${dates.map(d=>plannerDay(d,by[d]||[])).join('')||'<p class="study-empty">На этой неделе событий нет.</p>'}</div>${plannerNotes(from)}`;
   return `<div class="study-view planner${canManageCalendar()?' calendar-manage':''}">${head}${moving}${content}</div>`;

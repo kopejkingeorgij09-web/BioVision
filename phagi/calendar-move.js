@@ -9,7 +9,7 @@ function calendarMoveAttrs(o){
   const item=o.type==='due'?deadlineMoveItem(o.task):eventMoveItem(o.ev,o.key,o.date);
   return `data-calendar-move="${item.type}" data-move-id="${esc(item.id)}" data-move-key="${item.key||''}" data-move-day="${item.from}" data-move-title="${esc(item.title)}"`;
 }
-const deadlineMoveItem=task=>({type:'due',id:tColl(task)+'/'+task.id,title:task.title,from:task.due});
+const deadlineMoveItem=task=>({type:'due',id:tColl(task)+'/'+task.id,title:calendarDeadlineTitle(task),from:task.due});
 const eventMoveItem=(ev,key,day)=>({type:'ev',id:ev.id,title:ev.title,key,from:day});
 function calendarMoveItem(el){
   const {calendarMove:type,moveId:id,moveDay:from,moveKey:key,moveTitle:title}=el.dataset;

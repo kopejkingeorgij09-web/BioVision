@@ -36,6 +36,14 @@ function paintCalendarMove(){
     cell.classList.toggle('calendar-drop-target',!!moving&&cell.dataset.calendarDate===calendarDrag.to);
   }
   document.body.classList.toggle('calendar-dragging',!!moving);
+  const preview=root.querySelector('.calendar-drag-preview');
+  preview.hidden=!moving;
+  if(moving){preview.textContent=source.title;placeCalendarPreview(preview,calendarDrag.point)}
+}
+function placeCalendarPreview(preview,point){
+  const left=Math.max(6,Math.min(point.x+14,window.innerWidth-226));
+  const top=Math.max(6,Math.min(point.y+14,window.innerHeight-62));
+  preview.style.transform=`translate(${left}px, ${top}px)`;
 }
 function calendarMoveError(err){
   if(/changed|изменил(ось|ся)/i.test(err?.message||''))return 'Дата уже изменилась. Выберите событие заново.';
@@ -90,29 +98,40 @@ function endCalendarDrag(){
   return drag;
 }
 function startCalendarDrag(e){
-  if(e.button!==2&&!(e.button===0&&e.ctrlKey)){
-    if(e.button===0&&calendarDrag?.contextMenu)fallbackCalendarDrag();
-    return;
-  }
-  if(calendarDrag||calendarSaving||!calendarMoveAllowed()||e.pointerType==='touch')return;
+  const secondary=e.button===2||(e.button===0&&e.ctrlKey);
+  const primary=e.button===0&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey;
+  if(primary&&!calendarDrag)calendarRelease=null;
+  if((!secondary&&!primary)||calendarSaving||!calendarMoveAllowed()||e.pointerType==='touch')return;
+  if(primary&&calendarDrag?.contextMenu){fallbackCalendarDrag();return}
+  if(calendarDrag)return;
   const entry=e.target.closest(calendarMoveSource);
   if(!entry)return;
-  e.preventDefault();
+  const item=calendarMoveItem(entry), chosen=calendarPick?.item;
+  if(primary&&chosen&&(chosen.id!==item.id||chosen.from!==item.from||chosen.key!==item.key))return;
   calendarRelease=null;
-  calendarPick=null;
   const capture=$('#main');
-  calendarDrag={item:calendarMoveItem(entry),x:e.clientX,y:e.clientY,button:e.button,pointer:e.pointerId,capture};
-  if(e.pointerId!=null)try{capture.setPointerCapture(e.pointerId)}catch{}
-  paintCalendarMove();
+  calendarDrag={item,x:e.clientX,y:e.clientY,button:e.button,pointer:e.pointerId,capture,secondary};
+  // Keep the original target of a stationary primary click. Capture it only after movement.
+  if(secondary){e.preventDefault();captureCalendarPointer(calendarDrag);setCalendarPick(null)}
 }
+function captureCalendarPointer(drag){
+  if(drag.pointer!=null)try{drag.capture.setPointerCapture(drag.pointer)}catch{}
+}
+const calendarDragMoved=(drag,e)=>Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=5;
 function moveCalendarDrag(e){
   const drag=calendarDrag;
   if(!drag||(e.pointerId!=null&&e.pointerId!==drag.pointer))return;
   if(!calendarMoveAllowed()){endCalendarDrag();paintCalendarMove();return}
-  if(!drag.active&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
+  if(!drag.active&&!calendarDragMoved(drag,e))return;
+  e.preventDefault();
+  drag.point={x:e.clientX,y:e.clientY};
   const to=calendarDateAt(e.clientX,e.clientY);
   const target=to===drag.item.from?null:to;
-  if(drag.active&&drag.to===target)return;
+  if(drag.active&&drag.to===target){
+    placeCalendarPreview($('#main .calendar-drag-preview'),drag.point);
+    return;
+  }
+  if(!drag.active)captureCalendarPointer(drag);
   drag.active=true;
   drag.to=target;
   calendarPick=null;
@@ -121,11 +140,13 @@ function moveCalendarDrag(e){
 function finishCalendarDrag(e){
   const drag=calendarDrag;
   if(!drag||(e.pointerId!=null?e.pointerId!==drag.pointer:e.button!==drag.button))return;
-  e.preventDefault();
   endCalendarDrag();
-  calendarRelease={x:e.clientX,y:e.clientY,expires:performance.now()+500,ctrl:drag.button===0};
+  const moved=drag.active||calendarDragMoved(drag,e);
+  if(!moved&&!drag.secondary)return;
+  e.preventDefault();
+  calendarRelease={x:e.clientX,y:e.clientY,expires:performance.now()+500,suppressClick:drag.button===0};
   if(!calendarMoveAllowed()){paintCalendarMove();return}
-  if(!drag.active){setCalendarPick({item:drag.item});return}
+  if(!moved){setCalendarPick({item:drag.item});return}
   const to=calendarDateAt(e.clientX,e.clientY);
   setCalendarPick(null);
   if(to&&to!==drag.item.from)pickCalendarDestination(drag.item,to);
@@ -133,7 +154,9 @@ function finishCalendarDrag(e){
 function fallbackCalendarDrag(e){
   if(e?.pointerId!=null&&e.pointerId!==calendarDrag?.pointer)return;
   const drag=endCalendarDrag();
-  if(drag&&calendarMoveAllowed())setCalendarPick({item:drag.item});
+  if(!drag)return;
+  if((drag.secondary||drag.active)&&calendarMoveAllowed())setCalendarPick({item:drag.item});
+  else paintCalendarMove();
 }
 function recentCalendarRelease(e){
   return calendarRelease&&calendarRelease.expires>=performance.now()&&Math.hypot(calendarRelease.x-e.clientX,calendarRelease.y-e.clientY)<4;
@@ -150,6 +173,9 @@ function bindCalendarMove(){
   document.addEventListener('mousemove',moveCalendarDrag,true);
   document.addEventListener('mouseup',finishCalendarDrag,true);
   window.addEventListener('blur',fallbackCalendarDrag);
+  document.addEventListener('dragstart',e=>{
+    if(calendarMoveAllowed()&&e.target.closest(calendarMoveSource))e.preventDefault();
+  },true);
   document.addEventListener('contextmenu',e=>{
     if(!calendarMoveAllowed())return;
     if(recentCalendarRelease(e)){e.preventDefault();return}
@@ -157,14 +183,14 @@ function bindCalendarMove(){
     if(!entry&&!calendarDrag)return;
     e.preventDefault();
     if(calendarSaving)return;
-    if(calendarDrag){calendarDrag.contextMenu=true;return}
+    if(calendarDrag){calendarDrag.contextMenu=true;calendarDrag.secondary=true;return}
     setCalendarPick({item:calendarMoveItem(entry)});
   },true);
   document.addEventListener('click',e=>{
     if(!calendarMoveAllowed())return;
     const entry=e.target.closest(calendarMoveSource);
     const day=e.target.closest(calendarMoveDate)?.dataset.calendarDate;
-    if((e.ctrlKey&&entry)||(calendarRelease?.ctrl&&recentCalendarRelease(e)&&e.detail)){e.preventDefault();e.stopImmediatePropagation();return}
+    if((e.ctrlKey&&entry)||(calendarRelease?.suppressClick&&recentCalendarRelease(e)&&e.detail)){e.preventDefault();e.stopImmediatePropagation();return}
     if(!calendarPick)return;
     const item=calendarPick.item;
     if(!(item?day:entry))return;

@@ -53,7 +53,7 @@ function fixture() {
   put(trackPath(student,one),tracker);
   put(trackPath(owner,one),{...tracker,stage:3});
   put(`data/users/${student}/${personal}`,{kind:'event',title:'Личное событие QA',date:moved,start:'11:05'});
-  put(`tasks/${homework}`,{kind:'task',title:'Задание к перенесённому уроку',subject:'bio',to:[student],
+  put(`tasks/${homework}`,{kind:'task',title:'Задание к перенесённому уроку (до пятницы 19:00)',subject:'bio',to:[student],
     due:weeklyMoved,createdAt:day,lesson:{eventId:weekly,date:weeklyDay},studySlot:{from:'21:25',to:'22:15'}});
   put(`tasks/${timedTest}`,{kind:'test',title:'Тест с таймером QA',subject:'bio',to:[student],time:27,
     due:weeklyNext,createdAt:day,studySlot:{from:'13:10',to:'13:37'},q:[{t:'text',text:'Ответьте словом.',acc:['да']}]});
@@ -244,6 +244,8 @@ async function check(browser) {
     await admin.event(weekly,weeklyNext).waitFor();
     await admin.event(weekly,weeklyMoved).click();
     assert.match(await admin.page.locator('#dlg').innerText(),/Задание к перенесённому уроку/);
+    assert.doesNotMatch(await admin.page.locator('#dlg').innerText(),/19:00/);
+    assert.match(server.docs.get(`tasks/${homework}`).d.title,/\(до пятницы 19:00\)$/);
     assert.match(await admin.page.locator('#dlg').innerText(),/Материалы первого урока\.pdf/);
     assert.match(await admin.page.locator('#dlg').innerText(),/Смогу присутствовать/);
     await admin.close();

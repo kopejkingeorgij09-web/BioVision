@@ -4,7 +4,7 @@
 <script src="phage-mascot.js?v=2"></script>
 <script src="companion.js?v=4"></script>
 <script src="cloud.js?v=19"></script>
-<script src="calendar-move.js?v=2"></script>
+<script src="calendar-move.js?v=3"></script>
 <script src="forest/progress.js?v=1"></script>
 <script src="forest/scene.js?v=1"></script>
 <link rel="stylesheet" href="forest/forest.css?v=1">
@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="lesson-workspace.css?v=1">
 <script src="lesson-files.js?v=2"></script>
 <meta charset="utf-8">
-<meta name="ph-ver" content="2026-12-02-calendar-dates">
+<meta name="ph-ver" content="2026-12-02-calendar-deadline-titles">
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Фаги естественных наук</title>
@@ -1837,7 +1837,12 @@ function occs(from,to){
   for(const t of myTasks())if(t.due&&t.kind!=='material'&&t.due>=from&&t.due<=to)out.push({type:'due',task:t,date:t.due});
   return out.sort((a,b)=>a.date.localeCompare(b.date));
 }
-const occLabel=o=>o.type==='due'?'ДЗ: '+o.task.title:o.ev.title+(o.type==='ev'&&evFiles(o.ev,o.key).length?' 📎':'');
+// Some older assignments include the deadline in the authored title. The schedule shows it separately.
+function calendarDeadlineTitle(task){
+  return String(task.title||'').replace(/\s*\(до\s+(?:понедельника|вторника|среды|четверга|пятницы|субботы|воскресенья)\s+(?:[01]?[0-9]|2[0-3]):[0-5][0-9]\)\s*$/iu,'')||'Домашнее задание';
+}
+const calendarEntryTitle=o=>o.type==='due'?calendarDeadlineTitle(o.task):o.ev.title;
+const occLabel=o=>o.type==='due'?'ДЗ: '+calendarEntryTitle(o):o.ev.title+(o.type==='ev'&&evFiles(o.ev,o.key).length?' 📎':'');
 function hwState(t){ // '' не сдано, done сдано, chk проверено, part часть класса сдала
   if(!t||t.kind==='material')return{c:''};
   if(!T()){const k=status(t,meId()).k;return{c:k==='graded'?'done chk':k==='sub'?'done':''}}
@@ -1965,7 +1970,7 @@ function agendaList(list,empty){
     if(T()){const to=t.to||[];if(to.length){const done=to.filter(u=>['sub','graded'].includes(status(t,u).k)).length;stt=`<span class="st ${done===to.length?'graded':''}">${done} из ${to.length}</span>`}}
     else{const x=status(t,meId());stt=`<span class="st ${x.k}">${x.k==='todo'?'Не сдано':esc(x.l)}</span>`}
     const h=hwState(t),dn=/done/.test(h.c),ck=/chk/.test(h.c);
-    return `<button class="hw${dn?' done':''}" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="ico">${dn?CKI:HWI}</span><span class="grow"><span class="k">${t.kind==='test'?'Тест':'Домашка'} · ${dn?(T()?(ck?'все проверены':'все сдали'):(ck?'проверено':'сдано')):'срок сдачи'}</span><span class="t">${esc(t.title)}</span></span>${stt}</button>`};
+    return `<button class="hw${dn?' done':''}" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="ico">${dn?CKI:HWI}</span><span class="grow"><span class="k">${t.kind==='test'?'Тест':'Домашка'} · ${dn?(T()?(ck?'все проверены':'все сдали'):(ck?'проверено':'сдано')):'срок сдачи'}</span><span class="t">${esc(calendarDeadlineTitle(t))}</span></span>${stt}</button>`};
   return `<div class="list">${list.map(o=>{if(o.type==='due')return hw(o);const fs=o.type==='ev'&&!o.cancel?evFiles(o.ev,o.key):[];return `<div class="evw" style="--c:${occColor(o)}"><button class="item ev" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="bar"></span><span class="grow"><span class="t" ${o.cancel?'style="text-decoration:line-through"':''}>${esc(o.ev.title)}</span><br><span class="muted small">${fmtDayW(o.date)}${o.cancel?', отменено':''}${o.type==='mine'?', личное':''}</span></span>${o.type==='ev'&&!T()&&myRsvp(meId(),o.ev.id,o.key)?`<span class="st">${RS[myRsvp(meId(),o.ev.id,o.key).st]}</span>`:''}</button>${fs.length?`<div class="evf">${pillsHTML(fs)}</div>`:''}</div>`}).join('')}</div>`;
 }
 
@@ -2055,15 +2060,15 @@ function plannerDay(date, items) {
     const flags=[label,o.cancel?'Отменено':'',completed.label,due?hwTip(o).replace(/^ \(|\)$/g,''):''].filter(Boolean);
     const r=o.type==='ev'&&!T()?myRsvp(meId(),entry.id,o.key):null;
     if(r)flags.push(RS[r.st]);
-    return `<button class="planner-event${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" ${occAttrs(o)} ${calendarMoveAttrs(o)} style="--entry:${color}"><span class="event-label"><strong>${esc(entry.title)}</strong><small>${esc(flags.join(' · '))}</small></span><span class="event-open" aria-hidden="true">›</span></button>`;
+    return `<button class="planner-event${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" ${occAttrs(o)} ${calendarMoveAttrs(o)} style="--entry:${color}"><span class="event-label"><strong>${esc(calendarEntryTitle(o))}</strong><small>${esc(flags.join(' · '))}</small></span><span class="event-open" aria-hidden="true">›</span></button>`;
   }).join('');
   return `<section class="planner-agenda" data-calendar-date="${date}" aria-label="События дня"><h2>${esc(title)}${canManageCalendar()?` <button type="button" class="calendar-day-pick" aria-label="Перенести на ${esc(title)}">Выбрать</button>`:''}</h2>${list||'<p class="study-empty">Событий нет.</p>'}</section>`;
 }
 function monthOccurrence(o){
-  const due=o.type==='due', entry=due?o.task:o.ev;
+  const due=o.type==='due';
   const completed=lessonCompletion(o);
   const details=[fmtDayW(o.date),occLabel(o)+hwTip(o),o.cancel?'Отменено':'',completed.label,o.type==='mine'?'Личное событие':''].filter(Boolean).join(', ');
-  return `<button type="button" class="calendar-entry${due?' deadline':''}${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" style="--entry:${occColor(o)}" ${occAttrs(o)} ${calendarMoveAttrs(o)} title="${esc(details)}" aria-label="${esc(details)}">${completed.done?'<span class="calendar-done" aria-hidden="true">✓</span>':''}${due?'<span class="calendar-entry-kind">ДЗ</span>':''}<span class="calendar-entry-title">${esc(entry.title)}</span></button>`;
+  return `<button type="button" class="calendar-entry${due?' deadline':''}${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" style="--entry:${occColor(o)}" ${occAttrs(o)} ${calendarMoveAttrs(o)} title="${esc(details)}" aria-label="${esc(details)}">${completed.done?'<span class="calendar-done" aria-hidden="true">✓</span>':''}${due?'<span class="calendar-entry-kind">ДЗ</span>':''}<span class="calendar-entry-title">${esc(calendarEntryTitle(o))}</span></button>`;
 }
 function monthCalendar(from,n,by,t){
   const weeks=[];
@@ -2200,7 +2205,7 @@ function taskHTML(){
   const lessonEv=t.lesson&&S.events.find(e=>e.id===t.lesson.eventId);
   let html=`<button class="back" data-act="go" data-v="tasks">← К заданиям</button>
   <section class="sheet"><div class="row" style="justify-content:space-between"><span>${subj(t.subject)}${byTag(t)}</span><span class="muted small">${t.kind==='material'?'Материал':(t.kind==='test'?'Тест с автопроверкой, ':'')+(t.kind==='material'?'':(t.due?'срок '+fmtDay(t.due):'без срока'))}${max&&t.kind!=='material'?', максимум '+esc(max)+' б.':''}${t.kind==='test'&&t.time?', на время: '+t.time+' мин':''}</span></div>
-  <h1 style="font:700 22px/1.25 var(--d);color:var(--ink);margin:10px 0 12px">${esc(t.title)}</h1>
+  <h1 style="font:700 22px/1.25 var(--d);color:var(--ink);margin:10px 0 12px">${esc(t.due&&t.kind!=='material'?calendarDeadlineTitle(t):t.title)}</h1>
   ${lessonEv?`<p class="small"><button class="back" style="margin:0;color:var(--ink)" data-act="occ" data-k="ev" data-id="${lessonEv.id}" data-occ="${occurrenceKey(lessonEv,t.lesson.date)}">К занятию «${esc(lessonEv.title)}», ${fmtDay(occurrenceDay(lessonEv,t.lesson.date))}</button></p>`:''}
   ${t.body?`<div class="body">${rich(t.body)}</div>`:''}
   ${filesHTML(t.files)}
@@ -3929,7 +3934,7 @@ function openOcc(k,id,date){
     ${of.length?filesHTML(of,T()?'data-dact="rmocc"':''):(T()?`<p class="muted small" style="margin:6px 0 0">К этому уроку файлов пока нет.</p>`:'')}
     ${sf.length?`<p class="muted small" style="margin:8px 0 0">Ко всем занятиям${ev.repeat==='weekly'?' серии':''}:</p>${filesHTML(sf)}`:''}
     ${T()&&S.assets?`<div class="actions" style="justify-content:flex-start"><label class="upl"><input type="file" accept="application/pdf,image/*" multiple data-dact="addocc"><span class="btn sm">Прикрепить PDF к уроку ${fmtDay(visibleDay)}</span></label><span class="muted small">или перетащите файл в это окно</span></div>`:''}</div>`})()}
-  <div class="sheet" style="padding:12px 14px;background:var(--soft);border:0"><b>Домашнее задание к занятию</b>${hw.length?`<div class="list" style="margin-top:8px">${hw.map(t=>`<div><button class="item" data-dact="hw" data-id="${t.id}"><span class="grow"><span class="t">${esc(t.title)}</span><br><span class="muted small">${t.due?'до '+fmtDay(t.due):'без срока'}</span></span>${T()?'':`<span class="st ${status(t,meId()).k}">${esc(status(t,meId()).l)}</span>`}</button>${(t.files||[]).length?filesHTML(t.files):''}</div>`).join('')}</div>`:`<p class="muted small" style="margin:6px 0 0">Пока не задано.</p>`}
+  <div class="sheet" style="padding:12px 14px;background:var(--soft);border:0"><b>Домашнее задание к занятию</b>${hw.length?`<div class="list" style="margin-top:8px">${hw.map(t=>`<div><button class="item" data-dact="hw" data-id="${t.id}"><span class="grow"><span class="t">${esc(calendarDeadlineTitle(t))}</span><br><span class="muted small">${t.due?'до '+fmtDay(t.due):'без срока'}</span></span>${T()?'':`<span class="st ${status(t,meId()).k}">${esc(status(t,meId()).l)}</span>`}</button>${(t.files||[]).length?filesHTML(t.files):''}</div>`).join('')}</div>`:`<p class="muted small" style="margin:6px 0 0">Пока не задано.</p>`}
   ${T()?`<div class="actions" style="justify-content:flex-start">${!cancel?'<button class="btn sm" data-dact="prepare">Подготовить урок</button>':''}<button class="btn ghost sm" data-dact="addhw">Задать ДЗ к этому занятию</button></div>`:''}</div>`;
 
   const acts={close:closeDlg,hw:el=>{closeDlg();S.view='task';S.taskId=el.dataset.id;window.scrollTo(0,0)}};

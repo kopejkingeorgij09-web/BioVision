@@ -40,7 +40,7 @@
 }
 .calendar-entry:hover,.calendar-entry:focus-visible{background:color-mix(in srgb,var(--entry) 18%,var(--card))}
 .calendar-entry-title{overflow-wrap:anywhere}
-.calendar-time{display:inline-block;white-space:nowrap;font-size:.9em;font-weight:650;font-variant-numeric:tabular-nums;margin-inline-end:.42em;color:color-mix(in srgb,var(--entry) 55%,var(--ink))}
+.calendar-entry-kind{display:inline-block;white-space:nowrap;font-size:.9em;font-weight:650;margin-inline-end:.42em;color:color-mix(in srgb,var(--entry) 55%,var(--ink))}
 .calendar-entry:is(.cancelled,.lesson-done) .calendar-entry-title,.planner-event.lesson-done strong{text-decoration:line-through}
 .calendar-done{margin-inline-end:.42em;color:var(--entry);font-weight:750}
 .calendar-manage [data-calendar-move]{cursor:grab;user-select:none;-webkit-user-select:none}

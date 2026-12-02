@@ -17,6 +17,8 @@ const student = 'qa-student';
 const one = 'qa-lesson';
 const weekly = 'qa-series';
 const homework = 'qa-homework';
+const personal = 'qa-personal';
+const timedTest = 'qa-timed-test';
 const file = 'calendar-qa-file';
 const stampBase = Date.parse('2026-12-15T12:00:00Z');
 const teacherCode = 'QA-TEACHER';
@@ -31,7 +33,7 @@ function fixture() {
     ofiles:{[day]:[{id:file,name:'Материалы.pdf',type:'application/pdf'}]} };
   const recurring = { ...meeting, title:'Повторяющийся урок', date:weeklyDay, repeat:'weekly', until:weeklyNext,
     to:[student], ofiles:{[weeklyDay]:[{id:file,name:'Материалы первого урока.pdf',type:'application/pdf'}]} };
-  const tracker = { kind:'lesson', title:meeting.title, date:day, stage:0, block:'cell',
+  const tracker = { kind:'lesson', title:meeting.title, date:day, time:'17:20–18:40', stage:0, block:'cell',
     calendarEventId:one, calendarOccurrence:day, points:['Тема занятия'] };
   const docs = new Map();
   const writes = [];
@@ -50,8 +52,11 @@ function fixture() {
   put(eventPath(weekly),recurring);
   put(trackPath(student,one),tracker);
   put(trackPath(owner,one),{...tracker,stage:3});
+  put(`data/users/${student}/${personal}`,{kind:'event',title:'Личное событие QA',date:moved,start:'11:05'});
   put(`tasks/${homework}`,{kind:'task',title:'Задание к перенесённому уроку',subject:'bio',to:[student],
-    due:weeklyMoved,createdAt:day,lesson:{eventId:weekly,date:weeklyDay}});
+    due:weeklyMoved,createdAt:day,lesson:{eventId:weekly,date:weeklyDay},studySlot:{from:'21:25',to:'22:15'}});
+  put(`tasks/${timedTest}`,{kind:'test',title:'Тест с таймером QA',subject:'bio',to:[student],time:27,
+    due:weeklyNext,createdAt:day,studySlot:{from:'13:10',to:'13:37'},q:[{t:'text',text:'Ответьте словом.',acc:['да']}]});
   put(`rsvp/${student}/items/${weekly}`,{occ:{[weeklyDay]:{st:'yes',note:'Смогу присутствовать'}}});
 
   function canRead(p,uid) {
@@ -171,6 +176,19 @@ async function checkStage(session, title, regex, date) {
     .filter({has:session.page.locator(`time[datetime="${date}"]`)}).waitFor();
 }
 
+async function assertDayOnly(target) {
+  await target.waitFor();
+  const labels = await target.evaluate(el=>[el.innerText,el.title,el.getAttribute('aria-label')].filter(Boolean).join('\n'));
+  assert.doesNotMatch(labels,/\b\d{1,2}:\d{2}\b/);
+}
+
+async function assertDateForm(page,date) {
+  const dateInput=page.locator('#dlg input[type="date"][name="date"]');
+  await dateInput.waitFor();
+  assert.equal(await dateInput.inputValue(),date);
+  assert.equal(await page.locator('#dlg input[type="time"], #dlg input[name="time"]').count(),0);
+}
+
 async function check(browser) {
   const server = fixture();
   const admin = await openSession(browser,server,{teacher:true,width:1180,dark:true});
@@ -180,6 +198,25 @@ async function check(browser) {
     await learner.go('cal');
     const old = admin.event(one,day);
     await old.waitFor();
+    await assertDayOnly(old);
+    await assertDayOnly(learner.event(one,day));
+    const deadline = admin.page.locator(`.calendar-entry[data-id="${homework}"]`);
+    await assertDayOnly(deadline);
+    assert.match(await deadline.innerText(),/ДЗ/);
+
+    await admin.page.locator('.study-head [data-act="pwnew"]').click();
+    await assertDateForm(admin.page,weeklyDay);
+    await admin.page.locator('#dlg [data-dact="prepare"]').click();
+    await assertDateForm(admin.page,weeklyDay);
+    await admin.page.locator('#dlg [data-dact="cancel"]').click();
+
+    await learner.event(personal,moved).click();
+    await assertDayOnly(learner.page.locator('#dlg'));
+    assert.match(await learner.page.locator('#dlg').innerText(),/16 декабря.*Личное событие/);
+    await learner.page.locator('#dlg [data-dact="edit"]').click();
+    await assertDateForm(learner.page,moved);
+    await learner.page.locator('#dlg [data-dact="cancel"]').click();
+
     assert.equal(await old.and(admin.page.locator('.lesson-done')).count(),0,'one completed recipient leaves the shared entry open');
     await mouseDrag(admin.page,old,admin.cell(day));
     await mouseDrag(admin.page,old,admin.page.locator('.planner-toolbar h2'));
@@ -212,6 +249,8 @@ async function check(browser) {
     await admin.close();
     await admin.page.getByRole('button',{name:'Неделя',exact:true}).click();
     const weeklyEntry = admin.page.locator(`.planner-event[data-id="${weekly}"][data-d="${weeklyMoved}"]`);
+    await assertDayOnly(weeklyEntry);
+    await assertDayOnly(admin.page.locator(`.planner-event[data-id="${homework}"]`));
     const emptyDay = admin.page.locator(`.planner-agenda[data-calendar-date="${weeklyMovedAgain}"] h2`);
     await mouseDrag(admin.page,weeklyEntry,emptyDay);
     await admin.page.locator(`.planner-event[data-id="${weekly}"][data-d="${weeklyMovedAgain}"]`).waitFor();
@@ -219,7 +258,9 @@ async function check(browser) {
     await admin.event(weekly,weeklyMovedAgain).waitFor();
 
     await movedLesson.click();
-    assert.match(await admin.page.locator('#dlg').innerText(),/17:20–18:40/);
+    await assertDayOnly(admin.page.locator('#dlg'));
+    assert.match(await admin.page.locator('#dlg').innerText(),/16 декабря/);
+    assert.doesNotMatch(await admin.page.locator('#dlg').innerText(),/время не указано/i);
     assert.match(await admin.page.locator('#dlg').innerText(),/Заметка о занятии/);
     assert.equal(await admin.page.locator('#dlg a[href="https://example.test/lesson"]').count(),1);
     assert.match(await admin.page.locator('#dlg').innerText(),/Материалы\.pdf/);
@@ -229,12 +270,20 @@ async function check(browser) {
     await admin.page.waitForFunction(()=>document.querySelector('.calendar-entry.lesson-done[data-id="qa-lesson"]')!==null);
     assert.match(await movedLesson.locator('.calendar-entry-title').evaluate(el=>getComputedStyle(el).textDecorationLine),/line-through/);
     assert.deepEqual(server.writes.at(-1),{fn:'ph_set_lesson_completed',args:{p_code:teacherCode,p_event:one,p_occurrence:day,p_uid:student,p_done:true}});
-    await admin.close();
+    await admin.page.locator('#dlg [data-dact="edit"]').click();
+    await assertDateForm(admin.page,moved);
+    await admin.page.locator('#dlg [data-dact="cancel"]').click();
     await learner.event(one,moved).and(learner.page.locator('.lesson-done')).waitFor({timeout:15000});
     await learner.event(one,moved).click();
     assert.equal(await learner.toggle(student).count(),0);
     assert.match(await learner.page.locator('#dlg').innerText(),/Заметка о занятии/);
     await learner.close();
+
+    await learner.page.locator(`.calendar-entry[data-id="${timedTest}"]`).click();
+    const lessonDetails=learner.page.locator('#main .sheet').filter({has:learner.page.getByRole('heading',{name:'Тест с таймером QA',exact:true})});
+    await assertDayOnly(lessonDetails);
+    assert.match(await lessonDetails.innerText(),/22 дек\S*/);
+    await learner.page.getByRole('heading',{name:'Тест на время: 27 минут',exact:true}).waitFor();
 
     await admin.go('track');
     await admin.page.locator('#study-tkuid').selectOption(student);
@@ -243,6 +292,11 @@ async function check(browser) {
     await checkStage(admin,'Проверка календаря',/Карточки выучены/,moved);
     await learner.go('track');
     await checkStage(learner,'Проверка календаря',/Занятие прошло/,moved);
+    await assertDayOnly(learner.tracker(one));
+    await learner.tracker(one).click();
+    await assertDayOnly(learner.page.locator('#dlg'));
+    assert.match(await learner.page.locator('#dlg').innerText(),/16 декабря/);
+    await learner.close();
 
     await admin.go('cal');
     await movedLesson.click();
@@ -274,6 +328,7 @@ async function check(browser) {
     await checkStage(admin,'Проверка календаря',/Занятие прошло/,moved);
     await admin.tracker(one).click();
     const stalePath = trackPath(student,one);
+    await assertDateForm(admin.page,moved);
     assert.equal(await admin.page.locator('#dlg input[name="date"]').getAttribute('readonly'),'');
     const currentEvent=server.docs.get(eventPath(one)).d;
     server.put(eventPath(one),{...currentEvent,date:movedAgain});
@@ -284,6 +339,7 @@ async function check(browser) {
     assert.equal(server.docs.get(stalePath).d.date,movedAgain);
     assert.equal(server.docs.get(stalePath).d.stage,2);
     assert.equal(server.docs.get(stalePath).d.note,'Уточнение из открытой карточки');
+    assert.equal(server.docs.get(stalePath).d.time,'17:20–18:40','editing a lesson preserves the stored legacy time');
 
     await admin.page.setViewportSize({width:390,height:920});
     await admin.go('cal');
@@ -403,7 +459,9 @@ async function checkSecondaryInputs(browser) {
     assert.deepEqual(server.writes.at(-1),{fn:'ph_move_calendar_deadline',args:{p_code:teacherCode,p_task:`tasks/${homework}`,p_from:weeklyMoved,p_to:mobileMove}});
     assert.deepEqual(server.docs.get(`tasks/${homework}`).d.lesson,{eventId:weekly,date:weeklyDay},'moving a deadline preserves the lesson link');
     await deadline(admin,mobileMove).click();
-    await page.getByRole('heading',{name:'Задание к перенесённому уроку'}).waitFor();
+    const taskDetails=page.locator('#main .sheet').filter({has:page.getByRole('heading',{name:'Задание к перенесённому уроку',exact:true})});
+    await assertDayOnly(taskDetails);
+    assert.match(await taskDetails.innerText(),/19 дек\S*/);
   } finally {
     await Promise.all([admin.ctx.close(),learner.ctx.close()]);
   }
@@ -506,6 +564,6 @@ async function checkPrimaryDrag(browser) {
     await checkPrimaryDrag(browser);
     await check(browser);
     await checkSecondaryInputs(browser);
-    console.log('PASS Phagi calendar, primary and secondary input, deadlines, and tracker workflows (1180 dark, 390 light)');
+    console.log('PASS Phagi day-only calendar, inputs, deadlines, timed tests, and trackers (1180 dark, 390 light)');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

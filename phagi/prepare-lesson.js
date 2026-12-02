@@ -1,13 +1,13 @@
-function prepareLesson(ev,day,preset={}){
+function prepareLesson(ev,day){
   if(!T())return;
   const batch=S.db.collection('tasks').doc().id, eid=ev?.id || S.db.collection('events').doc().id;
-  const d={title:ev?.title||'',date:ev?occurrenceDay(ev,day):day||today(),start:ev?.start||preset.start||'',subject:ev?.subject||'bio',
+  const d={title:ev?.title||'',date:ev?occurrenceDay(ev,day):day||today(),subject:ev?.subject||'bio',
     to:[...(ev?.to||[])],q:'',quizDue:'',written:'',writtenDue:'',max:'',quizTitle:'',writtenTitle:''};
   let file=null, fileId=null, uploaded=false, packet=null, publishing=false;
   function edit(){
     openDlg(`<h2>Подготовить урок</h2>${ev?`<p><b>${esc(ev.title)}</b> · ${fmtDayW(d.date)} · ${esc(d.to.map(name).join(', ')||'без учениц')}</p>`:`
       <label>Тема урока<input name="title" maxlength="100" value="${esc(d.title)}"></label>
-      <div class="row"><label class="grow">Дата<input name="date" type="date" value="${esc(d.date)}"></label><label>Начало<input name="start" type="time" value="${esc(d.start)}"></label></div>
+      <label>Дата<input name="date" type="date" value="${esc(d.date)}"></label>
       <label>Предмет<select name="subject">${subjOptions(d.subject)}</select></label>${toBox(new Set(d.to))}`}
       <label>Конспект PDF<input name="bundleFile" type="file" accept="application/pdf,.pdf"></label><small data-filename>${esc(file?.name||'')}</small>
       <fieldset><legend>Тест с самопроверкой</legend><label>Название<input name="quizTitle" value="${esc(d.quizTitle)}" placeholder="Тест по теме урока"></label>
@@ -32,7 +32,7 @@ function prepareLesson(ev,day,preset={}){
         if(d.q)tasks.push({kind:'test',title:d.quizTitle||'Тест · '+d.title,q:parsed.qs,due:d.quizDue});
         if(d.written)tasks.push({kind:'task',title:d.writtenTitle||'Письменная работа · '+d.title,body:d.written,due:d.writtenDue,max:d.max?+d.max:null});
         packet={batch,eventId:eid,day:ev?day:d.date,to:d.to,tasks};
-        if(!ev)packet.event={title:d.title,date:d.date,start:d.start,subject:d.subject,to:d.to};
+        if(!ev)packet.event={title:d.title,date:d.date,subject:d.subject,to:d.to};
         if(file)packet.file={id:fileId,name:file.name,type:'application/pdf'};
         preview();
       }});
@@ -45,7 +45,7 @@ function prepareLesson(ev,day,preset={}){
   }
   function preview(){
     const existing=ev?evFiles(ev,day):[], prior=ev?lessonTasks(ev,day):[];
-    openDlg(`<h2>Как увидит ${esc(d.to.map(name).join(', '))}</h2><article class="lesson-card"><h3>${esc(d.title)}</h3><p>${fmtDayW(d.date)}${d.start?' · '+esc(d.start):''}</p>
+    openDlg(`<h2>Как увидит ${esc(d.to.map(name).join(', '))}</h2><article class="lesson-card"><h3>${esc(d.title)}</h3><p>${fmtDayW(d.date)}</p>
       ${[...existing,...(file?[file]:[])].map(f=>`<p>Конспект · ${esc(f.name)}</p>`).join('')}
       ${[...prior,...packet.tasks].map(t=>`<div class="lesson-task"><span><b>${esc(t.title)}</b><small>${t.kind==='test'?`Тест · ${(t.q||[]).length} вопросов`:'Письменная работа'} · ${t.due?'до '+fmtDay(t.due):'без срока'}</small></span></div>`).join('')}</article>
       <p class="err" role="status"></p><div class="actions"><button class="btn ghost" data-dact="edit">Изменить</button><button class="btn" data-dact="publish">Опубликовать урок</button></div>`,

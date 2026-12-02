@@ -10,7 +10,7 @@
 <script src="forest/scene.js?v=2"></script>
 <link rel="stylesheet" href="forest/forest.css?v=2">
 <script src="lesson-workspace.js?v=3"></script>
-<script src="prepare-lesson.js?v=2"></script>
+<script src="prepare-lesson.js?v=3"></script>
 <link rel="stylesheet" href="lesson-workspace.css?v=1">
 <script src="lesson-files.js?v=2"></script>
 <meta charset="utf-8">
@@ -678,7 +678,6 @@ legend{font-size:14px;color:var(--muted);padding:0 4px}
 .agenda{margin-top:16px}
 .ev{display:flex;gap:12px;align-items:stretch;text-align:left}
 .ev .bar{width:4px;border-radius:4px;background:var(--c);flex:none}
-.ev .time{font-weight:600;min-width:52px;color:var(--ink)}
 .rsvp{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
 .rsvp button{all:unset;cursor:pointer;padding:7px 12px;border-radius:20px;border:1px solid var(--line);font-size:14px}
 .rsvp button[aria-pressed="true"]{background:var(--ink);color:var(--card);border-color:var(--ink)}
@@ -786,7 +785,7 @@ legend{font-size:14px;color:var(--muted);padding:0 4px}
 .pw-t:hover{background:color-mix(in srgb,var(--c) 8%,transparent)}
 .pw-t:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .pw-tt{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-.pw-time{font:500 12px ui-monospace,Menlo,monospace;color:var(--muted);flex:none}
+.pw-day{font:500 12px ui-monospace,Menlo,monospace;color:var(--muted);flex:none}
 .pw-k,.pw-hw{flex:none;font:700 10px var(--d);letter-spacing:.06em;padding:2px 6px;border-radius:99px}
 .pw-k{color:var(--c);border:1px dashed var(--c)}
 .pw-hw{color:var(--card);background:var(--c)}
@@ -898,7 +897,7 @@ math[display="block"]{margin:8px 0;overflow-x:auto;max-width:100%}
 .evw{display:flex;flex-direction:column}
 .evw:has(.evf){border:1px solid var(--line);border-radius:12px;background:var(--card)}.evw:has(.evf)>.item{border-color:transparent;background:transparent}
 @media(max-width:600px){.bc-l{top:21px}.bc-in{top:21px}}
-.evf{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px 74px;margin-top:-4px}
+.evf{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px 28px;margin-top:-4px}
 .fpill{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:13px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fpill:hover{border-color:var(--c,var(--bio))}
 @media(max-width:600px){.evf{padding-left:12px}}
@@ -1342,11 +1341,11 @@ nav button{transition:background .15s,color .15s}
 @media (max-width:560px){.tk-sum{grid-template-columns:1fr}.tk-stats{justify-content:flex-start}.tk-focus{grid-template-columns:1fr}.tk-focus .btn{justify-self:start}
   .tk-row{grid-template-columns:40px 1fr}.tk-state{grid-column:2;justify-items:start;grid-auto-flow:column;justify-content:start;align-items:center;gap:8px}}
 </style>
-<link rel="stylesheet" href="academic.css?v=2">
+<link rel="stylesheet" href="academic.css?v=3">
 <link rel="stylesheet" href="bioviz/library.css?v=2">
 <link rel="stylesheet" href="learning-lab.css?v=2">
 <link rel="stylesheet" href="tracker.css?v=1">
-<link rel="stylesheet" href="month-calendar.css?v=4">
+<link rel="stylesheet" href="month-calendar.css?v=5">
 <link rel="stylesheet" href="phage-mascot.css?v=2">
 <link rel="stylesheet" href="companion.css?v=4">
 </head>
@@ -1869,18 +1868,9 @@ function occs(from,to){
   const out=visEvents().flatMap(ev=>eventOccurrences(ev,from,to));
   if(!T())for(const e of S.mine)if(e.date>=from&&e.date<=to)out.push({type:'mine',ev:e,date:e.date});
   for(const t of myTasks())if(t.due&&t.kind!=='material'&&t.due>=from&&t.due<=to)out.push({type:'due',task:t,date:t.due});
-  const tm=o=>o.type==='due'?(o.task.studySlot?.from||'99'):(o.ev.start||'98');
-  return out.sort((a,b)=>a.date.localeCompare(b.date)||tm(a).localeCompare(tm(b)));
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
 }
-function calendarHours(o){
-  const due=o.type==='due', source=due?o.task.studySlot:o.ev;
-  const start=due?source?.from:source?.start, end=due?source?.to:source?.end;
-  if(!start)return '';
-  const endDay=source?.endDate;
-  const suffix=endDay&&endDay!==o.date?' ('+fmtDay(endDay)+')':end&&end<start?' (+1 день)':'';
-  return end?start+'–'+end+suffix:start;
-}
-const occLabel=o=>[calendarHours(o),o.type==='due'?'ДЗ: '+o.task.title:o.ev.title+(o.type==='ev'&&evFiles(o.ev,o.key).length?' 📎':'')].filter(Boolean).join(' ');
+const occLabel=o=>o.type==='due'?'ДЗ: '+o.task.title:o.ev.title+(o.type==='ev'&&evFiles(o.ev,o.key).length?' 📎':'');
 function hwState(t){ // '' не сдано, done сдано, chk проверено, part часть класса сдала
   if(!t||t.kind==='material')return{c:''};
   if(!T()){const k=status(t,meId()).k;return{c:k==='graded'?'done chk':k==='sub'?'done':'',revision:k==='revision'}}
@@ -2009,7 +1999,7 @@ function agendaList(list,empty){
     else{const x=status(t,meId());stt=`<span class="st ${x.k}">${x.k==='todo'?'Не сдано':esc(x.l)}</span>`}
     const h=hwState(t),dn=/done/.test(h.c),ck=/chk/.test(h.c);
     return `<button class="hw${dn?' done':''}" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="ico">${dn?CKI:HWI}</span><span class="grow"><span class="k">${t.kind==='test'?'Тест':'Домашка'} · ${dn?(T()?(ck?'все проверены':'все сдали'):(ck?'проверено':'сдано')):'срок сдачи'}</span><span class="t">${esc(t.title)}</span></span>${stt}</button>`};
-  return `<div class="list">${list.map(o=>{if(o.type==='due')return hw(o);const fs=o.type==='ev'&&!o.cancel?evFiles(o.ev,o.key):[];return `<div class="evw" style="--c:${occColor(o)}"><button class="item ev" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="bar"></span><span class="time">${o.type==='due'?'ДЗ':esc(o.ev.start||'—')}</span><span class="grow"><span class="t" ${o.cancel?'style="text-decoration:line-through"':''}>${esc(o.type==='due'?o.task.title:o.ev.title)}</span><br><span class="muted small">${fmtDayW(o.date)}${o.cancel?', отменено':''}${o.type==='mine'?', личное':''}</span></span>${o.type==='ev'&&!T()&&myRsvp(meId(),o.ev.id,o.key)?`<span class="st">${RS[myRsvp(meId(),o.ev.id,o.key).st]}</span>`:''}</button>${fs.length?`<div class="evf">${pillsHTML(fs)}</div>`:''}</div>`}).join('')}</div>`;
+  return `<div class="list">${list.map(o=>{if(o.type==='due')return hw(o);const fs=o.type==='ev'&&!o.cancel?evFiles(o.ev,o.key):[];return `<div class="evw" style="--c:${occColor(o)}"><button class="item ev" ${occAttrs(o)} style="--c:${occColor(o)}"><span class="bar"></span><span class="grow"><span class="t" ${o.cancel?'style="text-decoration:line-through"':''}>${esc(o.ev.title)}</span><br><span class="muted small">${fmtDayW(o.date)}${o.cancel?', отменено':''}${o.type==='mine'?', личное':''}</span></span>${o.type==='ev'&&!T()&&myRsvp(meId(),o.ev.id,o.key)?`<span class="st">${RS[myRsvp(meId(),o.ev.id,o.key).st]}</span>`:''}</button>${fs.length?`<div class="evf">${pillsHTML(fs)}</div>`:''}</div>`}).join('')}</div>`;
 }
 
 /* приветствие на главной: время суток, дата и сводка с переходами в разделы */
@@ -2033,7 +2023,7 @@ function homeHTML(){
     </div></section>`:''}
     <div class="grid2"><section class="sheet"><h2>Ближайшая неделя</h2>${agendaList(soon,'Занятий на неделе нет. Добавьте их в расписание.')}</section>
     <section class="sheet"><h2>Новое объявление</h2>
-      <textarea id="post" rows="3" placeholder="Например: в воскресенье переносим занятие на 18:00">${esc(val('post'))}</textarea>
+      <textarea id="post" rows="3" placeholder="Например: переносим занятие на воскресенье">${esc(val('post'))}</textarea>
       <div class="row" style="margin-top:10px"><select id="postto" class="grow" style="width:auto" aria-label="Кому"><option value="">Всем ученицам</option>${S.people.map(p=>`<option value="${p.id}" ${val('postto')===p.id?'selected':''}>Только ${esc(p.label)}</option>`).join('')}</select><button class="btn" data-act="post">Опубликовать</button></div></section></div>
     <section class="sheet bvcard"><span class="bvi"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.bio}</svg></span><div><h2>Биовиз</h2><p class="muted">Анимации биологических процессов и банк задач: тренажёр, задания ЕГЭ трёх уровней и олимпиадные задачи от школьного до заключительного этапа.</p>
   <div class="row"><button class="btn" data-act="bvopen" data-m="viz">Визуализации</button><button class="btn ghost" data-act="bvopen" data-m="ege">Задания ЕГЭ</button><button class="btn ghost" data-act="bvopen" data-m="ol">Олимпиады</button></div></div></section>
@@ -2070,7 +2060,7 @@ function tdList(wk){const cut=Date.now()-14*864e5;return(S.todos||[]).filter(x=>
 /* у Георгия ещё строка про вебы ШАДа этой недели из трекера */
 function tdShad(wk){const uid=T()?null:meId();if(!wk||!uid)return'';const L=(S.track[uid]||[]).filter(x=>x.shad&&x.date>=wk&&x.date<=addDays(wk,6));if(!L.length)return'';
   return `ШАД: закрыто ${L.filter(x=>(x.stage|0)===4).length} из ${L.length}`}
-const tdDay=x=>x.due&&x.wk?`<span class="pw-time">${WD[(pd(x.due).getDay()+6)%7].toLowerCase()}${x.time?' '+esc(x.time):''}</span>`:'';
+const tdDay=x=>x.due&&x.wk?`<span class="pw-day">${WD[(pd(x.due).getDay()+6)%7].toLowerCase()}</span>`:'';
 function tdRow(x){return `<div class="pw-td${x.done?' done':''}"><button class="pw-chk" data-act="tdchk" data-id="${esc(x.id)}" aria-pressed="${!!x.done}" aria-label="${x.done?'Вернуть':'Сделано'}: ${esc(x.text)}">${x.done?'✓':''}</button>${tdDay(x)}<span class="pw-tt">${esc(x.text)}</span><button class="pw-mv" data-act="tdmv" data-id="${esc(x.id)}" title="${x.wk?'Убрать в «Когда-нибудь»':'На эту неделю'}" aria-label="${x.wk?'Убрать в «Когда-нибудь»':'На эту неделю'}">${x.wk?'↓':'↑'}</button><button class="pw-mv" data-act="tddel" data-id="${esc(x.id)}" title="Удалить" aria-label="Удалить">×</button></div>`}
 async function tdSave(inp){const text=inp.value.trim(),wk=inp.dataset.wk||'';inp.value='';
   if(!text){S.tdAdd=null;render();return}
@@ -2093,22 +2083,20 @@ function plannerDay(date, items) {
   const title=pd(date).toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
   const list=items.map(o=>{
     const due=o.type==='due', entry=due?o.task:o.ev, color=occColor(o);
-    const time=calendarHours(o)||(due?'Срок':'Весь день');
     const label=due?'Домашнее задание':o.type==='mine'?'Личное событие':SUBJ[entry.subject]?.n||'Занятие';
     const completed=lessonCompletion(o);
     const flags=[label,o.cancel?'Отменено':'',completed.label,due?hwTip(o).replace(/^ \(|\)$/g,''):''].filter(Boolean);
     const r=o.type==='ev'&&!T()?myRsvp(meId(),entry.id,o.key):null;
     if(r)flags.push(RS[r.st]);
-    return `<button class="planner-event${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" ${occAttrs(o)} ${calendarMoveAttrs(o)} style="--entry:${color}"><span class="event-time">${esc(time)}</span><span class="event-label"><strong>${esc(entry.title)}</strong><small>${esc(flags.join(' · '))}</small></span><span class="event-open" aria-hidden="true">›</span></button>`;
+    return `<button class="planner-event${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" ${occAttrs(o)} ${calendarMoveAttrs(o)} style="--entry:${color}"><span class="event-label"><strong>${esc(entry.title)}</strong><small>${esc(flags.join(' · '))}</small></span><span class="event-open" aria-hidden="true">›</span></button>`;
   }).join('');
   return `<section class="planner-agenda" data-calendar-date="${date}" aria-label="События дня"><h2>${esc(title)}${canManageCalendar()?` <button type="button" class="calendar-day-pick" aria-label="Перенести на ${esc(title)}">Выбрать</button>`:''}</h2>${list||'<p class="study-empty">Событий нет.</p>'}</section>`;
 }
 function monthOccurrence(o){
   const due=o.type==='due', entry=due?o.task:o.ev;
-  const time=[due?'ДЗ':'',calendarHours(o)].filter(Boolean).join(' ');
   const completed=lessonCompletion(o);
   const details=[fmtDayW(o.date),occLabel(o)+hwTip(o),o.cancel?'Отменено':'',completed.label,o.type==='mine'?'Личное событие':''].filter(Boolean).join(', ');
-  return `<button type="button" class="calendar-entry${due?' deadline':''}${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" style="--entry:${occColor(o)}" ${occAttrs(o)} ${calendarMoveAttrs(o)} title="${esc(details)}" aria-label="${esc(details)}">${completed.done?'<span class="calendar-done" aria-hidden="true">✓</span>':''}${time?`<span class="calendar-time">${esc(time)}</span>`:''}<span class="calendar-entry-title">${esc(entry.title)}</span></button>`;
+  return `<button type="button" class="calendar-entry${due?' deadline':''}${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" style="--entry:${occColor(o)}" ${occAttrs(o)} ${calendarMoveAttrs(o)} title="${esc(details)}" aria-label="${esc(details)}">${completed.done?'<span class="calendar-done" aria-hidden="true">✓</span>':''}${due?'<span class="calendar-entry-kind">ДЗ</span>':''}<span class="calendar-entry-title">${esc(entry.title)}</span></button>`;
 }
 function monthCalendar(from,n,by,t){
   const weeks=[];
@@ -2293,7 +2281,7 @@ function taskHTML(){
   const links=(t.links||[]).filter(okUrl),max=maxOf(t);
   const lessonEv=t.lesson&&visEvents().find(e=>e.id===t.lesson.eventId);
   let html=`<button class="back" data-act="go" data-v="tasks">← К заданиям</button>
-  <section class="sheet"><div class="row" style="justify-content:space-between"><span>${subj(t.subject)}${byTag(t)}</span><span class="muted small">${t.kind==='material'?'Материал':(t.kind==='test'?'Тест с автопроверкой, ':'')+(t.kind==='material'?'':(t.due?'срок '+fmtDay(t.due)+(t.studySlot?.from?' · '+esc(calendarHours({type:'due',task:t,date:t.due})):''):'без срока'))}${max&&t.kind!=='material'?', максимум '+esc(max)+' б.':''}${t.kind==='test'&&t.time?', на время: '+t.time+' мин':''}</span></div>
+  <section class="sheet"><div class="row" style="justify-content:space-between"><span>${subj(t.subject)}${byTag(t)}</span><span class="muted small">${t.kind==='material'?'Материал':(t.kind==='test'?'Тест с автопроверкой, ':'')+(t.kind==='material'?'':(t.due?'срок '+fmtDay(t.due):'без срока'))}${max&&t.kind!=='material'?', максимум '+esc(max)+' б.':''}${t.kind==='test'&&t.time?', на время: '+t.time+' мин':''}</span></div>
   <h1 style="font:700 22px/1.25 var(--d);color:var(--ink);margin:10px 0 12px">${esc(t.title)}</h1>
   ${lessonEv?`<p class="small"><button class="back" style="margin:0;color:var(--ink)" data-act="occ" data-k="ev" data-id="${lessonEv.id}" data-occ="${occurrenceKey(lessonEv,t.lesson.date)}">К занятию «${esc(lessonEv.title)}», ${fmtDay(occurrenceDay(lessonEv,occurrenceKey(lessonEv,t.lesson.date)))}</button></p>`:''}
   ${t.body?`<div class="body">${rich(t.body)}</div>`:''}
@@ -4018,7 +4006,7 @@ function openEventDialog(ev,preset={}){ // teacher: shared event; student: perso
   ${personal?'<p class="muted small" style="margin-top:-6px">Его видишь только ты.</p>':''}
   <label>Название<input name="title" maxlength="100" value="${esc(ev?ev.title:'')}" placeholder="${personal?'Например: повторить клетку':'Например: Биология, разбор ОГЭ'}"></label>
   ${personal?'':`<label>Предмет<select name="subject">${subjOptions(ev?ev.subject:'bio')}</select></label>`}
-  <div class="row"><label class="grow">Дата<input type="date" name="date" value="${esc(ev?ev.date:(preset.date||S.calDay))}"${useCalendarMove||movedInSeries?' readonly':''}>${useCalendarMove?'<button type="button" class="btn ghost sm" data-dact="move">Перенести</button>':''}</label><label style="width:120px">Начало<input type="time" name="start" value="${esc(ev?ev.start:(preset.start||''))}"></label>${personal?'':`<label style="width:120px">Конец<input type="time" name="end" value="${esc(ev?ev.end:(preset.end||''))}"></label>`}</div>
+  <label>Дата<input type="date" name="date" value="${esc(ev?ev.date:(preset.date||S.calDay))}"${useCalendarMove||movedInSeries?' readonly':''}>${useCalendarMove?'<button type="button" class="btn ghost sm" data-dact="move">Перенести</button>':''}</label>
   ${personal?'':`<label class="check"><input type="checkbox" name="weekly" value="1" ${ev&&ev.repeat==='weekly'?'checked':''}${keepRepeat?' disabled':''}>Повторять каждую неделю</label>${keepRepeat?'<p class="muted small">Для этого события есть отдельный перенос. Дату отдельного занятия можно изменить через «Перенести».</p>':''}
   <label>Повторять до (необязательно)<input type="date" name="until" value="${esc(ev?ev.until||'':'')}"></label>
   <label>Ссылка на звонок или материалы<input name="link" type="url" placeholder="https://" value="${esc(ev?ev.link||'':'')}"></label>`}
@@ -4028,17 +4016,17 @@ function openEventDialog(ev,preset={}){ // teacher: shared event; student: perso
   <p class="err"></p>
   <div class="actions"><button class="btn ghost" data-dact="cancel">Отмена</button><button class="btn" data-dact="save">${ev?'Сохранить':'Добавить'}</button></div>`,{
     cancel:closeDlg,
-    prepare:()=>prepareLesson(null,fv('date'),{start:fv('start')}),
+    prepare:()=>prepareLesson(null,fv('date')),
     move:()=>openEventMove(ev,occurrenceKey(ev,ev.date),ev.date),
     rmevf:el=>{dlgFiles.splice(Number(el.dataset.i),1);$('#evfiles').innerHTML=filesHTML(dlgFiles,'data-dact="rmevf"')},
     save:async()=>{
-      const data={title:fv('title').trim(),date:fv('date'),start:fv('start'),note:fv('note').trim(),updatedAt:now()};
+      const data={title:fv('title').trim(),date:fv('date'),note:fv('note').trim(),updatedAt:now()};
       if(!data.title)return dlgErr('Впишите название');if(!data.date)return dlgErr('Выберите дату');
       if(personal){data.kind='event';
         if(ev)await S.db.doc(`data/users/${meId()}/${ev.id}`).update(data);else{data.createdAt=now();await S.db.collection('data/users/'+meId()).add(data)}}
       else{
         const link=fv('link').trim();if(link&&!okUrl(link))return dlgErr('Ссылка должна начинаться с https://');
-        Object.assign(data,{subject:fv('subject'),end:fv('end'),repeat:keepRepeat?ev.repeat:fvAll('weekly').length?'weekly':'none',until:fv('until'),link,to:fvAll('to')});
+        Object.assign(data,{subject:fv('subject'),repeat:keepRepeat?ev.repeat:fvAll('weekly').length?'weekly':'none',until:fv('until'),link,to:fvAll('to')});
         if(S.assets)data.files=dlgFiles.slice();
         if(ev){
           if(data.date===ev.date||useCalendarMove||movedInSeries)delete data.date;
@@ -4078,7 +4066,7 @@ function refreshOccurrenceHomework(){
 function openOcc(k,id,date){
   if(k==='mine'){
     const ev=S.mine.find(e=>e.id===id);if(!ev)return;
-    return openDlg(`<h2>${esc(ev.title)}</h2><p class="muted">${fmtDayW(ev.date)}${ev.start?', '+esc(ev.start):''}. Личное событие</p>${ev.note?`<div class="body" style="margin-bottom:12px">${rich(ev.note)}</div>`:''}
+    return openDlg(`<h2>${esc(ev.title)}</h2><p class="muted">${fmtDayW(ev.date)} · Личное событие</p>${ev.note?`<div class="body" style="margin-bottom:12px">${rich(ev.note)}</div>`:''}
     <div class="actions"><button class="btn danger sm" data-dact="del">Удалить</button><button class="btn ghost sm" data-dact="edit">Изменить</button><button class="btn sm" data-dact="close">Закрыть</button></div>`,
     {close:closeDlg,edit:()=>openEventDialog(ev),del:async()=>{await S.db.doc(`data/users/${meId()}/${ev.id}`).delete();closeDlg();toast('Удалено')}});
   }
@@ -4086,10 +4074,9 @@ function openOcc(k,id,date){
   date=occurrenceKey(ev,date);
   const visibleDay=occurrenceDay(ev,date);
   const cancel=ev.repeat==='weekly'&&(ev.skip||[]).includes(date),hw=lessonTasks(ev,date);
-  const time=ev.start?esc(ev.start)+(ev.end?'–'+esc(ev.end):''):'время не указано';
   let body=`<div class="row" style="margin-bottom:6px">${subj(ev.subject)}${ev.repeat==='weekly'?'<span class="muted small">каждую неделю</span>':''}</div>
   <h2 style="margin-bottom:4px">${esc(ev.title)}</h2>
-  <p class="muted" style="margin-top:0;text-transform:none">${fmtDayW(visibleDay)}, ${time}${cancel?'. <b style="color:var(--accent)">Занятие отменено</b>':T()?'':`<span data-lesson-status${trackLessonCompleted(lessonTrackItem(ev,date,meId()))?'':' hidden'}> · Занятие прошло</span>`}</p>
+  <p class="muted" style="margin-top:0;text-transform:none">${fmtDayW(visibleDay)}${cancel?' · <b style="color:var(--accent)">Занятие отменено</b>':T()?'':`<span data-lesson-status${trackLessonCompleted(lessonTrackItem(ev,date,meId()))?'':' hidden'}> · Занятие прошло</span>`}</p>
   ${ev.note?`<div class="body" style="margin-bottom:10px">${rich(ev.note)}</div>`:''}
   ${okUrl(ev.link)?`<p><a href="${esc(ev.link)}" target="_blank" rel="noopener">Открыть ссылку занятия</a></p>`:''}
   ${(()=>{const sf=(ev.files||[]).filter(f=>f&&safeId(f.id)),of=((ev.ofiles||{})[date]||[]);
@@ -4135,7 +4122,7 @@ function openOcc(k,id,date){
   else if(!cancel){
     const r=myRsvp(meId(),ev.id,date)||{};
     body+=`<h3 style="font-size:15px;margin:14px 0 4px">Придёшь?</h3><div class="rsvp">${Object.entries(RS).map(([k,l])=>`<button data-dact="rs" data-v="${k}" aria-pressed="${r.st===k}">${l}</button>`).join('')}</div>
-    <label>Комментарий для учителя<input name="rnote" maxlength="200" value="${esc(r.note||'')}" placeholder="Например: можно перенести на 19:00?"></label>
+    <label>Комментарий для учителя<input name="rnote" maxlength="200" value="${esc(r.note||'')}" placeholder="Например: можно перенести на другой день?"></label>
     <div class="actions"><button class="btn ghost sm" data-dact="close">Закрыть</button><button class="btn sm" data-dact="rsave">Отправить</button></div>`;
     let pick=r.st||'';
     Object.assign(acts,{
@@ -4535,7 +4522,7 @@ function srItems(){
     add('tasks',{k:t.kind==='test'?'test':t.kind==='material'?'mat':'tasks',c:sc(t.subject),t:t.title,s:t.body||'',x,m:kl+' · '+(SUBJ[t.subject]||SUBJ.other).n+(t.due&&t.kind!=='material'?', срок '+fmtDay(t.due):''),go:{task:t.id}});
     (t.files||[]).filter(okF).forEach(f=>add('files',{k:'file',c:sc(t.subject),t:f.name||'файл',m:`${kl} «${t.title}»`,go:{file:f}}))});
   visEvents().forEach(ev=>{
-    add('events',{k:'cal',c:sc(ev.subject),t:ev.title,s:ev.note||'',m:(ev.repeat==='weekly'?'Каждую неделю, ближайшее '+fmtDay(occurrenceDay(ev,nextOcc(ev))):fmtDayW(ev.date))+(ev.start?', '+ev.start:''),go:{ev:ev.id,d:nextOcc(ev)}});
+    add('events',{k:'cal',c:sc(ev.subject),t:ev.title,s:ev.note||'',m:ev.repeat==='weekly'?'Каждую неделю, ближайшее '+fmtDay(occurrenceDay(ev,nextOcc(ev))):fmtDayW(ev.date),go:{ev:ev.id,d:nextOcc(ev)}});
     (ev.files||[]).filter(okF).forEach(f=>add('files',{k:'file',c:sc(ev.subject),t:f.name||'файл',m:`Ко всем занятиям «${ev.title}»`,go:{file:f}}));
     Object.entries(ev.ofiles||{}).sort((a,b)=>b[0].localeCompare(a[0])).forEach(([d,l])=>(l||[]).filter(okF).forEach(f=>add('files',{k:'file',c:sc(ev.subject),t:f.name||'файл',m:`К уроку «${ev.title}», ${fmtDay(occurrenceDay(ev,d))}`,go:{file:f}})))});
   if(!T())S.mine.forEach(ev=>add('events',{k:'cal',c:'var(--other)',t:ev.title,s:ev.note||'',m:'Личное, '+fmtDay(ev.date),go:{mine:ev.id,d:ev.date}}));
@@ -4860,7 +4847,7 @@ function tkOverview(xs) {
   const upcoming=lessons.find(x=>x.date>=today()&&(x.stage|0)<4);
   const focus=current||missed||upcoming||lessons.at(-1);
   const label=current?'В работе':missed?'Требует внимания':upcoming?'Ближайшее занятие':'Последнее пройденное занятие';
-  const meta=[TK_SJ[tkS(focus)],fmtDay(focus.date),focus.time].filter(Boolean);
+  const meta=[TK_SJ[tkS(focus)],fmtDay(focus.date)].filter(Boolean);
   return `<section class="route-overview" aria-label="Обзор занятий">
     <div class="route-focus"><span class="route-caption">${label}</span><button data-act="tkopen" data-id="${esc(focus.id)}"><strong>${esc(focus.title)}</strong><span aria-hidden="true">↗</span></button><small>${esc(meta.join(' · '))}</small></div>
     <div class="route-metric"><div class="route-ring" role="meter" aria-label="Пройдено занятий" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" style="--amount:${percent}%"><span aria-hidden="true">${percent}<small>%</small></span></div><div><strong>Пройдено</strong><small>${completed} из ${total} ${plural(total,'занятия','занятий','занятий')}</small></div></div>
@@ -4915,7 +4902,7 @@ function tkRow(x) {
   const event=x.kind==='event',stage=x.stage|0,lag=tkLag(x);
   const status=event?'Олимпиада':x.lessonCompleted===false?tkStL(x)[stage]+' · занятие не отмечено':lag?'Отставание · '+lag:tkStL(x)[stage];
   const state=event?'event':lag?'late':stage===4?'done':stage>0?'active':'waiting';
-  const meta=event?(x.end?'До '+fmtDay(x.end):''):[S.trMix?TK_SJ[tkS(x)]:'',tkBn(x.block,1),x.time].filter(Boolean).join(' · ');
+  const meta=event?(x.end?'До '+fmtDay(x.end):''):[S.trMix?TK_SJ[tkS(x)]:'',tkBn(x.block,1)].filter(Boolean).join(' · ');
   return `<button class="route-entry" data-act="tkopen" data-id="${esc(x.id)}">
     <time datetime="${esc(x.date)}"><b>${pd(x.date).getDate()}</b><small>${esc(tkWd(x.date))}</small></time>
     <span class="route-name"><strong>${esc(x.title)}</strong>${meta?`<small>${esc(meta)}</small>`:''}</span>
@@ -4963,14 +4950,14 @@ function tkHwL(x){if(!x.shad)return'';const ts=personalShadTasks(x.shad);if(!ts.
 /* карточка: ученица видит описание, учитель правит */
 function tkOpen(id,kind){
   const uid=tkUid();if(!uid)return;const xs=S.track[uid]||[];
-  const x=id?xs.find(i=>i.id===id):kind==='event'?{kind:'event',date:today(),end:'',title:'',note:''}:{kind:'lesson',date:today(),time:'',block:S.trS==='math'?'mgeo':S.trS==='shad'?'sm1':'cell',title:'',points:[],hw:'',due:'',stage:0,note:''};
+  const x=id?xs.find(i=>i.id===id):kind==='event'?{kind:'event',date:today(),end:'',title:'',note:''}:{kind:'lesson',date:today(),block:S.trS==='math'?'mgeo':S.trS==='shad'?'sm1':'cell',title:'',points:[],hw:'',due:'',stage:0,note:''};
   if(!x)return toast('Запись удалена');
   const nums=tkNums(xs);
   if(!T()){
     if(x.kind==='event')return openDlg(`<div class="tk-card"><h2>${esc(x.title)}</h2><p class="muted" style="margin-top:-6px">${esc(x.end?fmtDayW(x.date)+' – '+fmtDayW(x.end):fmtDayW(x.date))}</p>${x.note?`<p>${esc(x.note)}</p>`:''}</div><div class="actions"><button class="btn" data-dact="close">Закрыть</button></div>`,{close:closeDlg});
     const lg=tkLag(x);
     return openDlg(`<div class="tk-card" style="--c:${tkBc(x.block)}"><div class="tk-meta"><span>${nums[x.id]||''}</span><span class="sj">${TK_SJ[tkS(x)]}</span><span class="bl">${esc(tkBn(x.block,0))}</span></div><h2>${esc(x.title)}</h2>
-      <p class="muted" style="margin-top:-6px">${esc(fmtDayW(x.date))}${x.time?', '+esc(x.time):''}</p>
+      <p class="muted" style="margin-top:-6px">${esc(fmtDayW(x.date))}</p>
       ${(x.points||[]).length?`<span class="tk-lbl">Что разбираем</span><ul>${x.points.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:''}
       ${x.hw?`<span class="tk-lbl">Домашнее задание</span><div>${esc(x.hw)}${tkDue(x)?`, до ${esc(fmtDayW(tkDue(x)))}`:''}</div>`:''}
       ${tkSh_(x)?`<p class="muted small">Этап ставится сам: сдал ДЗ здесь, на Фагах, и веб становится «ДЗ сдано», работа над ошибками или ДЗ без потерь закрывают его. Отметки общие с трекером ШАДа и «Зовом леса».</p>`:''}
@@ -4989,7 +4976,7 @@ function tkOpen(id,kind){
     <div class="row"><label class="grow">Предмет и блок<select name="block">${['bio','math','shad'].map(sj=>`<optgroup label="${TK_SJ[sj]}">${Object.entries(TK_BL).filter(([k])=>tkBs(k)===sj).map(([k,v])=>`<option value="${k}" ${x.block===k?'selected':''}>${v[0]}</option>`).join('')}</optgroup>`).join('')}</select></label><label class="grow">Дата<input type="date" name="date" value="${esc(x.date)}"${calendarDate?' readonly':''}>${calendarDate?'<span class="muted small">Дата меняется в расписании.</span>':''}</label></div>
     <span class="tk-lbl" style="margin-top:0">Этап</span><div class="tk-stages">${tkStL(x).map((s,i)=>`<button type="button" data-dact="st" data-v="${i}" aria-pressed="${stage===i}">${s}</button>`).join('')}</div>
     <label>Заметка, её видит ученица<textarea name="note" rows="2">${esc(x.note||'')}</textarea></label>
-    <div class="row"><label class="grow">Время<input name="time" maxlength="40" value="${esc(x.time||'')}" placeholder="19:00–21:00"></label><label class="grow">Срок ДЗ<input type="date" name="due" value="${esc(x.due||'')}"></label></div>
+    <label>Срок ДЗ<input type="date" name="due" value="${esc(x.due||'')}"></label>
     <label>Домашнее задание<input name="hw" maxlength="300" value="${esc(x.hw||'')}"></label>
     <label>Что разбираем, по пункту в строке<textarea name="points" rows="3">${esc((x.points||[]).join('\n'))}</textarea></label>`;
   openDlg(body+`<p class="err"></p><div class="actions">${isNew?'':'<button class="btn danger" data-dact="del" style="margin-right:auto">Удалить</button>'}<button class="btn ghost" data-dact="cancel">Отмена</button><button class="btn" data-dact="save">${isNew?'Добавить':'Сохранить'}</button></div>`,{
@@ -5000,7 +4987,7 @@ function tkOpen(id,kind){
       const data={kind:x.kind,title:fv('title').trim(),date:fv('date'),note:fv('note').trim(),updatedAt:now()};
       if(!data.title)return dlgErr(ev?'Впишите название':'Впишите тему');if(!data.date)return dlgErr('Выберите дату');
       if(ev){data.end=fv('end');if(data.end&&data.end<data.date)return dlgErr('Конец раньше начала')}
-      else Object.assign(data,{block:fv('block'),subj:tkBs(fv('block')),time:fv('time').trim(),due:fv('due'),hw:fv('hw').trim(),stage,points:fv('points').split('\n').map(s=>s.trim()).filter(Boolean)});
+      else Object.assign(data,{block:fv('block'),subj:tkBs(fv('block')),due:fv('due'),hw:fv('hw').trim(),stage,points:fv('points').split('\n').map(s=>s.trim()).filter(Boolean)});
       if(x.shad)data.shad=x.shad;
       if(isNew){data.createdAt=now();await S.db.collection(`track/${uid}/items`).add(data)}
       else{

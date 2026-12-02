@@ -3,7 +3,8 @@
 <head>
 <script src="phage-mascot.js?v=2"></script>
 <script src="companion.js?v=4"></script>
-<script src="cloud.js?v=18"></script>
+<script src="cloud.js?v=19"></script>
+<script src="calendar-move.js?v=1"></script>
 <script src="forest/progress.js?v=1"></script>
 <script src="forest/scene.js?v=1"></script>
 <link rel="stylesheet" href="forest/forest.css?v=1">
@@ -1343,7 +1344,7 @@ nav button{transition:background .15s,color .15s}
 <link rel="stylesheet" href="bioviz/library.css?v=2">
 <link rel="stylesheet" href="learning-lab.css?v=2">
 <link rel="stylesheet" href="tracker.css?v=1">
-<link rel="stylesheet" href="month-calendar.css?v=2">
+<link rel="stylesheet" href="month-calendar.css?v=3">
 <link rel="stylesheet" href="phage-mascot.css?v=2">
 <link rel="stylesheet" href="companion.css?v=4">
 </head>
@@ -2065,16 +2066,16 @@ function plannerDay(date, items) {
     const flags=[label,o.cancel?'Отменено':'',completed.label,due?hwTip(o).replace(/^ \(|\)$/g,''):''].filter(Boolean);
     const r=o.type==='ev'&&!T()?myRsvp(meId(),entry.id,o.key):null;
     if(r)flags.push(RS[r.st]);
-    return `<button class="planner-event${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" ${occAttrs(o)} style="--entry:${color}"><span class="event-time">${esc(time)}</span><span class="event-label"><strong>${esc(entry.title)}</strong><small>${esc(flags.join(' · '))}</small></span><span class="event-open" aria-hidden="true">›</span></button>`;
+    return `<button class="planner-event${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" ${occAttrs(o)} ${calendarMoveAttrs(o)} style="--entry:${color}"><span class="event-time">${esc(time)}</span><span class="event-label"><strong>${esc(entry.title)}</strong><small>${esc(flags.join(' · '))}</small></span><span class="event-open" aria-hidden="true">›</span></button>`;
   }).join('');
-  return `<section class="planner-agenda" data-calendar-date="${date}" aria-label="События дня"><h2>${esc(title)}</h2>${list||'<p class="study-empty">Событий нет.</p>'}</section>`;
+  return `<section class="planner-agenda" data-calendar-date="${date}" aria-label="События дня"><h2>${esc(title)}${canManageCalendar()?` <button type="button" class="calendar-day-pick" aria-label="Перенести на ${esc(title)}">Выбрать</button>`:''}</h2>${list||'<p class="study-empty">Событий нет.</p>'}</section>`;
 }
 function monthOccurrence(o){
   const due=o.type==='due', entry=due?o.task:o.ev;
   const time=[due?'ДЗ':'',calendarHours(o)].filter(Boolean).join(' ');
   const completed=lessonCompletion(o);
   const details=[fmtDayW(o.date),occLabel(o)+hwTip(o),o.cancel?'Отменено':'',completed.label,o.type==='mine'?'Личное событие':''].filter(Boolean).join(', ');
-  return `<button type="button" class="calendar-entry${due?' deadline':''}${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" style="--entry:${occColor(o)}" ${occAttrs(o)} title="${esc(details)}" aria-label="${esc(details)}">${completed.done?'<span class="calendar-done" aria-hidden="true">✓</span>':''}${time?`<span class="calendar-time">${esc(time)}</span>`:''}<span class="calendar-entry-title">${esc(entry.title)}</span></button>`;
+  return `<button type="button" class="calendar-entry${due?' deadline':''}${o.cancel?' cancelled':''}${completed.done?' lesson-done':''}" style="--entry:${occColor(o)}" ${occAttrs(o)} ${calendarMoveAttrs(o)} title="${esc(details)}" aria-label="${esc(details)}">${completed.done?'<span class="calendar-done" aria-hidden="true">✓</span>':''}${time?`<span class="calendar-time">${esc(time)}</span>`:''}<span class="calendar-entry-title">${esc(entry.title)}</span></button>`;
 }
 function monthCalendar(from,n,by,t){
   const weeks=[];
@@ -2105,10 +2106,11 @@ function calHTML() {
   const fullPath=S.calFull?'M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5':'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5';
   const full=`<button class="calendar-expand study-nav-btn" type="button" aria-label="${fullLabel}" title="${fullLabel}" aria-pressed="${!!S.calFull}" data-act="calfull"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${fullPath}"/></svg></button>`;
   const tools=T()?'<details class="study-tools" data-k="cal-tools"><summary aria-label="Дополнительные действия расписания" title="Дополнительные действия">•••</summary><div><button data-act="preparelesson">Подготовить урок</button></div></details>':'';
-  const head=`<header class="study-head"><h1>Расписание</h1><div class="study-head-actions">${add}${full}${tools}</div></header><div class="planner-toolbar"><div class="period-nav"><button class="study-nav-btn" aria-label="${isMonth?'Предыдущий месяц':'Предыдущая неделя'}" data-act="calnav" data-n="-1">‹</button><h2>${title}</h2><button class="study-nav-btn" aria-label="${isMonth?'Следующий месяц':'Следующая неделя'}" data-act="calnav" data-n="1">›</button></div><button class="study-plain" data-act="caltoday">Сегодня</button><div class="study-seg planner-modes" role="group" aria-label="Вид календаря">${modes}</div></div>`;
+  const head=`<header class="study-head"><h1>Расписание</h1><div class="study-head-actions">${add}${canManageCalendar()?'<button type="button" class="btn ghost" data-act="calmove" aria-pressed="false">Перенести</button>':''}${full}${tools}</div></header><div class="planner-toolbar"><div class="period-nav"><button class="study-nav-btn" aria-label="${isMonth?'Предыдущий месяц':'Предыдущая неделя'}" data-act="calnav" data-n="-1">‹</button><h2>${title}</h2><button class="study-nav-btn" aria-label="${isMonth?'Следующий месяц':'Следующая неделя'}" data-act="calnav" data-n="1">›</button></div><button class="study-plain" data-act="caltoday">Сегодня</button><div class="study-seg planner-modes" role="group" aria-label="Вид календаря">${modes}</div></div>`;
+  const moving=canManageCalendar()?'<div class="calendar-move-bar" hidden><span role="status"></span><button type="button" class="btn ghost sm" data-act="calmovecancel">Отмена</button></div>':'';
   const dates=canManageCalendar()?Array.from({length:7},(_,i)=>addDays(from,i)):Object.keys(by).sort();
   const content=isMonth?monthCalendar(from,n,by,t):`<div class="calendar-week-list">${dates.map(d=>plannerDay(d,by[d]||[])).join('')||'<p class="study-empty">На этой неделе событий нет.</p>'}</div>${plannerNotes(from)}`;
-  return `<div class="study-view planner${canManageCalendar()?' calendar-manage':''}">${head}${content}</div>`;
+  return `<div class="study-view planner${canManageCalendar()?' calendar-manage':''}">${head}${moving}${content}</div>`;
 }
 
 function academicSelect(label, action, options, selected) {
@@ -2215,7 +2217,7 @@ function taskHTML(){
   ${t.body?`<div class="body">${rich(t.body)}</div>`:''}
   ${filesHTML(t.files)}
   ${links.length?`<div class="links" style="margin-top:12px">${links.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join('')}</div>`:''}
-  ${canEditTD(t)?`<div class="actions" style="margin-top:16px"><button class="btn ghost sm" data-act="edittask" data-id="${t.id}">Изменить</button><button class="btn danger sm" data-act="deltask" data-id="${t.id}">Удалить</button></div>`:''}
+  ${canEditTD(t)?`<div class="actions" style="margin-top:16px">${canManageCalendar()&&t.due&&t.kind!=='material'?`<button class="btn ghost sm" data-act="movedeadline" data-id="${esc(t.id)}">Перенести срок</button>`:''}<button class="btn ghost sm" data-act="edittask" data-id="${t.id}">Изменить</button><button class="btn danger sm" data-act="deltask" data-id="${t.id}">Удалить</button></div>`:''}
   </section>`;
   if(ownAsg(t)){
     html+=`<section class="sheet"><h2>Кому задано</h2><p style="margin:0">${toNames(t)}</p><p class="muted small" style="margin:8px 0 0">Ученицы видят задание у себя в «Заданиях» и в расписании. Сданные работы и оценки видит учитель на своей странице.</p></section>`;
@@ -3133,7 +3135,7 @@ document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.tagName==='DETAI
 let lastMain='',lastNav='',held=false,rqSoft=true,lastView='';
 /* soft renders come from data snapshots: while someone types in a field on the page they wait until the field loses focus,
    so the text box is not rebuilt under the fingers (that broke the phone keyboard and jumped the caret) */
-function render(soft){rqSoft=rqSoft&&!!soft;if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;const sf=rqSoft;rqSoft=true;draw(sf)})}
+function render(soft){rqSoft=rqSoft&&!!soft;if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;const sf=rqSoft;rqSoft=true;draw(sf);paintCalendarMove()})}
 const typingInMain=()=>{const a=document.activeElement;return typing(a)&&$('#main').contains(a)};
 // Keep the tapped button in place until WebKit delivers its click after editing.
 document.addEventListener('pointerdown',e=>{
@@ -3895,7 +3897,7 @@ function openEventDialog(ev,preset={}){ // teacher: shared event; student: perso
   <div class="actions"><button class="btn ghost" data-dact="cancel">Отмена</button><button class="btn" data-dact="save">${ev?'Сохранить':'Добавить'}</button></div>`,{
     cancel:closeDlg,
     prepare:()=>prepareLesson(null,fv('date'),{start:fv('start')}),
-    move:()=>openCalendarMove(ev,occurrenceKey(ev,ev.date),ev.date),
+    move:()=>openEventMove(ev,occurrenceKey(ev,ev.date),ev.date),
     rmevf:el=>{dlgFiles.splice(Number(el.dataset.i),1);$('#evfiles').innerHTML=filesHTML(dlgFiles,'data-dact="rmevf"')},
     save:async()=>{
       const data={title:fv('title').trim(),date:fv('date'),start:fv('start'),note:fv('note').trim(),updatedAt:now()};
@@ -3964,7 +3966,7 @@ function openOcc(k,id,date){
     <div class="actions">${ev.repeat==='weekly'?`<button class="btn ghost sm" data-dact="skip">${cancel?'Вернуть это занятие':'Отменить только это занятие'}</button>`:''}<button class="btn danger sm" data-dact="del">Удалить${ev.repeat==='weekly'?' все повторы':''}</button>${canManageCalendar()?'<button class="btn ghost sm" data-dact="move">Перенести</button>':''}<button class="btn ghost sm" data-dact="edit">Изменить</button><button class="btn sm" data-dact="close">Закрыть</button></div>`;
     Object.assign(acts,{
       prepare:()=>prepareLesson(ev,date),
-      move:()=>openCalendarMove(ev,date,visibleDay),
+      move:()=>openEventMove(ev,date,visibleDay),
       edit:()=>openEventDialog(ev),
       rmocc:async el=>{await S.db.changeOccurrenceFile(ev.id,date,{action:'remove',id:el.dataset.fileId});
         if ($('#dlg').open && occCtx?.ev.id===ev.id && occCtx.date===date) openOcc('ev',ev.id,date);
@@ -4222,6 +4224,12 @@ const actions={
     S.calView=view;S.calMonth=null;
     try{localStorage.setItem('calView',view)}catch(e){}
   },
+  calmove:()=>setCalendarPick(calendarPick?null:{}),
+  calmovecancel:()=>{endCalendarDrag();setCalendarPick(null)},
+  movedeadline:el=>{
+    const task=S.tasks.find(t=>t.id===el.dataset.id);
+    if(canManageCalendar()&&task?.due&&task.kind!=='material')openCalendarMove(deadlineMoveItem(task));
+  },
   occ:el=>openOcc(el.dataset.k,el.dataset.id,el.dataset.occ||el.dataset.d),
   pwnew:el=>{openEventDialog(null,{date:el.dataset.d})},
   newevent:()=>openEventDialog(null,{date:S.view==='cal'?S.calDay:today()}),
@@ -4251,82 +4259,7 @@ async function saveSub(id,status,source){
   delete S.fv['ans-'+id];delete S.fv['lnk-'+id];toast(status==='submitted'?'Работа сдана':'Черновик сохранён');
 }
 
-function openCalendarMove(ev,key,from){
-  openDlg(`<h2>Перенести событие</h2><p>${esc(ev.title)}</p>
-    <label>Новая дата<input type="date" name="day" value="${from}"></label><p class="err" role="alert"></p>
-    <div class="actions"><button class="btn ghost" data-dact="cancel">Назад</button><button class="btn" data-dact="save">Перенести</button></div>`,{
-    cancel:()=>openOcc('ev',ev.id,key),
-    save:async()=>{
-      const to=fv('day');
-      if(!to)return dlgErr('Выберите дату');
-      try{await moveCalendarEvent(ev.id,key,from,to)}catch(err){return dlgErr(calendarMoveError(err))}
-      if($('#dlg').open){
-        if(S.view==='cal'){S.calDay=to;S.calMonth=null}
-        openOcc('ev',ev.id,key);
-      }
-    }
-  });
-}
-const calendarMoveError=err=>/changed|изменилось/i.test(err.message||'')?'Событие уже изменилось. Откройте его в расписании.':'Не удалось перенести событие. Попробуйте ещё раз.';
-async function moveCalendarEvent(id,key,from,to){
-  if(!canManageCalendar()||from===to)return;
-  await S.db.moveCalendarEvent(id,key,from,to);
-  toast('Событие перенесено на '+fmtDay(to));
-}
-
-/* Right-button drag uses date cells as targets, including empty days. */
-let calendarDrag=null, calendarRelease=null;
-const calendarSource='[data-act="occ"][data-k="ev"][data-occ]';
-const calendarTarget=(x,y)=>document.elementFromPoint(x,y)?.closest('.calendar-manage [data-calendar-date]');
-function endCalendarDrag(){
-  const drag=calendarDrag;
-  if(!drag)return;
-  calendarDrag=null;
-  drag.target?.classList.remove('calendar-drop-target');
-  drag.source.classList.remove('calendar-drag-source');
-  document.body.classList.remove('calendar-dragging');
-  return drag;
-}
-document.addEventListener('mousedown',e=>{
-  if(e.button!==2||!canManageCalendar()||S.view!=='cal'||$('#dlg').open)return;
-  const source=e.target.closest('.calendar-manage '+calendarSource);
-  if(!source)return;
-  e.preventDefault();
-  endCalendarDrag();
-  calendarRelease=null;
-  calendarDrag={source,x:e.clientX,y:e.clientY,id:source.dataset.id,key:source.dataset.occ,from:source.dataset.d};
-});
-document.addEventListener('mousemove',e=>{
-  const drag=calendarDrag;
-  if(!drag)return;
-  if(!(e.buttons&2)||S.view!=='cal'||!canManageCalendar()){endCalendarDrag();return}
-  if(!drag.active&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
-  drag.active=true;
-  drag.source.classList.add('calendar-drag-source');
-  document.body.classList.add('calendar-dragging');
-  const target=calendarTarget(e.clientX,e.clientY);
-  drag.target?.classList.remove('calendar-drop-target');
-  drag.target=target?.dataset.calendarDate!==drag.from?target:null;
-  drag.target?.classList.add('calendar-drop-target');
-});
-document.addEventListener('mouseup',e=>{
-  if(e.button!==2||!calendarDrag)return;
-  e.preventDefault();
-  const {active,id,key,from}=endCalendarDrag();
-  calendarRelease={x:e.clientX,y:e.clientY,expires:performance.now()+350};
-  const to=calendarTarget(e.clientX,e.clientY)?.dataset.calendarDate;
-  if(active&&to&&to!==from&&S.view==='cal')moveCalendarEvent(id,key,from,to).catch(err=>toast(calendarMoveError(err)));
-});
-document.addEventListener('contextmenu',e=>{
-  const release=calendarRelease;
-  calendarRelease=null;
-  const fromDrag=release&&release.expires>=performance.now()&&Math.hypot(release.x-e.clientX,release.y-e.clientY)<3;
-  if(canManageCalendar()&&(calendarDrag||fromDrag||e.target.closest('.calendar-manage '+calendarSource)))e.preventDefault();
-});
-document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&endCalendarDrag()){e.preventDefault();e.stopImmediatePropagation()}
-},true);
-window.addEventListener('blur',endCalendarDrag);
+bindCalendarMove();
 
 /* Swipe between months or weeks. */
 const CALSW={x:0,y:0,t:0};

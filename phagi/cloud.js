@@ -195,6 +195,9 @@ const db={doc:docRef,collection:colRef,
   moveCalendarEvent(event,occurrence,from,to){
     return calendarWrite('ph_move_calendar_event',{p_event:event,p_occurrence:occurrence,p_from:from,p_to:to});
   },
+  moveCalendarDeadline(task,from,to){
+    return calendarWrite('ph_move_calendar_deadline',{p_task:task,p_from:from,p_to:to});
+  },
   setLessonCompleted(event,occurrence,uid,done){
     return calendarWrite('ph_set_lesson_completed',{p_event:event,p_occurrence:occurrence,p_uid:uid,p_done:done});
   },

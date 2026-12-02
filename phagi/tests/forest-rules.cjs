@@ -13,6 +13,7 @@ const forestPath = id => `srs/${pupil.uid}/forest/${id}`;
 let stamp = Date.now() - 60 * 60 * 1000;
 const token = () => new Date(++stamp).toISOString();
 const questions = pct => [q('да',pct),q('нет',100-pct)].filter(question => question.pts>0);
+const multiple = (text, ans, pts) => ({t:'multi',text,ans,pts,opts:['Первый','Второй','Третий']});
 const event = (id, day = eventDay, others = {}) => ({title:id,date:day,repeat:'none',to:[pupil.uid],...others});
 const work = (id, eid, { day = eventDay, pct, ...others }={}) => ({
   kind:pct==null?'task':'test',title:id,to:[pupil.uid],...(eid?{lesson:{eventId:eid,date:day}}:{}),
@@ -26,6 +27,9 @@ async function main() {
     await set('events/legacy',event('legacy'));
     await set('tasks/legacy',work('legacy','legacy',{pct:95}));
     await set(subPath(pupil.uid,'legacy'),{status:'submitted',answers:['да'],auto:99,total:105,updatedAt:token()},pupil.code);
+    await set('events/legacy-multi',event('legacy-multi'));
+    await set('tasks/legacy-multi',work('legacy-multi','legacy-multi',{pct:95,q:[multiple('Несколько вариантов',[0,2],100)]}));
+    await set(subPath(pupil.uid,'legacy-multi'),{status:'submitted',answers:[[2,0]],auto:0,total:100,updatedAt:token()},pupil.code);
     await set('events/legacy-pending',event('legacy-pending'));
     await set('tasks/legacy-pending',work('legacy-pending','legacy-pending'));
     await set(subPath(pupil.uid,'legacy-pending'),{status:'submitted',text:'Ответ до обновления',updatedAt:token()},pupil.code);
@@ -47,6 +51,9 @@ async function main() {
   try {
     assert.deepEqual(await forest(),{legacyPoints:11,cardPoints:0,pendingPoints:0,points:11,plants:[]});
     assert.equal((await get(subPath(pupil.uid,'legacy'))).auto,95);
+    assert.equal((await get(subPath(pupil.uid,'legacy-multi'))).auto,100);
+    assert.deepEqual((await history('legacy-multi'))[0].submission.answers,[[2,0]]);
+    assert.equal(await plant('legacy-multi'),undefined);
     await addWork('legacy','legacy',{pct:80});
     assert.equal((await history('legacy'))[0].submission.auto,95);
     assert.equal(await plant('legacy'),undefined);
@@ -89,6 +96,15 @@ async function main() {
         assert.equal((await history(id)).length,2);
       }
     }
+    await addEvent('multi');
+    await addWork('multi','multi',{pct:95,q:[multiple('Первый вопрос',[0,2],50),multiple('Второй вопрос',[1,2],50)]});
+    const partialMulti=await send('multi',{answers:[[0],[2,1]]});
+    assert.equal(partialMulti.auto,50);
+    assert.equal(await plant('multi'),undefined);
+    await retake('multi',partialMulti);
+    const completeMulti=await send('multi',{answers:[[2,0],[1,2]]});
+    assert.equal(completeMulti.auto,100);
+    assert.equal((await plant('multi')).species,'fir');
     assert.equal((await plant('exact-60')).growthPoints,1);
     assert.equal((await forest()).pendingPoints,0);
     const waiting=await get(subPath(pupil.uid,'legacy-pending'));
@@ -240,7 +256,7 @@ async function main() {
     await send('standalone',{answers:['да']});
     assert.equal((await forest()).plants.length,total);
     await assert.rejects(set(subPath(pupil.uid,'standalone'),{status:'draft',updatedAt:token()},pupil.code),{code:'22023'});
-    console.log('PASS forest SQL (legacy, fixed snapshots, role isolation, exact thresholds, empty attempts, both review forms, history and retries, reopen/retake, weighted bundles, growth, card deduplication, weekly moves, publication)');
+    console.log('PASS forest SQL (legacy, fixed snapshots, role isolation, exact thresholds, empty and multiple-answer attempts, both review forms, history and retries, reopen/retake, weighted bundles, growth, card deduplication, weekly moves, publication)');
   } finally { await db.close(); }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

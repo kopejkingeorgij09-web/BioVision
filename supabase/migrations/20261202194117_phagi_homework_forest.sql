@@ -148,7 +148,7 @@ $$;
 
 create function ph_forest.correct(p_question jsonb,p_answer jsonb) returns boolean
 language plpgsql immutable set search_path = '' as $$
-declare given text;
+declare given text; accepted jsonb := p_question->'ans';
 begin
   if p_question->>'t'='text' and jsonb_typeof(p_answer)='string' and jsonb_typeof(p_question->'acc')='array' then
     given := ph_forest.norm(p_answer #>> '{}');
@@ -159,13 +159,12 @@ begin
         and greatest(length(n.expected),length(given))<1000 then abs(n.expected::numeric-given::numeric)<0.000000001 else false end
     );
   end if;
-  if jsonb_typeof(p_question->'ans') is distinct from 'array' then return false; end if;
-  if p_question->>'t' not in ('single','multi') then return false; end if;
-  if p_question->>'t'='single' and jsonb_typeof(p_answer)='number' then
-    return p_question->'ans' @> jsonb_build_array(p_answer);
+  if jsonb_typeof(accepted) is distinct from 'array' then return false; end if;
+  if p_question->>'t'='single' then
+    return jsonb_typeof(p_answer)='number' and accepted @> jsonb_build_array(p_answer);
   end if;
-  return p_question->>'t'='multi' and jsonb_typeof(p_answer)='array' and jsonb_array_length(p_question->'ans')>0
-    and p_question->'ans' @> p_answer and p_answer @> p_question->'ans';
+  return p_question->>'t'='multi' and jsonb_typeof(p_answer)='array'
+    and jsonb_array_length(accepted)>0 and accepted @> p_answer and p_answer @> accepted;
 end $$;
 
 create function ph_forest.assess(p_task jsonb,p_submission jsonb) returns jsonb

@@ -5,6 +5,7 @@ window.PhagiForestProgress = (() => {
   function connect(db, uid, { change, reward }) {
     const modeKey = 'ph-forest-mode:' + uid;
     const outboxKey = 'ph-forest-card:' + uid + ':';
+    const oldOutboxKey = 'ph-forest-outbox:' + uid + ':';
     const queue = new Map();
     let mode = 'bacteria';
     let state = null;
@@ -91,13 +92,23 @@ window.PhagiForestProgress = (() => {
     try {
       if (localStorage.getItem(modeKey) === 'forest') mode = 'forest';
       for (const key of Object.keys(localStorage)) {
-        if (!key.startsWith(outboxKey)) continue;
-        const [day, deck, card] = JSON.parse(key.slice(outboxKey.length));
-        const rating = Number(localStorage.getItem(key));
-        if (/^\d{4}-\d{2}-\d{2}$/.test(day) && typeof deck === 'string' &&
-            typeof card === 'string' && [2, 3, 4].includes(rating)) {
-          queue.set(key, { day, deck, card, rating });
-        }
+        const previous = key.startsWith(oldOutboxKey);
+        if (!previous && !key.startsWith(outboxKey)) continue;
+        try {
+          const values = JSON.parse(key.slice((previous ? oldOutboxKey : outboxKey).length));
+          const [oldDay, pair] = previous ? values : [];
+          if (previous && (typeof oldDay !== 'string' || typeof pair !== 'string' || !oldDay.startsWith('cards-'))) continue;
+          const [day, deck, card] = previous ? [oldDay.slice(6), ...JSON.parse(pair)] : values;
+          const rating = previous ? 3 : Number(localStorage.getItem(key));
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || typeof deck !== 'string' ||
+              typeof card !== 'string' || ![2, 3, 4].includes(rating)) continue;
+          const claimKey = outboxKey + JSON.stringify([day, deck, card]);
+          if (previous) {
+            localStorage.setItem(claimKey, String(rating));
+            localStorage.removeItem(key);
+          }
+          queue.set(claimKey, { day, deck, card, rating });
+        } catch {}
       }
     } catch {}
     window.addEventListener('online', () => { void refresh(); schedule(0); });

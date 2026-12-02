@@ -1594,7 +1594,8 @@ function status(t,uid){
   const submitted=s?.status==='submitted';
   const auto=submitted&&t.kind==='test'&&s.auto!=null
     ? {score:s.auto,max:s.total??maxOf(t),returnedAt:s.updatedAt,auto:true} : null;
-  const g=review&&((review.score!=null&&scoreFraction(review.score,resultMax(review,t))!==null)||(review.score==null&&review.feedback?.trim())||!linked)?review:auto;
+  const hasReview=review&&(review.score==null?String(review.feedback??'').trim():scoreFraction(review.score,resultMax(review,t))!==null);
+  const g=review&&(hasReview||!linked)?review:auto;
   if(g){
     const ratio=scoreFraction(g.score,resultMax(g,t));
     if(linked&&ratio!==null&&ratio<0.6)return{k:'revision',l:'На доработке',g};
@@ -2243,16 +2244,48 @@ function revisionHTML(t){
 }
 const historyButton=(t,uid)=>`<button class="btn ghost sm" data-act="attempthistory" data-id="${esc(t.id)}" data-uid="${esc(uid)}">История попыток</button>`;
 function attemptHistoryHTML(t,attempts){
-  if(!attempts.length)return '<p>Здесь появятся отправленные попытки и оценки.</p>';
-  return attempts.map(({submission:s,questions,reviews=[]},i)=>{
+  const submitted=attempts.filter(attempt=>!attempt.draft);
+  if(!submitted.length)return '<p>Здесь появятся отправленные попытки и оценки.</p>';
+  return submitted.map(({submission:s,questions,reviews=[]},i)=>{
     if(!s)return '';
-    const when=fmtTime(s.updatedAt),qs=questions||t.q;
+    const when=fmtTime(s.updatedAt);
     const marks=reviews.map(g=>`<div class="row"><small>${fmtTime(g.returnedAt)}</small>${g.score==null?'Проверено без оценки':markHTML(g,resultMax(g,t),'sm')}</div>${g.feedback?`<div class="feedback">${fbHTML(g.feedback)}</div>`:''}`).join('');
-    const content=t.kind==='test'
-      ? `<div class="row"><small>Автопроверка</small>${markHTML({score:s.auto},s.total??maxOf(t),'sm')}</div>${Array.isArray(s.answers)?`<ol>${s.answers.map((answer,j)=>`<li>${esc(qs?.[j]?.text||'Вопрос '+(j+1))}<div class="answer">${esc((Array.isArray(answer)?answer.map(k=>qs?.[j]?.opts?.[k]??k).join(', '):qs?.[j]?.opts?.[answer]??answer)??'Без ответа')}</div></li>`).join('')}</ol>`:''}`
+    const content=Array.isArray(s.answers)
+      ? `<div class="row"><small>Автопроверка</small>${markHTML({score:s.auto},s.total??maxOf(t),'sm')}</div>${historyAnswers(s.answers,questions||t.q)}`
       : `${s.text?`<div class="answer">${rich(s.text)}</div>`:''}${filesHTML(s.files)}${okUrl(s.link)?`<a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.link)}</a>`:''}`;
     return `<details class="sheet"${i===0?' open':''}><summary>Отправлено ${when}</summary>${content}${marks}</details>`;
   }).join('');
+}
+function historyAnswers(answers,questions){
+  const rows=answers.map((answer,i)=>{
+    const question=questions?.[i];
+    const label=value=>question?.opts?.[value]??value;
+    const value=Array.isArray(answer)?answer.map(label).join(', '):label(answer);
+    const shown=value==null||value===''?'Без ответа':value;
+    return `<li>${esc(question?.text||'Вопрос '+(i+1))}<div class="answer">${esc(shown)}</div></li>`;
+  });
+  return `<ol>${rows.join('')}</ol>`;
+}
+const quizKeys=new Map();
+function originalQuiz(t,s,uid,again=false){
+  if(t.kind!=='test'||!s?.testVersion||s.testVersion===(t.updatedAt||t.createdAt))return {task:t};
+  const key=s.testKey||'legacy:'+s.updatedAt;
+  const cacheKey=uid+'/'+t.id+'/'+key;
+  if(again)quizKeys.delete(cacheKey);
+  if(!quizKeys.has(cacheKey)){
+    const state={};
+    quizKeys.set(cacheKey,state);
+    state.loading=S.db.attemptHistory(t.id,uid).then(history=>{
+      const attempt=history?.find(a=>(a.submission?.testKey===key||a.id===key)&&Array.isArray(a.questions));
+      if(!attempt)throw Error('Не удалось загрузить вопросы попытки');
+      state.task={...t,q:attempt.questions};
+    }).catch(()=>{state.error=true;}).finally(()=>{delete state.loading;render(true);});
+  }
+  return quizKeys.get(cacheKey);
+}
+function quizLoading(t,uid,state){
+  return state.error?`<p>Вопросы этой попытки недоступны. <button class="btn ghost sm" data-act="retryquestions" data-id="${esc(t.id)}" data-uid="${esc(uid)}">Повторить загрузку</button></p>`
+    : '<p class="muted" role="status">Загружаю вопросы этой попытки…</p>';
 }
 function taskHTML(){
   const t=myTasks().find(x=>x.id===S.taskId)||S.tasks.find(x=>x.id===S.taskId&&ownAsg(x));
@@ -2284,9 +2317,10 @@ function taskHTML(){
       const submitted=s&&s.status==='submitted';
       if(context && submitted && S.grades[uid] && !context.submitted){context.submitted=s.updatedAt;context.returned=savedGrade?.returnedAt??null;}
       let ans='';
-      if(t.kind==='test')ans=submitted?`<div class="row" style="margin:8px 0">${markHTML({score:s.auto},s.total??max,'sm')}<span class="muted small">Автопроверка, ${fmtTime(s.updatedAt)}${s.startedAt?`, решала ${durLabel(s.startedAt,s.updatedAt)}`:''}</span><span class="grow"></span><button class="btn ghost sm" data-act="retake" data-id="${t.id}" data-uid="${uid}">Разрешить пересдачу</button></div><details class="ansd" data-k="tv-${t.id}-${uid}"><summary><span class="ansd-o">Открыть ответы ученицы</span><span class="ansd-c">Свернуть ответы ученицы</span> <span class="muted">· верно ${(t.q||[]).filter((q,i)=>checkQ(q,(s.answers||[])[i])).length} из ${(t.q||[]).length}</span></summary>${testBody(t,s.answers||[],true,'tv-'+uid)}</details>`:`<p class="muted small">${s&&s.startedAt?`Тест начат ${fmtTime(s.startedAt)}, ответы ещё не отправлены.`:'Тест ещё не пройден.'}</p>`;
+      const quiz=originalQuiz(t,s,uid);
+      if(t.kind==='test')ans=submitted&&!quiz.task?quizLoading(t,uid,quiz):submitted?`<div class="row" style="margin:8px 0">${markHTML({score:s.auto},s.total??max,'sm')}<span class="muted small">Автопроверка, ${fmtTime(s.updatedAt)}${s.startedAt?`, решала ${durLabel(s.startedAt,s.updatedAt)}`:''}</span><span class="grow"></span><button class="btn ghost sm" data-act="retake" data-id="${t.id}" data-uid="${uid}">Разрешить пересдачу</button></div><details class="ansd" data-k="tv-${t.id}-${uid}"><summary><span class="ansd-o">Открыть ответы ученицы</span><span class="ansd-c">Свернуть ответы ученицы</span> <span class="muted">· верно ${(quiz.task.q||[]).filter((q,i)=>checkQ(q,(s.answers||[])[i])).length} из ${(quiz.task.q||[]).length}</span></summary>${testBody(quiz.task,s.answers||[],true,'tv-'+uid)}</details>`:`<p class="muted small">${s&&s.startedAt?`Тест начат ${fmtTime(s.startedAt)}, ответы ещё не отправлены.`:'Тест ещё не пройден.'}</p>`;
       else ans=submitted?`<div class="answer">${s.text?rich(s.text):(s.files&&s.files.length?'':'<span class="muted">Без текста</span>')}${filesHTML(s.files)}${okUrl(s.link)?`<div class="links"><a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.link)}</a></div>`:''}<div class="muted small" style="margin-top:6px">Сдано ${fmtTime(s.updatedAt)}</div></div>${annotRow(t,uid,s,savedGrade)}`:`<p class="muted small">Работа ещё не сдана${s&&s.status==='draft'?' (есть черновик)':''}.</p>`;
-      const tsc=st.g?.score,assessedMax=resultMax(st.g,t);
+      const tsc=st.g?.score,assessedMax=st.g?.max??s?.total??s?.max??max;
       return `<section class="sheet"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(name(uid))}</h2><span class="st ${st.k}">${esc(st.l)}</span></div>${hwPctHTML(tsc,assessedMax,'sm')}${ans}${historyButton(t,uid)}
       <div class="row" style="align-items:flex-start;margin-top:10px"><label style="width:130px">${t.kind==='test'?'Своя оценка':'Оценка'}${assessedMax?' из '+esc(assessedMax):''}<input id="sc-${k}" type="number" min="0" step="any" value="${esc(val('sc-'+k,g&&g.score!=null?g.score:''))}"></label>
       <label class="grow">Комментарий<textarea id="fb-${k}" rows="2">${esc(val('fb-'+k,g?g.feedback:''))}</textarea></label></div>
@@ -2295,19 +2329,21 @@ function taskHTML(){
   const uid=meId(),s=(S.subs[uid]||{})[t.id],st=status(t,uid),g=st.g;
   const submitted=s&&s.status==='submitted';
   if(t.kind==='test'){
+    const version=originalQuiz(t,s,uid),quiz=version.task;
+    if(!quiz)return html+`<section class="sheet">${quizLoading(t,uid,version)}</section>`;
     if(submitted){
-      html+=resultHTML(t,s,st.g)+`<details class="sheet rs-all" data-k="rsall-${t.id}"><summary>Весь разбор: ${(t.q||[]).length} ${plural((t.q||[]).length,'задание','задания','заданий')}</summary>${testBody(t,s.answers||[],true,'r',(q,i,ok)=>ok?'':`<div style="margin-top:8px">${cardBtn(t,i)}</div>`)}</details>`;
+      html+=resultHTML(quiz,s,st.g)+`<details class="sheet rs-all" data-k="rsall-${t.id}"><summary>Весь разбор: ${(quiz.q||[]).length} ${plural((quiz.q||[]).length,'задание','задания','заданий')}</summary>${testBody(quiz,s.answers||[],true,'r',(q,i,ok)=>ok?'':`<div style="margin-top:8px">${cardBtn(t,i)}</div>`)}</details>`;
     }else{
       const tl=Number(t.time)||0;
       if(tl&&!(s&&s.startedAt)){
         html+=`<section class="sheet tstart"><div class="tclock" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="26" r="17" fill="none" stroke="currentColor" stroke-width="3"/><path d="M24 15v11l7 5M19 5h10M24 5v4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></div>
-        <h2>Тест на время: ${tl} ${plural(tl,'минута','минуты','минут')}</h2><p>${(t.q||[]).length} ${plural((t.q||[]).length,'вопрос','вопроса','вопросов')}. Таймер запустится после нажатия кнопки и не остановится, даже если закрыть страницу. Когда время выйдет, ответы отправятся сами.</p>
+        <h2>Тест на время: ${tl} ${plural(tl,'минута','минуты','минут')}</h2><p>${(quiz.q||[]).length} ${plural((quiz.q||[]).length,'вопрос','вопроса','вопросов')}. Таймер запустится после нажатия кнопки и не остановится, даже если закрыть страницу. Когда время выйдет, ответы отправятся сами.</p>
         <div class="actions" style="justify-content:flex-start"><button class="btn" data-act="starttest" data-id="${t.id}">Начать тест</button></div></section>`;
       }else{
         hwLocal(t.id);if(s&&s.draft)Object.entries(s.draft).forEach(([k,v])=>{if(!(k in S.fv))S.fv[k]=v});
         const end=tl?Date.parse(s.startedAt)+tl*60000:0;
         html+=`${end?`<div class="timer" data-end="${end}" data-total="${tl*60000}" data-id="${t.id}" role="timer" aria-live="off"><span class="tl">Осталось</span><b class="tval">${fmtLeft(end-Date.now())}</b><span class="ttrack"><span class="tfill"></span></span></div>`:''}
-        <section class="sheet"><h2>Тест</h2><p class="muted small">Отправить ответы можно один раз, проверка мгновенная.</p>${svHTML(t.id,s)}${quizNav(t)}${testBody(t,null,false,'ta-'+t.id)}<div class="actions"><button class="btn" data-act="submittest" data-id="${t.id}">Отправить ответы</button></div></section>`;
+        <section class="sheet"><h2>Тест</h2><p class="muted small">Отправить ответы можно один раз, проверка мгновенная.</p>${svHTML(t.id,s)}${quizNav(quiz)}${testBody(quiz,null,false,'ta-'+t.id)}<div class="actions"><button class="btn" data-act="submittest" data-id="${t.id}">Отправить ответы</button></div></section>`;
       }
     }
     return html+(st.k==='revision'?revisionHTML(t):'')+`<div class="actions">${historyButton(t,uid)}</div>`;
@@ -2875,9 +2911,12 @@ function submitTest(id,force){
   return submitOnce(id,async()=>{
     const t=myTasks().find(x=>x.id===id),uid=meId(),old=S.subs[uid]?.[id];
     if(!t||old?.status==='submitted')return;
+    const version=originalQuiz(t,old,uid);
+    if(version.loading)await version.loading;
+    if(!version.task)return submissionFailed(Error('Не удалось загрузить вопросы попытки'));
     hwLocal(id);
     if(old?.draft)for(const [key,value] of Object.entries(old.draft))if(!(key in S.fv))S.fv[key]=value;
-    const pre='ta-'+id,answers=(t.q||[]).map((q,i)=>{
+    const pre='ta-'+id,answers=(version.task.q||[]).map((q,i)=>{
       const value=val(`${pre}-${i}`,'');
       if(q.t==='text')return value;
       if(q.t==='single')return value===''?null:Number(value);
@@ -4015,7 +4054,10 @@ function openEventDialog(ev,preset={}){ // teacher: shared event; student: perso
 function occurrenceHomeworkHTML(ev,date,hw=lessonTasks(ev,date)){
   const uid=meId(),summary=T()?'':bundleStatus(hw,uid);
   const items=hw.map(t=>{
-    const state=T()?null:status(t,uid);
+    const states=T()?(t.to||[]).map(u=>status(t,u).k):null;
+    const passed=states?.filter(taskCredit).length||0;
+    const revision=states?.filter(k=>k==='revision').length||0;
+    const state=T()?(states?.length?{k:revision?'revision':passed===states.length?'graded':'',l:`Зачтено ${passed} из ${states.length}${revision?' · на доработке '+revision:''}`}:null):status(t,uid);
     return `<div><button class="item" data-dact="hw" data-id="${esc(t.id)}"><span class="grow"><span class="t">${esc(t.title)}</span><br><span class="muted small">${t.due?'до '+fmtDay(t.due):'без срока'}</span></span>${state?`<span class="st ${state.k}">${esc(state.l)}</span>`:''}</button>${filesHTML(t.files)}</div>`;
   }).join('');
   return (summary?`<p class="small muted" data-homework-bundle>${summary}</p>`:'')+
@@ -4253,12 +4295,18 @@ const actions={
   join:async()=>{const label=val('joinname').trim();if(!label)return toast('Напиши своё имя');await S.db.doc('people/'+meId()).set({label,joinedAt:now()});delete S.fv.joinname},
   draft:el=>saveSub(el.dataset.id,'draft'),
   submit:el=>saveSub(el.dataset.id,'submitted'),
-  unsubmit:async el=>{const id=el.dataset.id,s=(S.subs[meId()]||{})[id]||{};
-    await S.db.doc(`subs/${meId()}/items/${id}`).set({text:s.text||'',link:s.link||'',files:s.files||[],status:'draft',updatedAt:now()});void S.forest?.refresh();toast('Сдача отменена, можно исправить')},
+  unsubmit:el=>resetAttempt(el.dataset.id,meId(),true),
   rmfile:async el=>{const id=el.dataset.id,s=(S.subs[meId()]||{})[id]||{};const files=(s.files||[]).slice();files.splice(Number(el.dataset.i),1);
     await S.db.doc(`subs/${meId()}/items/${id}`).set({text:val('ans-'+id,s.text||''),link:val('lnk-'+id,s.link||''),files,status:'draft',updatedAt:now()})},
   submittest:el=>submitTest(el.dataset.id,false),
-  starttest:async el=>{const id=el.dataset.id;await S.db.doc(`subs/${meId()}/items/${id}`).set({status:'draft',startedAt:now(),updatedAt:now(),draft:{}});toast('Время пошло')},
+  starttest:async el=>{
+    const id=el.dataset.id,uid=meId(),ref=S.db.doc(`subs/${uid}/items/${id}`);
+    const at=now();
+    await ref.set({status:'draft',startedAt:at,updatedAt:at,draft:{}});
+    const saved=(await ref.get()).data();
+    if(saved)S.subs[uid]={...S.subs[uid],[id]:saved};
+    toast('Время пошло');
+  },
   fixcheck:async()=>{
     const uid=meId(),pile=errPile(uid),it=pile[Math.min(S.fixPos,pile.length-1)];if(!it)return;
     const k=`fx-${it.t.id}-${it.i}-0`,v=val(k,''),q=it.q;
@@ -4304,7 +4352,14 @@ const actions={
   retryattempt:el=>resetAttempt(el.dataset.id,meId()),
   retake:async el=>{
     const{id,uid}=el.dataset;
-    if(await askConfirm(`Разрешить ${name(uid)} пройти тест заново? Ответы и оценка сохранятся в истории.`,'Разрешить'))await resetAttempt(id,uid);
+    if(await askConfirm(`Разрешить ${name(uid)} пройти тест заново? Ответы и оценка сохранятся в истории.`,'Разрешить')){
+      await resetAttempt(id,uid);
+      blurReviewFields(id,uid);
+    }
+  },
+  retryquestions:el=>{
+    const {id,uid}=el.dataset,t=myTasks().find(x=>x.id===id);
+    if(t)originalQuiz(t,S.subs[uid]?.[id],uid,true);
   },
   attempthistory:async el=>{
     const{id,uid}=el.dataset,t=myTasks().find(x=>x.id===id);
@@ -4317,7 +4372,8 @@ const actions={
     const {id,uid}=el.dataset,t=S.tasks.find(x=>x.id===id),k=`${id}-${uid}`;
     const s=S.subs[uid]?.[id],savedGrade=S.grades[uid]?.[id],g=currentGrade(savedGrade,s,lessonHomework(t))||{};
     const raw=String(val('sc-'+k,g.score??'')).trim(),score=raw===''?null:Number(raw);
-    const feedback=String(val('fb-'+k,g.feedback||'')).trim(),max=Number(resultMax(g,t));
+    const feedback=String(val('fb-'+k,g.feedback||'')).trim(),max=Number(g.max??s?.total??s?.max??maxOf(t));
+    if(score!=null&&lessonHomework(t)&&!(max>0))return toast('Укажите максимальный балл в настройках задания.');
     if(score!=null&&(!Number.isFinite(score)||score<0||(max>0&&score>max)))return toast(max>0?`Укажите оценку от 0 до ${max}.`:'Укажите положительный балл или 0.');
     if(s?.status==='submitted'){
       if(score==null&&!feedback)return toast('Добавьте комментарий или укажите оценку.');
@@ -4337,7 +4393,7 @@ const actions={
       if(lessonHomework(t))return toast('Работа ещё не отправлена.');
       await S.db.doc(`grades/${uid}/items/${id}`).set({score,feedback,returnedAt:now(),...(savedGrade?.notes?{notes:savedGrade.notes}:{})});
     }
-    delete S.fv['sc-'+k];delete S.fv['fb-'+k];toast('Работа возвращена');
+    delete S.fv['sc-'+k];delete S.fv['fb-'+k];blurReviewFields(id,uid);toast('Работа возвращена');
   },
   rename:async el=>{const uid=el.dataset.uid,label=val('lbl-'+uid).trim();if(!label)return;await S.db.doc('people/'+uid).update({label});delete S.fv['lbl-'+uid];toast('Имя сохранено')},
   remove:async el=>{const uid=el.dataset.uid;if(!await askConfirm(`Убрать ${name(uid)} из класса? Чтобы закрыть доступ полностью, удалите её и в меню «Поделиться».`,'Убрать'))return;await S.db.doc('people/'+uid).delete();
@@ -4385,7 +4441,11 @@ const actions={
   rate:el=>rate(Number(el.dataset.g),el),
   endreview:()=>{aiStop();flush();if(S.rev&&S.rev.mix){S.view='cards';window.scrollTo(0,0)}else{S.view='deck';S.deckId=S.rev?S.rev.deckId:S.deckId}S.rev=null}
 };
-async function resetAttempt(id,uid){
+function blurReviewFields(id,uid){
+  const field=document.activeElement,k=id+'-'+uid;
+  if(field?.id==='sc-'+k||field?.id==='fb-'+k)field.blur();
+}
+async function resetAttempt(id,uid,withdraw=false){
   const current=S.subs[uid]?.[id];
   if(current?.status!=='submitted')return;
   if(!T()&&uid!==meId())return;
@@ -4396,7 +4456,7 @@ async function resetAttempt(id,uid){
     for(const key of Object.keys(S.fv))if(key.startsWith('ta-'+id+'-')||key==='ans-'+id||key==='lnk-'+id)delete S.fv[key];
     void S.forest?.refresh();
   }
-  toast(T()?'Пересдача разрешена':'Можно приступить к новой попытке');
+  toast(T()?'Пересдача разрешена':withdraw?'Сдача отменена, можно исправить':'Можно приступить к новой попытке');
 }
 function saveSub(id,status){
   return submitOnce(id,async()=>{
@@ -4434,7 +4494,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('input',e=>{const el=e.target;if(el.closest('dialog')||el.id==='bvhost')return;
   if(el.dataset.q){if(el.type==='radio')S.fv[el.dataset.q]=el.value;else S.fv[el.dataset.q]=[...document.querySelectorAll(`[name="${el.name}"]:checked`)].map(x=>x.value).join(',')}
-  else if(el.id)S.fv[el.id]=el.value;draftHook(el);const t=draftTaskOf(el);if(t?.kind==='test'&&S.view==='task')refreshQuizNav(t)});
+  else if(el.id)S.fv[el.id]=el.value;draftHook(el);const t=draftTaskOf(el);if(t?.kind==='test'&&S.view==='task'){const quiz=originalQuiz(t,S.subs[meId()]?.[t.id],meId()).task;if(quiz)refreshQuizNav(quiz)}});
 document.addEventListener('change',async e=>{const el=e.target;
   if(el.dataset&&el.dataset.upload&&el.files&&el.files.length&&!el.closest('dialog')){
     const id=el.dataset.upload,uid=meId();toast('Загружаю…');

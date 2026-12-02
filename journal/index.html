@@ -9,7 +9,7 @@
   <meta name="description" content="Закрытый журнал группы с планами, выполненными делами, фото и видео.">
   <title>Журнал группы</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./app.css?v=20261202">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -137,8 +137,8 @@
         </label>
         <div class="form-grid">
           <label class="field">
-            <span>Статус</span>
-            <select name="status"><option value="planned">В планах</option><option value="done">Выполнено</option></select>
+            <span id="status-label">Статус</span>
+            <select name="status" aria-labelledby="status-label"><option value="planned">В планах</option><option value="done">Выполнено</option></select>
           </label>
           <label class="field"><span id="scheduled-label">Дата и время плана</span><input name="scheduledAt" type="datetime-local" required></label>
         </div>

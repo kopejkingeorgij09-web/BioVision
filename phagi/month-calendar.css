@@ -40,10 +40,16 @@
 }
 .calendar-entry:hover,.calendar-entry:focus-visible{background:color-mix(in srgb,var(--entry) 18%,var(--card))}
 .calendar-entry-title{overflow-wrap:anywhere}
-.calendar-time{white-space:nowrap;font-size:.9em;font-weight:650;font-variant-numeric:tabular-nums;margin-inline-end:.42em;color:color-mix(in srgb,var(--entry) 55%,var(--ink))}
+.calendar-time{display:inline-block;white-space:nowrap;font-size:.9em;font-weight:650;font-variant-numeric:tabular-nums;margin-inline-end:.42em;color:color-mix(in srgb,var(--entry) 55%,var(--ink))}
 .calendar-entry:is(.cancelled,.lesson-done) .calendar-entry-title,.planner-event.lesson-done strong{text-decoration:line-through}
 .calendar-done{margin-inline-end:.42em;color:var(--entry);font-weight:750}
-.calendar-manage [data-act="occ"][data-k="ev"]{cursor:grab}
+.calendar-manage [data-calendar-move]{cursor:grab}
+.calendar-move-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;margin:0 0 12px;border:1px solid var(--study-accent);border-radius:8px;background:var(--card);color:var(--ink)}
+.calendar-move-bar[hidden],.calendar-day-pick{display:none}
+.calendar-picking-date .calendar-day-pick{display:inline-block;font:inherit;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:5px;margin-inline-start:5px;cursor:pointer}
+.calendar-picking-date :is([data-calendar-date],.calendar-number,.calendar-entry,.planner-event){cursor:copy}
+.calendar-picking-date .calendar-number{outline:1px solid var(--line);outline-offset:-1px}
+.calendar-picking-date :is([data-calendar-date]:hover .calendar-number,.calendar-number:focus-visible){background:var(--soft);outline-color:var(--study-accent)}
 body.calendar-dragging .planner,body.calendar-dragging .planner *{cursor:grabbing;user-select:none}
 .calendar-drag-source{opacity:.55}
 .calendar-day.calendar-drop-target,.planner-agenda.calendar-drop-target,

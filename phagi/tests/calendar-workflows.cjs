@@ -82,6 +82,15 @@ function fixture() {
       }
       return respond(put(path,current).t);
     }
+    if (fn==='ph_move_calendar_deadline') {
+      writes.push({fn,args});
+      if (!teacher) return respond({code:'42501',message:'Forbidden'},403);
+      const {p_task,p_from,p_to} = args;
+      const task = docs.get(p_task)?.d;
+      if (rejectMove) { rejectMove=false; return respond({code:'22023',message:'Проверка сбоя переноса'},400); }
+      if (task?.due!==p_from) return respond({code:'22023',message:'Дата уже изменилась'},400);
+      return respond({ch:[put(p_task,{...task,due:p_to})]});
+    }
     if (fn==='ph_move_calendar_event' || fn==='ph_set_lesson_completed') {
       writes.push({fn,args});
       if (!teacher) return respond({code:'42501',message:'Forbidden'},403);
@@ -142,14 +151,16 @@ async function openSession(browser, data, {teacher, width, dark}) {
   return {ctx,page,ready,go,event,cell,close,toggle,tracker};
 }
 
-async function mouseDrag(page, source, target, {cancel=false,button='right'}={}) {
+async function mouseDrag(page, source, target, {cancel=false,button='right',afterPress,beforeRelease}={}) {
   await source.scrollIntoViewIfNeeded();
   const from = await source.boundingBox();
   const to = await target.boundingBox();
   assert.ok(from&&to,'source and destination are visible');
   await page.mouse.move(from.x+from.width/2,from.y+from.height/2);
   await page.mouse.down({button});
+  if (afterPress) await afterPress(from,to);
   await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:10});
+  if (beforeRelease) await beforeRelease();
   if (cancel) await page.keyboard.press('Escape');
   await page.mouse.up({button});
 }
@@ -296,10 +307,113 @@ async function check(browser) {
   }
 }
 
+async function checkSecondaryInputs(browser) {
+  const server = fixture();
+  const admin = await openSession(browser,server,{teacher:true,width:1180,dark:true});
+  const learner = await openSession(browser,server,{teacher:false,width:390,dark:false});
+  const {page} = admin;
+  const moveBar = page.locator('.calendar-move-bar');
+  const deadline = (session,date) => session.page.locator(`[data-calendar-date="${date}"] .calendar-entry[data-id="${homework}"]`);
+  const makeEvent = (name,point,button=2) => page.evaluate(({name,x,y,button})=>{
+    const source = document.elementFromPoint(x,y);
+    if (!source) throw Error('Pointer test coordinates outside the calendar');
+    const EventType = name==='contextmenu' ? MouseEvent : PointerEvent;
+    source.dispatchEvent(new EventType(name,{bubbles:true,cancelable:true,pointerType:'mouse',
+      pointerId:window.calendarTestPointer,button,buttons:0,clientX:x,clientY:y}));
+  },{name,x:point.x+point.width/2,y:point.y+point.height/2,button});
+  try {
+    await admin.go('cal');
+    await learner.go('cal');
+    await page.evaluate(()=>document.addEventListener('pointerdown',event=>{
+      window.calendarTestPointer=event.pointerId;
+    },true));
+    const original = admin.event(one,day);
+    await original.waitFor();
+    await original.click();
+    await page.getByRole('heading',{name:'Проверка календаря'}).waitFor();
+    await admin.close();
+    assert.equal(server.writes.length,0,'ordinary primary click opens details');
+
+    await page.keyboard.down('Control');
+    try { await mouseDrag(page,original,admin.cell(moved),{button:'left'}); }
+    finally { await page.keyboard.up('Control'); }
+    const movedLesson = admin.event(one,moved);
+    await movedLesson.waitFor();
+    assert.equal(server.writes.length,1,'Control+press on a Mac-style secondary gesture moves the lesson once');
+
+    await movedLesson.click({button:'right'});
+    await moveBar.waitFor();
+    assert.equal(server.writes.length,1,'a secondary click waits for a destination');
+    await page.keyboard.press('Escape');
+    await moveBar.waitFor({state:'hidden'});
+    await movedLesson.click({button:'right'});
+    await moveBar.waitFor();
+    await admin.cell(movedAgain).click();
+    const pickedLesson = admin.event(one,movedAgain);
+    await pickedLesson.waitFor();
+    await moveBar.waitFor({state:'hidden'});
+    assert.equal(server.writes.length,2,'a normal click can complete a secondary-click date selection');
+    assert.equal(await page.locator('#dlg').evaluate(d=>d.open),false,'a selected date does not open the new-event dialog');
+
+    const tapSource = await pickedLesson.boundingBox();
+    assert.ok(tapSource);
+    await makeEvent('contextmenu',tapSource);
+    await moveBar.waitFor();
+    await admin.cell(mobileMove).click();
+    const tapMovedLesson = admin.event(one,mobileMove);
+    await tapMovedLesson.waitFor();
+    assert.equal(server.writes.length,3,'a standalone OS context-menu gesture can select a date');
+
+    await mouseDrag(page,tapMovedLesson,admin.cell(moved),{
+      afterPress:async (_,to)=>{
+        await makeEvent('pointermove',to,-1);
+        await page.evaluate(async()=>{render();await new Promise(requestAnimationFrame)});
+      },
+      beforeRelease:()=>page.locator(`[data-calendar-date="${moved}"].calendar-drop-target`).waitFor()
+    });
+    await movedLesson.waitFor();
+    assert.equal(server.writes.length,4,'an anomalous buttons=0 event and a redraw do not abandon the held drag');
+
+    await movedLesson.scrollIntoViewIfNeeded();
+    const press = await movedLesson.boundingBox();
+    assert.ok(press);
+    await page.mouse.move(press.x+press.width/2,press.y+press.height/2);
+    await page.mouse.down({button:'right'});
+    await makeEvent('pointercancel',press);
+    await page.mouse.up({button:'right'});
+    await moveBar.waitFor();
+    assert.equal(server.writes.length,4,'an interrupted gesture needs a confirmed date');
+    await admin.cell(day).click();
+    await original.waitFor();
+    assert.equal(server.writes.length,5,'an interrupted gesture can continue through date selection');
+
+    const oldDeadline = deadline(admin,weeklyMoved);
+    await oldDeadline.waitFor();
+    assert.notEqual(await oldDeadline.getAttribute('data-calendar-move'),null);
+    await mouseDrag(learner.page,deadline(learner,weeklyMoved),learner.cell(mobileMove));
+    assert.equal(server.writes.length,5,'student cannot move a homework deadline');
+    server.rejectNextMove();
+    const failed = page.waitForResponse(r=>r.url().endsWith('/ph_move_calendar_deadline')&&!r.ok());
+    await mouseDrag(page,oldDeadline,admin.cell(mobileMove));
+    await failed;
+    await oldDeadline.waitFor();
+    await mouseDrag(page,oldDeadline,admin.cell(mobileMove));
+    await deadline(admin,mobileMove).waitFor();
+    await deadline(learner,mobileMove).waitFor({timeout:15000});
+    assert.deepEqual(server.writes.at(-1),{fn:'ph_move_calendar_deadline',args:{p_code:teacherCode,p_task:`tasks/${homework}`,p_from:weeklyMoved,p_to:mobileMove}});
+    assert.deepEqual(server.docs.get(`tasks/${homework}`).d.lesson,{eventId:weekly,date:weeklyDay},'moving a deadline preserves the lesson link');
+    await deadline(admin,mobileMove).click();
+    await page.getByRole('heading',{name:'Задание к перенесённому уроку'}).waitFor();
+  } finally {
+    await Promise.all([admin.ctx.close(),learner.ctx.close()]);
+  }
+}
+
 (async()=>{
   const browser = process.env.PHAGI_WEBKIT ? await webkit.launch() : await chromium.launch(process.env.PHAGI_CHROME?{executablePath:process.env.PHAGI_CHROME}:{});
   try {
     await check(browser);
-    console.log('PASS Phagi calendar and tracker workflows (1180 dark, 390 light)');
+    await checkSecondaryInputs(browser);
+    console.log('PASS Phagi calendar, secondary input, deadlines, and tracker workflows (1180 dark, 390 light)');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,4 +1,5 @@
 import { decodeDetails, encodeDetails, normalizeDetailUrl } from "./editor-document.js?v=20261202-details";
+import { finishQuoteAt, formatQuoteSelection, quoteSelectionIsQuoted } from "./quote-format.js?v=20261203-quote";
 
 const BLOCK_FORMATS = { heading: "h4", quote: "blockquote" };
 const MARK_FORMATS = ["bold", "italic"];
@@ -13,6 +14,31 @@ function selectNode(node, whole = false) {
   if (whole) range.selectNode(node);
   else range.selectNodeContents(node);
   return range;
+}
+
+function emptyLastQuoteLine(range, quote) {
+  const tail = selectNode(quote);
+  tail.setStart(range.startContainer, range.startOffset);
+  if (tail.toString().trim()) return false;
+  if (!quote.textContent.trim()) return true;
+
+  const head = selectNode(quote);
+  head.setEnd(range.endContainer, range.endOffset);
+  const contents = document.createTreeWalker(head.cloneContents(), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  let last;
+  for (let node = contents.nextNode(); node; node = contents.nextNode()) {
+    if (node.nodeName === "BR" || (node.nodeType === Node.TEXT_NODE && (node.data.trim() || node.data.includes("\n")))) {
+      last = node;
+    }
+  }
+  return last?.nodeName === "BR" || (last?.nodeType === Node.TEXT_NODE && /\n\s*$/.test(last.data));
+}
+
+function bookmark(range) {
+  return {
+    start: range.startContainer, startOffset: range.startOffset,
+    end: range.endContainer, endOffset: range.endOffset,
+  };
 }
 
 export class DetailsEditor {
@@ -34,6 +60,8 @@ export class DetailsEditor {
     this.pinned = false;
     this.previousInputMode = null;
     this.pinnedMarks = null;
+    this.quoteUndo = [];
+    this.quoteRedo = [];
     this.frame = 0;
     this.floating.tabIndex = -1;
     for (const group of [toolbar, floating]) {
@@ -85,13 +113,26 @@ export class DetailsEditor {
       document.execCommand("defaultParagraphSeparator", false, "p");
       this.queuePosition();
     });
-    input.addEventListener("input", () => this.edited());
+    input.addEventListener("input", (event) => {
+      if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") this.quoteRedo.length = 0;
+      this.edited();
+    });
+    input.addEventListener("beforeinput", (event) => {
+      if (event.inputType === "insertParagraph") this.handleQuoteEnter(event);
+      if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
+        this.moveQuoteHistory(event, event.inputType === "historyRedo");
+      }
+    });
     input.addEventListener("paste", (event) => {
       event.preventDefault();
       if (!this.locked) document.execCommand("insertText", false, event.clipboardData?.getData("text/plain") ?? "");
     });
     input.addEventListener("drop", (event) => event.preventDefault());
     input.addEventListener("keydown", (event) => {
+      if (this.handleHistoryKey(event)) return;
+      if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        this.handleQuoteEnter(event);
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         this.capture();
@@ -99,6 +140,7 @@ export class DetailsEditor {
       }
     });
     entryDialog.addEventListener("keydown", (event) => {
+      if (this.pinned && this.floating.contains(event.target) && this.handleHistoryKey(event)) return;
       if (event.key !== "Escape" || (!this.pinned && floating.hidden && this.trigger?.hidden !== false)) return;
       event.preventDefault();
       this.unpinSelection();
@@ -134,6 +176,8 @@ export class DetailsEditor {
     this.input.innerHTML = decodeDetails(plain, formatted) || "<p><br></p>";
     this.range = null;
     this.linkDraft = null;
+    this.quoteUndo.length = 0;
+    this.quoteRedo.length = 0;
     this.hideSelectionTools();
     this.edited();
     this.refreshTools(null);
@@ -260,16 +304,84 @@ export class DetailsEditor {
     return { bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic") };
   }
 
+  changeQuote(range, tag = null) {
+    const before = this.input.innerHTML;
+    const prior = bookmark(range);
+    let mutation;
+    const remember = (replacement) => { mutation = replacement; };
+    const next = tag ? formatQuoteSelection(this.input, range, tag, remember)
+      : finishQuoteAt(this.input, range, remember);
+    if (next && mutation) {
+      this.quoteUndo.push({ before, after: this.input.innerHTML, prior, next: bookmark(next), mutation });
+      if (this.quoteUndo.length > 24) this.quoteUndo.shift();
+      this.quoteRedo.length = 0;
+    }
+    return next;
+  }
+
+  handleHistoryKey(event) {
+    if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.isComposing) return false;
+    const key = event.key.toLowerCase();
+    return (key === "z" || key === "y") && this.moveQuoteHistory(event, key === "y" || event.shiftKey);
+  }
+
+  moveQuoteHistory(event, redo) {
+    if (!event.cancelable || event.defaultPrevented || this.locked) return false;
+    const from = redo ? this.quoteRedo : this.quoteUndo;
+    const to = redo ? this.quoteUndo : this.quoteRedo;
+    const change = from.at(-1);
+    if (!change || this.input.innerHTML !== (redo ? change.before : change.after)) return false;
+    if (!change.mutation[redo ? "redo" : "undo"]()) return false;
+    event.preventDefault();
+    to.push(from.pop());
+    const position = redo ? change.next : change.prior;
+    if (this.input.contains(position.start) && this.input.contains(position.end)) {
+      const range = document.createRange();
+      range.setStart(position.start, position.startOffset);
+      range.setEnd(position.end, position.endOffset);
+      this.restore(range);
+    } else {
+      this.restore();
+    }
+    this.edited();
+    if (this.pinned) this.finishPinnedEdit();
+    return true;
+  }
+
+  handleQuoteEnter(event) {
+    if (this.locked || event.isComposing || !event.cancelable || event.defaultPrevented) return;
+    const range = this.selection()?.getRangeAt(0);
+    if (!range?.collapsed) return;
+    const quote = ancestor(range.startContainer, "blockquote");
+    if (!quote || !this.input.contains(quote)) return;
+    if (emptyLastQuoteLine(range, quote)) {
+      const next = this.changeQuote(range);
+      if (!next) return;
+      this.restore(next);
+    } else if (!document.execCommand("insertLineBreak")) {
+      return;
+    }
+    event.preventDefault();
+    this.edited();
+  }
+
   refreshTools(range) {
     const marks = range ? this.pinnedMarks ?? this.markStates() : { bold: false, italic: false };
     const active = {
       heading: this.withinBlock(range, "h4"),
-      quote: this.withinBlock(range, "blockquote"),
+      quote: Boolean(range && quoteSelectionIsQuoted(this.input, range)),
       ...marks,
     };
     for (const tool of this.tools) {
       const format = tool.dataset.format;
-      if (format !== "link") tool.setAttribute("aria-pressed", String(active[format]));
+      const finish = format === "quote" && active.quote && range.collapsed;
+      if (format === "quote") {
+        const label = tool.querySelector(".rich-tool-label");
+        const title = finish ? "Завершить цитату" : "Цитата";
+        if (label.textContent !== title) label.textContent = title;
+      }
+      if (finish) tool.removeAttribute("aria-pressed");
+      else if (format !== "link") tool.setAttribute("aria-pressed", String(active[format]));
       if (format === "bold") {
         tool.setAttribute("aria-disabled", String(active.heading));
         if (active.heading) tool.setAttribute("aria-pressed", "true");
@@ -286,7 +398,19 @@ export class DetailsEditor {
     const focused = document.activeElement;
     const range = this.restore();
     const block = BLOCK_FORMATS[format];
-    if (block) {
+    const currentQuote = format === "quote" && quoteSelectionIsQuoted(this.input, range);
+    const touchesQuote = !range.collapsed && format === "heading" &&
+      [...this.input.querySelectorAll("blockquote")].some((quote) => range.intersectsNode(quote));
+    if (format === "quote" && !range.collapsed) {
+      const next = this.changeQuote(range, currentQuote ? "p" : "blockquote");
+      if (next) this.restore(next);
+    } else if (format === "quote" && currentQuote) {
+      const next = this.changeQuote(range);
+      if (next) this.restore(next);
+    } else if (touchesQuote) {
+      const next = this.changeQuote(range, "h4");
+      if (next) this.restore(next);
+    } else if (block) {
       document.execCommand("formatBlock", false, this.withinBlock(range, block) ? "p" : block);
     } else if (MARK_FORMATS.includes(format)) {
       document.execCommand(format, false);

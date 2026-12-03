@@ -441,84 +441,135 @@ function weekStrip(today){
 }
 
 let noteEdit;
-function selectNoteDay(date){
-  const base = B.dailyNote(date);
-  noteEdit = {date, base};
-  return base;
+const noteDateLabel = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'long', year:'numeric'});
+function readNote(session){
+  return session.testing ? B.testNote(session.date) : B.dailyNote(session.date);
+}
+function selectNoteDay(session, date){
+  session.date = date;
+  session.dateField.value = date;
+  session.base = readNote(session);
+  session.id = session.head = null;
+  session.editor.set(session.base);
+}
+function updateNoteHistory(session){
+  const {history} = session;
+  if (!history) return;
+  const dates = B.testNoteDates();
+  const key = dates.join(',');
+  if (key !== session.dateKey){
+    history.replaceChildren(new Option('Выбрать дату', ''),
+      ...dates.map(date => new Option(noteDateLabel.format(B.parse(date)), date)));
+    session.dateKey = key;
+  }
+  history.value = dates.includes(session.date) ? session.date : '';
+  history.parentElement.hidden = !dates.length;
 }
 function updateNoteStatus(){
-  if (!noteEdit) return;
-  const field = B.$('#day-notes-text'), status = B.$('#day-notes-status'), reload = B.$('#day-notes-reload');
-  if (!field || !status || !reload) return;
-  const latest = B.dailyNote(noteEdit.date);
-  if (!noteEdit.id){
-    noteEdit.base = latest;
-    if (field.value !== latest.text) field.value = latest.text;
+  const session = noteEdit;
+  if (!session) return;
+  if (!session.root.isConnected){
+    session.destroy();
+    noteEdit = null;
+    return;
   }
-  reload.hidden = !noteEdit.id || latest.text === field.value;
+  const {reload, status} = session;
+  const latest = readNote(session);
+  if (!session.id && !session.editor.isComposing?.()){
+    const {base} = session;
+    if (base.text !== latest.text || base.html !== latest.html || base.heads.join() !== latest.heads.join()){
+      session.editor.set(latest);
+    }
+    session.base = latest;
+  }
+  reload.hidden = !session.head || (latest.heads.length === 1 && latest.heads[0] === session.head);
   const message = !reload.hidden ? 'Есть изменения с другого устройства.'
     : latest.versions > 1 ? 'Сохранены версии с разных устройств. Их можно объединить.'
     : B.lsFull ? 'Память устройства заполнена'
     : B.sync.text;
   if (status.textContent !== message) status.textContent = message;
+  updateNoteHistory(session);
 }
-B.acts.dayNotes = el => {
+function openDayNotes(el, testing){
   const date = el.dataset.d;
   if (!B.calData.validDate(date)) return;
-  const base = selectNoteDay(date);
+  const action = el.dataset.act;
+  noteEdit?.destroy();
   B.sheet(`<section class="day-notes-editor">
-    <h2>Заметки дня</h2>
-    <label class="field day-notes-date">Дата<input type="date" data-in="dayNotesDate" value="${esc(date)}" min="1900-01-01" max="2199-12-31" required></label>
-    <label class="field">Заметка<textarea id="day-notes-text" data-in="dayNotesText" data-d="${esc(date)}" rows="7" autofocus>
-${esc(base.text)}</textarea></label>
+    <h2>${testing ? 'Журнал тестирования' : 'Заметки дня'}</h2>
+    <div class="day-notes-dates">
+      <label class="field day-notes-date">Дата<input id="day-notes-date" type="date" data-in="dayNotesDate" min="1900-01-01" max="2199-12-31" required></label>
+      ${testing ? '<label class="field" hidden>История<select id="test-note-history" data-in="dayNotesDate"></select></label>' : ''}
+    </div>
+    <div class="day-notes-content"></div>
     <footer><div><small id="day-notes-status" role="status">${esc(B.sync.text)}</small>
       <button id="day-notes-reload" type="button" class="btn sm" data-act="dayNotesReload" hidden>Открыть изменения</button></div>
       <button type="button" class="btn primary" data-act="closeSheet">Готово</button></footer>
   </section>`, () => {
+    session.editor.flush?.();
     B.persistLocal();
-    noteEdit = null;
-    B.$('#sheet')?.removeEventListener('keydown', noteTab);
-    requestAnimationFrame(() => B.$('.page.today [data-act="dayNotes"]')?.focus({preventScroll:true}));
+    session.destroy();
+    if (noteEdit === session) noteEdit = null;
+    requestAnimationFrame(() => {
+      if (!B.$('#scrim').classList.contains('on')) B.$(`.page.today [data-act="${action}"]`)?.focus({preventScroll:true});
+    });
   });
   const sheet = B.$('#sheet');
-  sheet?.addEventListener('keydown', noteTab);
-  if (!matchMedia('(pointer:fine)').matches){
-    const heading = sheet?.querySelector('h2');
-    if (heading){ heading.tabIndex = -1; heading.focus({preventScroll:true}); }
+  const root = B.$('.day-notes-editor', sheet);
+  const session = {testing, root, dateField:B.$('#day-notes-date', root), history:B.$('#test-note-history', root),
+    status:B.$('#day-notes-status', root), reload:B.$('#day-notes-reload', root)};
+  session.editor = B.noteEditor.mount(B.$('.day-notes-content', root), value => {
+    const write = testing ? B.writeTestNote : B.writeDailyNote;
+    session.head = write(session.date, session, value) || session.head;
+    updateNoteStatus();
+  });
+  session.destroy = () => {
+    session.editor.destroy();
+    sheet.removeEventListener('keydown', noteTab);
+  };
+  noteEdit = session;
+  selectNoteDay(session, date);
+  sheet.addEventListener('keydown', noteTab);
+  const heading = B.$('h2', root);
+  heading.tabIndex = -1;
+  heading.focus({preventScroll:true});
+  if (matchMedia('(pointer:fine)').matches){
+    requestAnimationFrame(() => { if (noteEdit === session && document.activeElement === heading) session.editor.focus(); });
   }
   updateNoteStatus();
-};
+}
+B.acts.dayNotes = el => openDayNotes(el, false);
+B.acts.testNotes = el => openDayNotes(el, true);
 function noteTab(event){
   if (event.key !== 'Tab' || !noteEdit || !event.currentTarget.querySelector('.day-notes-editor')) return;
-  const controls = [...event.currentTarget.querySelectorAll('button:not([hidden]),input,textarea')];
+  const controls = [...event.currentTarget.querySelectorAll('button,input,select,[contenteditable=true],a[href]')]
+    .filter(el => el.tabIndex >= 0 && !el.disabled && !el.closest('[hidden]'));
   const first = controls[0], last = controls[controls.length-1];
-  if (event.shiftKey && event.target === first || !event.shiftKey && event.target === last){
+  if (event.shiftKey && (event.target === first || !controls.includes(event.target)) || !event.shiftKey && event.target === last){
     event.preventDefault(); (event.shiftKey ? last : first).focus();
   }
 }
 B.inputs.dayNotesDate = (el, event) => {
-  if (event.type !== 'change' || !noteEdit) return;
-  const field = B.$('#day-notes-text');
+  const session = noteEdit;
+  if (event.type !== 'change' || !session) return;
   if (!B.calData.validDate(el.value)){
-    el.value = noteEdit.date;
+    session.dateField.value = session.date;
+    updateNoteHistory(session);
     return;
   }
-  const base = selectNoteDay(el.value);
-  field.dataset.d = el.value;
-  field.value = base.text;
+  if (el.value === session.date) return;
+  const date = el.value;
+  session.editor.flush?.();
+  selectNoteDay(session, date);
   updateNoteStatus();
 };
 B.acts.dayNotesReload = () => {
-  if (!noteEdit) return;
-  const field = B.$('#day-notes-text');
-  field.value = selectNoteDay(noteEdit.date).text;
+  const session = noteEdit;
+  if (!session) return;
+  session.editor.flush?.();
+  selectNoteDay(session, session.date);
   updateNoteStatus();
-  field.focus();
-};
-B.inputs.dayNotesText = el => {
-  if (!noteEdit || el.dataset.d !== noteEdit.date) return;
-  B.writeDailyNote(noteEdit.date, noteEdit, el.value);
-  updateNoteStatus();
+  session.editor.focus();
 };
 B.on('change', updateNoteStatus);
 B.on('sync', updateNoteStatus);
@@ -537,6 +588,7 @@ B.views.today = {
         <div><h1>Сегодня</h1><p class="day-date">${B.WDF[B.wd(c.today)]}, ${date.getDate()} ${B.MONG[date.getMonth()]}</p></div>
         <div class="today-header-actions">
           <button type="button" class="btn today-notes" data-act="dayNotes" data-d="${c.today}" aria-haspopup="dialog"${B.dailyNote(c.today).text.trim() ? ' data-filled aria-label="Заметки, есть запись за сегодня"' : ''}>${icon('pen')}Заметки</button>
+          <button type="button" class="btn today-notes" data-act="testNotes" data-d="${c.today}" aria-haspopup="dialog"${B.testNote(c.today).text.trim() ? ' data-filled aria-label="Тестирование, есть запись за сегодня"' : ''}>${icon('list')}Тестирование</button>
           <a class="today-stat" href="#/stats" title="Уровень и опыт за сегодня">
             <span>${icon('tree')}<b>${c.level}</b> ур.</span><span><b>${r.xp > 0 ? '+' : ''}${r.xp || 0}</b> XP</span>
           </a>

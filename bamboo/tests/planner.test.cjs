@@ -26,6 +26,40 @@ function planner(width = 390) {
   return {B,page};
 }
 
+function noteSheet({B, page}) {
+  const noop = () => {};
+  const date = {value:''};
+  const history = {value:'', parentElement:{}, replaceChildren(...options){ this.options = options; }};
+  const elements = {
+    '#sheet':{addEventListener:noop, removeEventListener:noop},
+    '.day-notes-editor':{isConnected:true}, '.day-notes-content':{},
+    '#day-notes-date':date, '#test-note-history':history,
+    '#day-notes-status':{}, '#day-notes-reload':{}, h2:{focus:noop}
+  };
+  page.Option = class { constructor(text, value){ Object.assign(this, {text, value}); } };
+  page.TextEncoder = TextEncoder;
+  vm.runInContext(fs.readFileSync('bamboo/js/calendar-data.js', 'utf8'), page);
+  let markup, loaded, change;
+  B.$ = selector => selector === '#test-note-history' && !markup.includes('test-note-history') ? null : elements[selector];
+  B.sheet = html => { markup = html; };
+  B.noteEditor = {mount(container, write){
+    assert.equal(container, elements['.day-notes-content']);
+    change = write;
+    return {set:note => { loaded = note; }, destroy:noop};
+  }};
+  return {
+    date, history,
+    open(day, action = 'dayNotes') { B.acts[action]({dataset:{d:day, act:action}}); },
+    select(day, field = date) {
+      field.value = day;
+      B.inputs.dayNotesDate(field, {type:'change'});
+    },
+    edit(text, html) { change({text, html}); },
+    get markup(){ return markup; },
+    get note(){ return loaded; }
+  };
+}
+
 test('evening home omits journal actions and preserves existing entries', () => {
   const {B} = planner();
   B.editDay(B.today(), d => { d.notebook = 'Сегодня'; });
@@ -35,53 +69,64 @@ test('evening home omits journal actions and preserves existing entries', () => 
 
 test('daily notes use the selected date, survive backup and preserve existing day records', () => {
   const {B, page} = planner();
-  page.TextEncoder = TextEncoder;
-  vm.runInContext(fs.readFileSync('bamboo/js/calendar-data.js', 'utf8'), page);
+  const sheet = noteSheet({B, page});
   const today = B.today(), yesterday = B.add(today, -1);
-  const field = {dataset:{d:today}, value:''};
-  B.$ = id => id === '#day-notes-text' ? field : null;
-  let sheet;
-  B.sheet = html => { sheet = html; };
   B.editDay(yesterday, day => { day.read = [{min:30}]; });
-  B.acts.dayNotes({dataset:{d:today}});
-  field.value = 'Первая строка\n</textarea>';
-  B.inputs.dayNotesText(field);
+  sheet.open(today);
+  const plainText = 'Первая строка\n</textarea>';
+  sheet.edit(plainText);
   assert.ok(B.reviewDone(today));
-  B.acts.dayNotes({dataset:{d:today}});
-  assert.match(sheet, /Первая строка\n&lt;\/textarea&gt;/);
+  sheet.open(today);
+  assert.equal(sheet.note.text, plainText);
+  assert.ok(!sheet.markup.includes('Первая строка'));
   assert.match(B.views.today.render(), /data-act="dayNotes"[^>]*data-filled/);
 
-  const picker = {value:yesterday};
-  B.inputs.dayNotesDate(picker, {type:'change'});
-  assert.equal(field.value, '');
-  assert.equal(field.dataset.d, yesterday);
-  field.value = 'Написано позже';
-  B.inputs.dayNotesText(field);
+  sheet.select(yesterday);
+  assert.equal(sheet.note.text, '');
+  assert.equal(sheet.date.value, yesterday);
+  sheet.edit('Написано позже');
   assert.equal(B.reviewDone(yesterday), false);
   assert.ok(B.persistLocal());
   const local = JSON.parse(page.localStorage.getItem('bamboo-docs'));
-  assert.ok(Object.values(local).some(n => n.date === yesterday && n.text === field.value));
+  assert.ok(Object.values(local).some(n => n.date === yesterday && n.text === 'Написано позже'));
   assert.equal(local['d_' + yesterday].notebook, undefined);
-  picker.value = '';
-  B.inputs.dayNotesDate(picker, {type:'change'});
-  assert.equal(picker.value, yesterday);
+  sheet.select('');
+  assert.equal(sheet.date.value, yesterday);
   const restored = planner().B;
   restored.importAll(JSON.parse(JSON.stringify(B.exportAll())));
   assert.equal(restored.dailyNote(yesterday).text, 'Написано позже');
-  assert.equal(restored.dailyNote(today).text, 'Первая строка\n</textarea>');
-  field.value = '';
-  B.inputs.dayNotesText(field);
+  assert.equal(restored.dailyNote(today).text, plainText);
+  sheet.edit('');
   assert.equal(B.dailyNote(yesterday).text, '');
   assert.equal(B.day(yesterday).read[0].min, 30);
 
   const older = B.add(yesterday, -1);
   B.editDay(older, day => { day.notebook = 'Старая запись без времени'; });
-  picker.value = older;
-  B.inputs.dayNotesDate(picker, {type:'change'});
-  assert.equal(field.value, 'Старая запись без времени');
-  field.value = 'Старая запись с правкой';
-  B.inputs.dayNotesText(field);
+  sheet.select(older);
+  assert.equal(sheet.note.text, 'Старая запись без времени');
+  sheet.edit('Старая запись с правкой');
   assert.ok(B.reviewDone(older));
+});
+
+test('testing opens its own editor and restores formatted notes when choosing from history', () => {
+  const {B, page} = planner();
+  const sheet = noteSheet({B, page});
+  const today = B.today(), yesterday = B.add(today, -1);
+  const html = '<h3>Проверил сайт</h3>';
+  B.writeTestNote(yesterday, {base:B.testNote(yesterday)}, {text:'Проверил сайт', html});
+  B.editDay(yesterday, day => { day.notebook = 'Личное'; });
+  sheet.open(today, 'testNotes');
+  assert.match(sheet.markup, /Журнал тестирования/);
+  assert.equal(sheet.note.text, '');
+  assert.deepEqual(sheet.history.options.map(option => option.value), ['', yesterday]);
+  sheet.select(yesterday, sheet.history);
+  assert.equal(sheet.date.value, yesterday);
+  assert.equal(sheet.note.html, html);
+  const editedHtml = '<h3>Проверил <strong>сайт</strong></h3>';
+  sheet.edit('Проверил сайт', editedHtml);
+  assert.equal(B.testNote(yesterday).html, editedHtml);
+  assert.equal(B.dailyNote(yesterday).text, 'Личное');
+  assert.equal(B.testNote(today).text, '');
 });
 
 test('two offline editors retain both versions and concurrent day changes after cloud sync', async () => {

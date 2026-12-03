@@ -2,6 +2,7 @@ import { decodeDetails, encodeDetails, normalizeDetailUrl } from "./editor-docum
 
 const BLOCK_FORMATS = { heading: "h4", quote: "blockquote" };
 const MARK_FORMATS = ["bold", "italic"];
+const PINNED_HIGHLIGHT = "journal-details-selection";
 
 function ancestor(node, selector) {
   return (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest(selector);
@@ -19,6 +20,7 @@ export class DetailsEditor {
     this.input = input;
     this.toolbar = toolbar;
     this.floating = floating;
+    this.trigger = entryDialog.querySelector("#entry-format-trigger");
     this.entryDialog = entryDialog;
     this.linkDialog = linkDialog;
     this.linkForm = linkDialog.querySelector("form");
@@ -28,11 +30,16 @@ export class DetailsEditor {
     this.linkDraft = null;
     this.locked = false;
     this.draggingTools = false;
+    this.touchSelection = false;
+    this.pinned = false;
+    this.previousInputMode = null;
+    this.pinnedMarks = null;
     this.frame = 0;
+    this.floating.tabIndex = -1;
     for (const group of [toolbar, floating]) {
       group.append(template.content.cloneNode(true));
       group.addEventListener("pointerdown", () => {
-        this.capture();
+        if (!this.pinned) this.capture();
         this.draggingTools = true;
       });
       // Keep the text selection on mouse clicks, but let a touchscreen pan the toolbar.
@@ -47,6 +54,12 @@ export class DetailsEditor {
       });
     }
     this.tools = [...toolbar.querySelectorAll("button"), ...floating.querySelectorAll("button")];
+    this.trigger?.addEventListener("pointerdown", () => {
+      this.capture();
+      this.draggingTools = true;
+    });
+    this.trigger?.addEventListener("mousedown", (event) => event.preventDefault());
+    this.trigger?.addEventListener("click", () => this.pinSelection());
     const endGesture = () => {
       if (!this.draggingTools) return;
       setTimeout(() => {
@@ -58,12 +71,16 @@ export class DetailsEditor {
     document.addEventListener("pointercancel", endGesture);
     document.addEventListener("selectionchange", () => this.queuePosition());
     document.addEventListener("focusin", () => this.queuePosition());
+    document.addEventListener("click", (event) => this.leaveOnOutsideClick(event), true);
     entryDialog.addEventListener("scroll", () => this.queuePosition(), { passive: true });
     input.addEventListener("scroll", () => this.queuePosition(), { passive: true });
     window.addEventListener("resize", () => this.queuePosition(), { passive: true });
     window.visualViewport?.addEventListener("resize", () => this.queuePosition(), { passive: true });
     window.visualViewport?.addEventListener("scroll", () => this.queuePosition(), { passive: true });
 
+    input.addEventListener("pointerdown", (event) => {
+      this.touchSelection = event.pointerType === "touch" || event.pointerType === "pen";
+    });
     input.addEventListener("focus", () => {
       document.execCommand("defaultParagraphSeparator", false, "p");
       this.queuePosition();
@@ -82,16 +99,18 @@ export class DetailsEditor {
       }
     });
     entryDialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || floating.hidden) return;
+      if (event.key !== "Escape" || (!this.pinned && floating.hidden && this.trigger?.hidden !== false)) return;
       event.preventDefault();
+      this.unpinSelection();
       this.selection()?.collapseToEnd();
-      floating.hidden = true;
+      this.hideSelectionTools();
     });
     entryDialog.addEventListener("close", () => {
       if (!entryDialog.open) {
+        this.unpinSelection();
         this.range = null;
         this.draggingTools = false;
-        floating.hidden = true;
+        this.hideSelectionTools();
       }
     });
     this.linkForm.addEventListener("submit", (event) => this.saveLink(event));
@@ -99,16 +118,23 @@ export class DetailsEditor {
     linkDialog.addEventListener("close", () => {
       const canceled = this.linkDraft;
       this.linkDraft = null;
-      if (canceled && entryDialog.open && !this.locked) this.restore(canceled.range);
+      if (canceled && entryDialog.open && !this.locked) {
+        if (this.pinned) {
+          this.range = canceled.range;
+          this.parkSelection();
+        } else this.restore(canceled.range);
+      }
       this.queuePosition();
     });
   }
 
   set(plain = "", formatted = null) {
+    this.unpinSelection();
+    this.touchSelection = false;
     this.input.innerHTML = decodeDetails(plain, formatted) || "<p><br></p>";
     this.range = null;
     this.linkDraft = null;
-    this.floating.hidden = true;
+    this.hideSelectionTools();
     this.edited();
     this.refreshTools(null);
   }
@@ -122,7 +148,10 @@ export class DetailsEditor {
     this.input.contentEditable = String(!locked);
     this.input.setAttribute("aria-readonly", String(locked));
     for (const tool of this.tools) tool.disabled = locked;
-    if (locked) this.floating.hidden = true;
+    if (locked) {
+      this.unpinSelection();
+      this.hideSelectionTools();
+    }
   }
 
   edited() {
@@ -164,16 +193,79 @@ export class DetailsEditor {
     return range;
   }
 
+  useCompactTrigger() {
+    const viewport = window.visualViewport;
+    const keyboardLikely = viewport && viewport.scale <= 1.05 &&
+      document.documentElement.clientHeight - viewport.height >= 96;
+    return this.trigger && (this.touchSelection || matchMedia("(pointer: coarse)").matches || keyboardLikely);
+  }
+
+  hideSelectionTools() {
+    if (this.trigger) this.trigger.hidden = true;
+    this.floating.hidden = true;
+  }
+
+  pinSelection() {
+    if (this.pinned || !this.entryDialog.open || this.locked ||
+        !this.containsRange(this.range) || this.range.collapsed) return;
+    this.pinned = true;
+    this.previousInputMode = this.input.getAttribute("inputmode");
+    this.input.setAttribute("inputmode", "none");
+    this.trigger.setAttribute("aria-expanded", "true");
+    this.pinnedMarks = this.markStates();
+    this.draggingTools = false;
+    this.parkSelection();
+    this.positionTools();
+    if (!this.floating.hidden) this.floating.focus({ preventScroll: true });
+  }
+
+  parkSelection() {
+    if (document.activeElement === this.input) this.input.blur();
+    if (globalThis.CSS?.highlights && typeof globalThis.Highlight === "function" && this.containsRange(this.range)) {
+      this.selection()?.removeAllRanges();
+      CSS.highlights.set(PINNED_HIGHLIGHT, new Highlight(this.range));
+    }
+  }
+
+  unpinSelection() {
+    if (!this.pinned) return;
+    this.pinned = false;
+    this.pinnedMarks = null;
+    this.range = null;
+    if (this.previousInputMode === null) this.input.removeAttribute("inputmode");
+    else this.input.setAttribute("inputmode", this.previousInputMode);
+    this.trigger.setAttribute("aria-expanded", "false");
+    this.floating.dataset.mode = "desktop";
+    globalThis.CSS?.highlights?.delete(PINNED_HIGHLIGHT);
+  }
+
+  leaveOnOutsideClick(event) {
+    if (!this.pinned || this.floating.contains(event.target) || this.toolbar.contains(event.target) ||
+        this.trigger?.contains(event.target) || this.linkDialog.contains(event.target)) return;
+    this.unpinSelection();
+    this.hideSelectionTools();
+    if (this.input.contains(event.target) && document.activeElement === this.input) {
+      // The tap may already have focused the editor while its input mode was still off.
+      this.input.blur();
+      this.input.focus({ preventScroll: true });
+    }
+    this.queuePosition();
+  }
+
   withinBlock(range, tag) {
     return Boolean(range && ancestor(range.startContainer, tag) && ancestor(range.endContainer, tag));
   }
 
+  markStates() {
+    return { bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic") };
+  }
+
   refreshTools(range) {
+    const marks = range ? this.pinnedMarks ?? this.markStates() : { bold: false, italic: false };
     const active = {
       heading: this.withinBlock(range, "h4"),
       quote: this.withinBlock(range, "blockquote"),
-      bold: Boolean(range && document.queryCommandState("bold")),
-      italic: Boolean(range && document.queryCommandState("italic")),
+      ...marks,
     };
     for (const tool of this.tools) {
       const format = tool.dataset.format;
@@ -191,6 +283,7 @@ export class DetailsEditor {
       this.openLink();
       return;
     }
+    const focused = document.activeElement;
     const range = this.restore();
     const block = BLOCK_FORMATS[format];
     if (block) {
@@ -199,7 +292,23 @@ export class DetailsEditor {
       document.execCommand(format, false);
     }
     this.edited();
+    if (this.pinned) this.finishPinnedEdit(focused);
     this.refreshTools(this.range);
+  }
+
+  finishPinnedEdit(focused = this.floating) {
+    if (!this.containsRange(this.range) || this.range.collapsed) {
+      if (document.activeElement === this.input) this.input.blur();
+      this.unpinSelection();
+      this.hideSelectionTools();
+      return;
+    }
+    this.pinnedMarks = this.markStates();
+    this.parkSelection();
+    if (!this.floating.hidden && (this.floating.contains(focused) || this.toolbar.contains(focused))) {
+      focused.focus({ preventScroll: true });
+    }
+    this.queuePosition();
   }
 
   queuePosition() {
@@ -212,17 +321,17 @@ export class DetailsEditor {
 
   positionTools() {
     if (!this.entryDialog.open || this.locked || this.linkDialog.open) {
-      this.floating.hidden = true;
+      this.hideSelectionTools();
       return;
     }
 
     const focused = document.activeElement;
-    const onToolbar = this.floating.contains(focused) || this.toolbar.contains(focused);
-    const range = focused === this.input ? this.capture()
-      : onToolbar || this.draggingTools ? this.range : null;
+    const onToolbar = this.floating.contains(focused) || this.toolbar.contains(focused) || this.trigger?.contains(focused);
+    const range = !this.pinned && focused === this.input ? this.capture()
+      : this.pinned || onToolbar || this.draggingTools ? this.range : null;
     this.refreshTools(range);
     if (!this.containsRange(range) || range.collapsed) {
-      this.floating.hidden = true;
+      this.hideSelectionTools();
       return;
     }
 
@@ -239,26 +348,42 @@ export class DetailsEditor {
     const line = Array.from(range.getClientRects()).find((part) =>
       part.width > 0 && part.bottom > selectionTop && part.top < selectionBottom);
     if (!line || right <= left) {
-      this.floating.hidden = true;
+      this.hideSelectionTools();
       return;
     }
 
-    const wasHidden = this.floating.hidden;
-    this.floating.style.maxWidth = `${right - left}px`;
-    this.floating.hidden = false;
-    if (wasHidden) this.floating.firstElementChild.scrollLeft = 0;
-    const { width, height } = this.floating.getBoundingClientRect();
+    const compact = !this.pinned && this.useCompactTrigger();
+    const tool = compact ? this.trigger : this.floating;
+    const newPin = this.pinned && this.floating.dataset.mode !== "pinned";
+    if (this.trigger) this.trigger.hidden = !compact;
+    if (compact) this.floating.hidden = true;
+    else this.floating.dataset.mode = this.pinned ? "pinned" : "desktop";
+    const wasHidden = tool.hidden;
+    tool.style.maxWidth = `${right - left}px`;
+    tool.hidden = false;
+    if (!compact && (newPin || (wasHidden && !this.pinned))) this.floating.firstElementChild.scrollLeft = 0;
+    const width = tool.offsetWidth;
+    const height = tool.offsetHeight;
     const centered = line.left + (line.width - width) / 2;
     const above = line.top - height - 8;
     const below = line.bottom + 8;
-    const y = above >= top ? above : below + height <= bottom ? below : top;
-    this.floating.style.left = `${Math.max(left, Math.min(centered, right - width))}px`;
-    this.floating.style.top = `${y}px`;
+    let x = centered;
+    let y = above >= top ? above : below + height <= bottom ? below : top;
+    if (compact) {
+      const after = line.right + 8;
+      const before = line.left - width - 8;
+      if (after + width <= right || before >= left) {
+        x = after + width <= right ? after : before;
+        y = line.top - (height - line.height) / 2;
+      } else if (below + height <= bottom) y = below;
+    }
+    tool.style.left = `${Math.max(left, Math.min(x, right - width))}px`;
+    tool.style.top = `${Math.max(top, Math.min(y, bottom - height))}px`;
   }
 
   openLink() {
     if (this.locked || this.linkDialog.open) return;
-    const range = this.restore().cloneRange();
+    const range = (this.pinned ? this.range : this.restore()).cloneRange();
     const anchorAtStart = ancestor(range.startContainer, "a");
     const anchorAtEnd = ancestor(range.endContainer, "a");
     const anchor = anchorAtStart && anchorAtStart === anchorAtEnd && this.input.contains(anchorAtStart)
@@ -270,7 +395,7 @@ export class DetailsEditor {
     this.linkDialog.querySelector("h2").textContent = anchor ? "Изменить ссылку" : "Добавить ссылку";
     this.removeLink.hidden = !anchor;
     this.linkError.hidden = true;
-    this.floating.hidden = true;
+    this.hideSelectionTools();
     this.linkDialog.showModal();
     (label ? this.linkForm.elements.url : this.linkForm.elements.label).focus();
   }
@@ -302,6 +427,7 @@ export class DetailsEditor {
     }
     this.selection()?.collapseToEnd();
     this.edited();
+    if (this.pinned) this.finishPinnedEdit();
   }
 
   unlink() {
@@ -312,5 +438,6 @@ export class DetailsEditor {
     this.restore(selectNode(anchor));
     document.execCommand("unlink", false);
     this.edited();
+    if (this.pinned) this.finishPinnedEdit();
   }
 }

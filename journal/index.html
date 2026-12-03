@@ -9,8 +9,9 @@
   <meta name="description" content="Закрытый журнал группы с планами, выполненными делами, фото и видео.">
   <title>Журнал группы</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./app.css?v=20261202-details">
-  <script type="module" src="./app.js?v=20261203-owner"></script>
+  <link rel="stylesheet" href="./app.css?v=20261203-mobile">
+  <link rel="stylesheet" href="./calendar.css?v=20261203-mobile">
+  <script type="module" src="./app.js?v=20261203-mobile"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
@@ -33,6 +34,7 @@
     <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7 12V5h6a3.5 3.5 0 0 1 0 7Zm0 0v7h7a3.5 3.5 0 0 0 0-7Z"/></symbol>
     <symbol id="i-italic" viewBox="0 0 24 24"><path d="M11 5h8M5 19h8m2-14L9 19"/></symbol>
     <symbol id="i-quote" viewBox="0 0 24 24"><path d="M10 11H5v5h5v-5c0-2.5 1-4 2.5-5m6.5 5h-5v5h5v-5c0-2.5 1-4 2.5-5"/></symbol>
+    <symbol id="i-format" viewBox="0 0 24 24"><path d="m3.5 17 4.7-10 4.7 10m-7.9-3.1h6.4m8.6 3.1v-5m0 2.4a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"/></symbol>
   </svg>
 
   <div id="startup" class="startup" role="status">Открываем журнал…</div>
@@ -172,6 +174,10 @@
         <button id="save-entry" type="submit" class="button primary">Сохранить</button>
       </footer>
     </form>
+    <button id="entry-format-trigger" class="rich-selection-trigger" type="button" aria-label="Свернуть клавиатуру и открыть форматирование"
+            aria-controls="details-selection-tools" aria-expanded="false" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#i-format"/></svg>
+    </button>
     <div id="details-selection-tools" class="rich-toolbar rich-toolbar-floating" role="group"
          aria-label="Формат выделенного текста" hidden></div>
   </dialog>

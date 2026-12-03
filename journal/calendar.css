@@ -1,0 +1,142 @@
+.journal-calendar {
+  --calendar-done-background: #e4f2e7;
+  --calendar-done-hover: #d7ecdd;
+  --calendar-done-text: #173d26;
+  --calendar-done-mark: #2b7143;
+  display: grid;
+  gap: 7px;
+  width: min(100%, 418px);
+  min-width: 0;
+  justify-self: center;
+}
+
+#action-footer:empty { display: none; }
+#journal-calendar { display: grid; min-width: 0; }
+
+.journal-calendar-toolbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+}
+
+.journal-calendar .journal-calendar-month {
+  justify-self: center;
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 5px;
+  color: var(--text);
+  font-size: .96rem;
+  font-weight: 720;
+}
+
+.journal-calendar .journal-calendar-month .icon { width: 15px; height: 15px; }
+.journal-calendar-month[aria-expanded="true"] .icon { rotate: 180deg; }
+
+.journal-calendar-jump {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 7px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-quiet);
+}
+
+.journal-calendar-jump[hidden] { display: none; }
+.journal-calendar-jump .button { padding-inline: 9px; }
+
+.journal-calendar-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 3px;
+}
+
+.journal-calendar-grid th {
+  padding: 2px 0 3px;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.journal-calendar-grid td { padding: 0; }
+
+.journal-calendar-day {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-height: 43px;
+  place-items: center;
+  padding: 5px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--surface-quiet);
+  color: var(--text);
+  font-size: .9rem;
+  font-weight: 590;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-calendar-day[data-completed] {
+  background: var(--calendar-done-background);
+  color: var(--calendar-done-text);
+}
+
+.journal-calendar-day[data-completed]::after,
+.journal-calendar-legend span {
+  width: 5px;
+  height: 5px;
+  border: 1px solid var(--calendar-done-mark);
+  border-radius: 50%;
+  background: var(--calendar-done-mark);
+}
+
+.journal-calendar-day[data-completed]::after {
+  position: absolute;
+  inset: auto auto 4px 50%;
+  content: "";
+  translate: -50% 0;
+}
+
+.journal-calendar-grid [aria-selected="true"] .journal-calendar-day {
+  border-color: var(--text);
+  font-weight: 760;
+}
+
+.journal-calendar-day[aria-current="date"] {
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.journal-calendar-day:focus-visible { outline-offset: -4px; }
+
+.journal-calendar-legend {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 4px;
+  color: var(--muted);
+  font-size: .78rem;
+}
+
+@media (hover: hover) {
+  .journal-calendar-day:hover { background: var(--surface-hover); }
+  .journal-calendar-day[data-completed]:hover { background: var(--calendar-done-hover); }
+}
+
+@media (max-width: 360px) {
+  .journal-calendar-jump { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  .journal-calendar-jump .button { grid-column: 1 / -1; }
+  .journal-calendar-grid { border-spacing: 2px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .journal-calendar {
+    --calendar-done-background: #203d2c;
+    --calendar-done-hover: #2a503a;
+    --calendar-done-text: #d6efdd;
+    --calendar-done-mark: #8ad2a0;
+  }
+}

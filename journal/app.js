@@ -1,7 +1,8 @@
 import { JournalData, MEDIA_MAX_BYTES, MEDIA_MAX_COUNT, mediaType } from "./data.js?v=20261203-owner";
 import { journalConfig } from "./config.js";
 import { decodeDetails, DETAILS_MAX_LENGTH, DETAILS_MAX_HTML_BYTES, normalizeDetailUrl } from "./editor-document.js?v=20261202-details";
-import { DetailsEditor } from "./details-editor.js?v=20261202-details";
+import { DetailsEditor } from "./details-editor.js?v=20261203-mobile";
+import { mountCalendar } from "./calendar.js?v=20261203-mobile";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -36,7 +37,11 @@ const state = {
   date: localDay(),
   filter: "all",
   entries: [],
-  attachments: [],
+  attachmentById: new Map(),
+  attachmentsByEntry: new Map(),
+  completedDays: new Set(),
+  fingerprint: "",
+  syncedAt: 0,
   draft: null,
   creationCode: "",
   freshCodes: null,
@@ -51,6 +56,8 @@ let refreshTimer;
 let refreshInFlight = false;
 let refreshPending = false;
 let activeGroupVersion = 0;
+let activeCalendar = null;
+const LIVE_REFRESH_INTERVAL = 48000;
 const dayHeading = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
 const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "long" });
 const fullDay = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
@@ -201,8 +208,11 @@ function openGroup(group) {
   state.loaded = false;
   state.live = false;
   state.loadError = "";
+  state.fingerprint = "";
+  state.syncedAt = 0;
   state.entries = [];
-  state.attachments = [];
+  indexAttachments([]);
+  state.completedDays.clear();
   access.hidden = true;
   app.hidden = false;
   get("startup").hidden = true;
@@ -261,12 +271,20 @@ async function refresh() {
     if (version !== activeGroupVersion) return;
     const entries = result.entries.filter((entry) => !entry.deleted_at);
     const attachments = result.attachments.filter((item) => !item.deleted_at);
-    const changed = !state.loaded || state.loadError ||
-      dataFingerprint(state.entries, state.attachments) !== dataFingerprint(entries, attachments);
-    state.entries = entries;
-    state.attachments = attachments;
+    const fingerprint = dataFingerprint(entries, attachments);
+    const changed = !state.loaded || state.loadError || state.fingerprint !== fingerprint;
+    if (changed) {
+      state.entries = entries;
+      state.fingerprint = fingerprint;
+      indexAttachments(attachments);
+      state.completedDays = new Set(entries
+        .filter((entry) => entry.status === "done" && entry.completed_at)
+        .map((entry) => localDay(entry.completed_at)));
+      activeCalendar?.updateCompletedDays(state.completedDays);
+    }
     state.loaded = true;
     state.loadError = "";
+    state.syncedAt = performance.now();
     if (changed && state.view !== "settings") paint();
   } catch (error) {
     if (version !== activeGroupVersion) return;
@@ -285,6 +303,16 @@ async function refresh() {
 
 function dataFingerprint(entries, attachments) {
   return `${entries.map((entry) => `${entry.id}:${entry.updated_at}`).join("|")}:${attachments.map((item) => item.id).join("|")}`;
+}
+
+function indexAttachments(attachments) {
+  state.attachmentById = new Map(attachments.map((item) => [item.id, item]));
+  const grouped = new Map();
+  for (const item of attachments) {
+    if (!grouped.has(item.entry_id)) grouped.set(item.entry_id, []);
+    grouped.get(item.entry_id).push(item);
+  }
+  state.attachmentsByEntry = grouped;
 }
 
 function route() {
@@ -429,7 +457,7 @@ function entryCard(entry, archive) {
   const date = new Date(when);
   const shownDay = done && !archive && localDay(date) !== state.date;
   const whenLabel = `${shownDay ? `${dayHeading.format(date)}, ` : ""}${clock.format(date)}`;
-  const attachments = state.attachments.filter((item) => item.entry_id === entry.id);
+  const attachments = state.attachmentsByEntry.get(entry.id) ?? [];
   const id = text(entry.id);
   const details = entry.body ? decodeDetails(entry.body, entry.body_format) : "";
   return `<article class="entry-card">
@@ -479,7 +507,7 @@ function loadThumbnails() {
 
 async function showThumbnail(tile) {
   const image = $("img", tile);
-  const item = state.attachments.find((attachment) => attachment.id === tile.dataset.id);
+  const item = state.attachmentById.get(tile.dataset.id);
   if (!item) return;
   try {
     const url = await data.signUrl(item.path);
@@ -509,6 +537,7 @@ function paintSettings() {
 }
 
 function openAction(title, body, buttons) {
+  activeCalendar = null;
   get("action-title").textContent = title;
   setNotice(get("action-feedback"), "");
   get("action-body").innerHTML = body;
@@ -586,27 +615,17 @@ function showCodes({ invite, recovery }, title) {
 }
 
 function openCalendar() {
-  openAction("Выбрать дату",
-    `<label class="field"><span>Дата</span><input id="jump-date" type="date" value="${text(state.date)}" autofocus required></label>`,
-    [
-      { label: "Отмена", run: cancelAction },
-      { label: "Открыть день", run: jumpToDate, primary: true },
-    ]);
-  get("jump-date").addEventListener("input", (event) => event.target.setCustomValidity(""));
-  get("jump-date").addEventListener("keydown", (event) => {
-    if (event.key === "Enter") jumpToDate();
+  openAction("Выбрать дату", '<div id="journal-calendar"></div>', []);
+  activeCalendar = mountCalendar(get("journal-calendar"), {
+    selectedDay: state.date,
+    today: localDay(),
+    completedDays: state.completedDays,
+    onSelect: (day) => {
+      setDay(day);
+      actionDialog.close();
+      $("[data-action='calendar']", screen)?.focus();
+    },
   });
-}
-
-function jumpToDate() {
-  const input = get("jump-date");
-  if (input.value && Number.isNaN(dayAtNoon(input.value).valueOf())) {
-    input.setCustomValidity("Проверьте выбранную дату.");
-  }
-  if (!input.reportValidity()) return;
-  setDay(input.value);
-  actionDialog.close();
-  $("[data-action='calendar']", screen)?.focus();
 }
 
 function setDay(day) {
@@ -712,7 +731,8 @@ function leaveGroup() {
   state.date = localDay();
   state.filter = "all";
   state.entries = [];
-  state.attachments = [];
+  indexAttachments([]);
+  state.completedDays.clear();
   state.draft = null;
   state.creationCode = "";
   state.freshCodes = null;
@@ -735,7 +755,7 @@ function openEntry(entry = null, complete = false) {
     id: entry?.id ?? crypto.randomUUID(),
     entry,
     defaultScheduled: inputTime(defaultDate),
-    existing: entry ? state.attachments.filter((item) => item.entry_id === entry.id) : [],
+    existing: entry ? state.attachmentsByEntry.get(entry.id) ?? [] : [],
     removed: [],
     files: [],
   };
@@ -982,7 +1002,7 @@ const actions = {
   new: () => openEntry(),
   edit: ({ id }) => { const entry = state.entries.find((row) => row.id === id); if (entry) openEntry(entry); },
   complete: ({ id }) => { const entry = state.entries.find((row) => row.id === id); if (entry) openEntry(entry, true); },
-  media: ({ id }) => { const item = state.attachments.find((row) => row.id === id); if (item) void openMedia(item); },
+  media: ({ id }) => { const item = state.attachmentById.get(id); if (item) void openMedia(item); },
   previous: () => moveDay(-1),
   next: () => moveDay(1),
   today: () => setDay(localDay()),
@@ -1129,6 +1149,7 @@ actionDialog.addEventListener("cancel", (event) => {
 });
 actionDialog.addEventListener("close", () => {
   if (!actionDialog.open) {
+    activeCalendar = null;
     get("action-body").replaceChildren();
     get("action-footer").replaceChildren();
   }
@@ -1137,7 +1158,10 @@ window.addEventListener("hashchange", route);
 window.addEventListener("online", () => { updateSync(); queueRefresh(); });
 window.addEventListener("offline", () => { updateSync(); if (!state.loaded && state.group) paint(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) queueRefresh(); });
-setInterval(() => { if (!document.hidden && state.group) queueRefresh(); }, 12000);
+setInterval(() => {
+  if (document.hidden || !state.group || !navigator.onLine) return;
+  if (!state.live || state.loadError || performance.now() - state.syncedAt >= LIVE_REFRESH_INTERVAL) queueRefresh();
+}, 12000);
 data.onSignOut(() => { if (state.group) leaveGroup(); });
 
 start();

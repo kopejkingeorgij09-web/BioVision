@@ -6,6 +6,13 @@
 const CACHE = 'bioviz-v3';
 const FONTS = 'bioviz-fonts';
 const SLOW = 4000;
+const SCOPE = new URL(self.registration.scope);
+const JOURNAL = new URL('journal/', SCOPE);
+
+function isJournal(url) {
+  return url.origin === JOURNAL.origin &&
+    (url.pathname === JOURNAL.pathname.slice(0, -1) || url.pathname.startsWith(JOURNAL.pathname));
+}
 
 self.addEventListener('install', e => {
   self.skipWaiting();
@@ -13,7 +20,12 @@ self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(cache => cache.add(shell)).catch(() => {}));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('bioviz-') && k !== CACHE && k !== FONTS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  const removeLegacyJournal = caches.open(CACHE).then(async cache => {
+    const files = await cache.keys();
+    await Promise.all(files.filter(request => isJournal(new URL(request.url))).map(request => cache.delete(request)));
+  }).catch(() => {});
+  const removeOldCaches = caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('bioviz-') && k !== CACHE && k !== FONTS).map(k => caches.delete(k))));
+  e.waitUntil(Promise.all([removeLegacyJournal, removeOldCaches]).then(() => self.clients.claim()));
 });
 
 const put = (name, req, res) => { if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(name).then(c => c.put(req, copy)).catch(() => {}); } return res; };
@@ -78,9 +90,12 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET' || r.headers.has('range')) return;
   const u = new URL(r.url);
   if (u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com') { e.respondWith(fonts(r)); return; }
-  if (u.origin !== location.origin || !u.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
-  const scope=new URL(self.registration.scope);
-  if(r.mode==='navigate'&&(u.pathname===scope.pathname||u.pathname===scope.pathname+'index.html')){e.respondWith(navigation(e));return;}
+  if (u.origin !== SCOPE.origin || !u.pathname.startsWith(SCOPE.pathname)) return;
+  if (isJournal(u)) {
+    if (r.mode === 'navigate') e.respondWith(fetch(r, {cache:'no-cache'}));
+    return;
+  }
+  if(r.mode==='navigate'&&(u.pathname===SCOPE.pathname||u.pathname===SCOPE.pathname+'index.html')){e.respondWith(navigation(e));return;}
   if (u.searchParams.has('v') && !u.searchParams.has('r')) { e.respondWith(cacheFirst(r)); return; }
   e.respondWith(networkFirst(r));
 });

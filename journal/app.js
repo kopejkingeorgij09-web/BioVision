@@ -1,7 +1,7 @@
 import { JournalData, MEDIA_MAX_BYTES, MEDIA_MAX_COUNT, mediaType } from "./data.js?v=20261203-owner";
 import { journalConfig } from "./config.js";
-import { decodeDetails, DETAILS_MAX_LENGTH, DETAILS_MAX_HTML_BYTES, normalizeDetailUrl } from "./editor-document.js?v=20261202-details";
-import { DetailsEditor } from "./details-editor.js?v=20261203-quote";
+import { decodeDetails, DETAILS_MAX_LENGTH, DETAILS_MAX_HTML_BYTES, normalizeDetailUrl } from "./editor-document.js?v=20261203-quote-lines";
+import { DetailsEditor } from "./details-editor.js?v=20261203-quote-lines";
 import { mountCalendar } from "./calendar.js?v=20261203-mobile";
 
 const $ = (selector, root = document) => root.querySelector(selector);

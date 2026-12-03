@@ -1,4 +1,4 @@
-import { decodeDetails, encodeDetails, normalizeDetailUrl } from "./editor-document.js?v=20261202-details";
+import { decodeDetails, encodeDetails, normalizeDetailUrl } from "./editor-document.js?v=20261203-quote-lines";
 import { finishQuoteAt, formatQuoteSelection, quoteSelectionIsQuoted } from "./quote-format.js?v=20261203-quote";
 
 const BLOCK_FORMATS = { heading: "h4", quote: "blockquote" };

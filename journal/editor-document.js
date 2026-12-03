@@ -97,7 +97,8 @@ function rebuild(root) {
       if (level > 128) return;
       if (node.nodeType === 3) {
         const value = node.data.replace(/\r\n?/g, '\n').replaceAll('\0', '');
-        const layoutSpace = /^[\t\n\f ]+$/.test(value) && (!block || value.includes('\n'));
+        const layoutSpace = /^[\t\n\f ]+$/.test(value) &&
+          (!block || (value.includes('\n') && blockTag !== 'blockquote'));
         if (value && !layoutSpace) append(value, inlineMarks);
         return;
       }

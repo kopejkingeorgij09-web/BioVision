@@ -39,10 +39,13 @@ test('subgroups retain their own teacher and room; unlabelled personal notes sta
 });
 test('one-off lesson retains homework on move; weekly occurrences stay separate',()=>{
  const html=fs.readFileSync('phagi/index.html','utf8');
- const source=html.match(/const lessonTasks=([^;]+);/)[1];
+ const source=html.match(/^const (?:publishedTask|occurrenceKey|lessonTasks)=[^;]+;/gm).join('\n');
  const tasks=[{id:'own',kind:'task',lesson:{eventId:'shad-w5',date:'2026-11-17'}},{id:'other',kind:'task',lesson:{eventId:'other',date:'2026-11-17'}}];
- const match=vm.runInNewContext(source,{myTasks:()=>tasks});
- assert.equal(match({id:'shad-w5',repeat:'none'},'2026-11-22')[0].id,'own');
+ const {match, key}=vm.runInNewContext(source+'\n({match:lessonTasks,key:occurrenceKey})',{myTasks:()=>tasks});
+ const moved={id:'shad-w5',repeat:'none',date:'2026-11-22',occurrenceDate:'2026-11-17'};
+ const occurrence=key(moved,moved.date);
+ assert.equal(occurrence,'2026-11-17');
+ assert.equal(match(moved,occurrence)[0].id,'own');
  assert.equal(match({id:'shad-w5',repeat:'weekly'},'2026-11-22').length,0);
  assert.equal(match({id:'shad-w5',repeat:'weekly'},'2026-11-17').length,1);
 });

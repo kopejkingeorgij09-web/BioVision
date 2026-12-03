@@ -571,42 +571,71 @@ B.saveDay = (date, d, quiet) => B.put('d_' + date, d, quiet);
 B.editDay = (date, fn, quiet) => { const d = JSON.parse(JSON.stringify(B.day(date))); fn(d); B.saveDay(date, d, quiet); };
 // Each editing session writes its own local-first document. Store the exact revisions
 // it replaces so two devices working offline can both keep their text after reconnecting.
-let noteIndexVersion = -1, notesByDay;
-B.dailyNote = date => {
+let noteIndexVersion = -1, noteIndex;
+function noteRevisions(prefix){
   if (noteIndexVersion !== B.ver){
-    notesByDay = new Map();
-    for (const note of B.list('daynote_')){
-      if (!notesByDay.has(note.date)) notesByDay.set(note.date, []);
-      notesByDay.get(note.date).push(note);
+    noteIndex = {};
+    for (const category of ['daynote_', 'testnote_']){
+      const byDay = noteIndex[category] = new Map();
+      for (const note of B.list(category)){
+        if (typeof note?.date !== 'string' || typeof note.id !== 'string' || typeof note.text !== 'string') continue;
+        if (!byDay.has(note.date)) byDay.set(note.date, []);
+        byDay.get(note.date).push(note);
+      }
     }
     noteIndexVersion = B.ver;
   }
-  const edits = notesByDay.get(date) || [];
-  if (!edits.length){
-    const day = B.day(date);
-    return {text:day.notebook || '', first:day.notebookFirst || day.notebookAt || 0, heads:[], versions:1};
-  }
+  return noteIndex[prefix];
+}
+const noteHead = note => note.id + '/' + note.revision;
+function currentNote(edits){
   const replaced = new Set(edits.flatMap(n => n.replaces || []));
-  const key = n => n.id + '/' + n.revision;
-  const heads = edits.filter(n => !replaced.has(key(n))).sort((a,b) => a.id.localeCompare(b.id));
+  const heads = edits.filter(n => !replaced.has(noteHead(n))).sort((a,b) => a.id.localeCompare(b.id));
   const written = heads.filter(n => n.text.trim());
-  const distinct = [...new Set(written.map(n => n.text))];
-  return {text:distinct.length ? distinct.join('\n\n') : heads[0]?.text || '',
+  const variants = new Map();
+  for (const {text, html} of written){
+    const part = typeof html === 'string' && html ? {text, html} : {text};
+    variants.set(JSON.stringify(part), part);
+  }
+  const parts = [...variants.values()];
+  const note = {text:parts.length ? parts.map(part => part.text).join('\n\n') : heads[0]?.text || '',
     first:written.length ? Math.min(...written.map(n => n.first)) : 0,
-    heads:heads.map(key), versions:distinct.length};
+    heads:heads.map(noteHead), versions:parts.length};
+  if (parts.length === 1 && parts[0].html) note.html = parts[0].html;
+  if (parts.length > 1 && parts.some(part => part.html)) note.parts = parts;
+  return note;
+}
+B.dailyNote = date => {
+  const edits = noteRevisions('daynote_').get(date);
+  if (edits) return currentNote(edits);
+  const day = B.day(date);
+  return {text:day.notebook || '', first:day.notebookFirst || day.notebookAt || 0, heads:[], versions:1};
 };
-B.writeDailyNote = (date, edit, text) => {
+B.testNote = date => currentNote(noteRevisions('testnote_').get(date) || []);
+B.testNoteDates = () => [...noteRevisions('testnote_')]
+  .filter(([date, edits]) => date >= '1900-01-01' && date <= '2199-12-31' &&
+    B.ymd(B.parse(date)) === date && currentNote(edits).text.trim())
+  .map(([date]) => date).sort().reverse();
+function writeNote(prefix, date, edit, value){
   // An ID belongs to one open editor only. Revising it keeps one cloud write per
   // typing burst while preserving forks created against an earlier revision.
-  const previous = edit.id && B.get('daynote_' + date + '_' + edit.id);
+  const docPrefix = prefix + date + '_';
+  const previous = edit.id && B.get(docPrefix + edit.id);
   const prior = previous || edit.base;
-  if (text === prior.text) return;
+  const text = typeof value === 'string' ? value : value.text;
+  const nonempty = !!text.trim();
+  const html = nonempty && typeof value.html === 'string' && value.html ? value.html : undefined;
+  if (prefix === 'testnote_' && !edit.id && !prior.heads.length && !nonempty) return;
+  if (text === prior.text && (typeof value === 'string' || (html === prior.html && !prior.parts))) return previous ? noteHead(previous) : undefined;
   if (!edit.id) edit.id = window.crypto?.randomUUID?.() || B.uid();
-  const key = 'daynote_' + date + '_' + edit.id;
   const first = prior.text.trim() ? prior.first : Date.now();
-  B.put(key, {id:edit.id, date, replaces:edit.base.heads, revision:(previous?.revision || 0) + 1,
-    text, first}, true);
-};
+  const revision = {id:edit.id, date, replaces:edit.base.heads, revision:(previous?.revision || 0) + 1, text, first};
+  if (html) revision.html = html;
+  B.put(docPrefix + edit.id, revision, true);
+  return noteHead(revision);
+}
+B.writeDailyNote = (date, edit, value) => writeNote('daynote_', date, edit, value);
+B.writeTestNote = (date, edit, value) => writeNote('testnote_', date, edit, value);
 B.toggleHabitMark = (id, date) => {
   const on = !B.day(date).h?.[id];
   B.editDay(date, d => {

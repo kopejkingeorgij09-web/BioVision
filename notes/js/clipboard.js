@@ -1,4 +1,4 @@
-// Clipboard reads are only initiated by the user's Paste button.
+// A clipboard read begins only in response to a Paste command.
 const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'application/pdf': 'pdf' };
 const pending = new Map();
 
@@ -7,6 +7,7 @@ window.notesClipboardResult = (id, files, error) => {
   if (!request) return;
   pending.delete(id);
   clearTimeout(request.timer);
+  request.cleanup?.();
   if (error) request.reject(new Error(error));
   else request.resolve(files);
 };
@@ -17,7 +18,38 @@ export function clipboardFiles(data) {
   return Array.from(data?.items ?? []).filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(Boolean);
 }
 
+window.notesMacClipboardChoose = id => {
+  if (!pending.has(id)) return;
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.multiple = true;
+  picker.hidden = true;
+  const finish = files => {
+    picker.remove();
+    window.notesClipboardResult(id, files, null);
+  };
+  picker.addEventListener('change', () => finish(Array.from(picker.files)), { once: true });
+  picker.addEventListener('cancel', () => finish([]), { once: true });
+  pending.get(id).cleanup = () => picker.remove();
+  document.body.append(picker);
+  picker.click();
+};
+
 export async function readClipboardFiles() {
+  const nativeMac = window.webkit?.messageHandlers?.notesClipboardRead;
+  if (nativeMac) {
+    const id = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.get(id)?.cleanup?.();
+        pending.delete(id);
+        reject(new Error('Не удалось получить файлы из буфера.'));
+      }, 10000);
+      pending.set(id, { resolve, reject, timer });
+      try { nativeMac.postMessage(id); }
+      catch (error) { clearTimeout(timer); pending.delete(id); reject(error); }
+    });
+  }
   if (window.NotesAndroid?.readClipboard) {
     const id = crypto.randomUUID();
     const descriptors = await new Promise((resolve, reject) => {

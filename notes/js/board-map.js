@@ -1,10 +1,18 @@
 import { button, element } from './text.js';
 
-const svg = (tag, attrs = {}) => {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
-  return node;
-};
+import { boundsOf, segments, svg } from './ink-geometry.js';
+
+function mapStroke(stroke) {
+  const points = segments(stroke);
+  const bounds = boundsOf(stroke.points);
+  const step = Math.max(1, Math.ceil(points.length / 28));
+  const commands = [];
+  for (let i = 0; i < points.length; i += step) {
+    commands.push(i ? 'L' : 'M', points[i][0], points[i][1]);
+  }
+  if (points.length) commands.push('L', points.at(-1)[0], points.at(-1)[1]);
+  return { bounds, path: commands.join(' ') };
+}
 
 export function boardMap(surface, data, change, ask, signal) {
   const panel = element('aside', undefined, 'board-map');
@@ -32,57 +40,68 @@ export function boardMap(surface, data, change, ask, signal) {
     if (visible) refresh();
   }
 
-  let frame, project, inverse;
-  const draw = () => {
+  const paths = new WeakMap();
+  const drawing = svg('path', { class: 'map-ink', 'vector-effect': 'non-scaling-stroke' });
+  const objects = svg('g'), viewport = svg('rect', { class: 'map-viewport' });
+  map.append(drawing, objects, viewport);
+  let frame, inverse, lastStrokes, inkBounds;
+
+  function draw() {
     frame = undefined;
     if (panel.hidden || signal.aborted) return;
     const view = surface.camera(), note = data(), page = note.pages[0];
-    let left = view.x - view.width / 2, right = view.x + view.width / 2;
-    let top = view.y - view.height / 2, bottom = view.y + view.height / 2;
+    const strokes = page.strokes;
+    if (strokes !== lastStrokes) {
+      lastStrokes = strokes;
+      const pieces = [], step = Math.max(1, Math.ceil((strokes?.length ?? 0) / 600));
+      inkBounds = null;
+      for (const [index, stroke] of (strokes ?? []).entries()) {
+        if (!stroke.points?.length) continue;
+        const sample = paths.get(stroke) ?? mapStroke(stroke);
+        paths.set(stroke, sample);
+        const [l, t, r, b] = sample.bounds;
+        inkBounds = inkBounds ? [Math.min(l, inkBounds[0]), Math.min(t, inkBounds[1]),
+          Math.max(r, inkBounds[2]), Math.max(b, inkBounds[3])] : sample.bounds;
+        if (index % step === 0) pieces.push(sample.path);
+      }
+      drawing.setAttribute('d', pieces.join(' '));
+    }
+
+    const x = view.x - view.width / 2, y = view.y - view.height / 2;
+    let left = x, right = x + view.width, top = y, bottom = y + view.height;
     function include(x, y) {
       left = Math.min(left, x); right = Math.max(right, x);
       top = Math.min(top, y); bottom = Math.max(bottom, y);
     }
-    const strokes = page.strokes ?? [];
-    for (const stroke of strokes) for (const [x, y] of stroke.points) include(x, y);
+    if (inkBounds) { include(inkBounds[0], inkBounds[1]); include(inkBounds[2], inkBounds[3]); }
     for (const item of [...page.texts ?? [], ...note.bookmarks ?? []]) include(item.x, item.y);
-    const files = Array.from(surface.host.querySelectorAll('.board-file'));
+    const files = Array.from(surface.host.querySelectorAll('.board-file, .mind-node'), file => ({
+      x: file.offsetLeft, y: file.offsetTop, width: file.offsetWidth, height: file.offsetHeight,
+    }));
     for (const file of files) {
-      include(file.offsetLeft, file.offsetTop);
-      include(file.offsetLeft + file.offsetWidth, file.offsetTop + file.offsetHeight);
+      include(file.x, file.y);
+      include(file.x + file.width, file.y + file.height);
     }
-    const ratio = Math.min(220 / Math.max(right - left, 1), 124 / Math.max(bottom - top, 1));
-    const dx = 120 - (left + right) / 2 * ratio, dy = 72 - (top + bottom) / 2 * ratio;
-    project = (x, y) => [x * ratio + dx, y * ratio + dy];
-    inverse = (x, y) => [(x - dx) / ratio, (y - dy) / ratio];
-    const pieces = [];
-    const step = Math.max(1, Math.ceil(strokes.length / 600));
-    for (let i = 0; i < strokes.length; i += step) {
-      const points = strokes[i].points;
-      if (!points?.length) continue;
-      const skip = Math.max(1, Math.ceil(points.length / 28));
-      pieces.push('M' + project(...points[0]) + points.filter((_, index) => index && (index % skip === 0 || index === points.length - 1))
-        .map(point => 'L' + project(...point)).join(''));
-    }
-    const layer = svg('path', { d: pieces.join(' '), class: 'map-ink' });
-    const [x, y] = project(view.x - view.width / 2, view.y - view.height / 2);
-    map.replaceChildren(layer, svg('rect', { x, y, width: view.width * ratio, height: view.height * ratio, class: 'map-viewport' }));
+    const scale = Math.min(220 / Math.max(right - left, 1), 124 / Math.max(bottom - top, 1));
+    const dx = 120 - (left + right) / 2 * scale, dy = 72 - (top + bottom) / 2 * scale;
+    inverse = (x, y) => [(x - dx) / scale, (y - dy) / scale];
+    drawing.setAttribute('transform', `translate(${dx} ${dy}) scale(${scale})`);
+    for (const [name, value] of Object.entries({ x: x * scale + dx, y: y * scale + dy,
+      width: view.width * scale, height: view.height * scale })) viewport.setAttribute(name, value);
+    objects.replaceChildren();
     for (const file of files) {
-      const [x, y] = project(file.offsetLeft, file.offsetTop);
-      map.append(svg('rect', { x, y, width: Math.max(2, file.offsetWidth * ratio),
-        height: Math.max(2, file.offsetHeight * ratio), class: 'map-file' }));
+      objects.append(svg('rect', { x: file.x * scale + dx, y: file.y * scale + dy,
+        width: Math.max(2, file.width * scale), height: Math.max(2, file.height * scale), class: 'map-file' }));
     }
     for (const item of page.texts ?? []) {
-      const [cx, cy] = project(item.x, item.y);
-      map.append(svg('circle', { cx, cy, r: 1.6, class: 'map-file' }));
+      objects.append(svg('circle', { cx: item.x * scale + dx, cy: item.y * scale + dy, r: 1.6, class: 'map-file' }));
     }
     for (const item of note.bookmarks ?? []) {
-      const [cx, cy] = project(item.x, item.y);
-      const pin = svg('circle', { cx, cy, r: 3, class: 'map-pin' });
+      const pin = svg('circle', { cx: item.x * scale + dx, cy: item.y * scale + dy, r: 3, class: 'map-pin' });
       const title = svg('title'); title.textContent = item.label; pin.append(title);
-      map.append(pin);
+      objects.append(pin);
     }
-  };
+  }
   map.addEventListener('click', event => {
     if (!inverse) return;
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(map.getScreenCTM().inverse());

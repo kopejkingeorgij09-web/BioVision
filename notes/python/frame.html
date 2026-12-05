@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; child-src blob:; connect-src blob: data: https:; base-uri 'none'; form-action 'none'">
+<title>Среда Python</title>
+<script>
+'use strict';
+// Only this fixed relay runs in the document. User code lives in a worker
+// whose opaque origin has no application storage or native WebView bridge.
+let worker;
+addEventListener('message', event => {
+  if (event.source !== parent) return;
+  if (event.data?.type === 'stop') { worker?.terminate(); return; }
+  if (worker || event.data?.type !== 'start' || !event.ports[0]) return;
+  try {
+    const [loader, glue] = event.data.scripts;
+    const url = URL.createObjectURL(new Blob([loader, '\n;\n', glue, '\n;\n', event.data.source], { type: 'text/javascript' }));
+    worker = new Worker(url);
+    worker.onerror = error => parent.postMessage({ type: 'kernel-error', message: error.message || 'Python не запустился.' }, '*');
+    worker.postMessage({ port: event.ports[0] }, [event.ports[0]]);
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    parent.postMessage({ type: 'kernel-error', message: String(error) }, '*');
+  }
+});
+</script>
+</html>

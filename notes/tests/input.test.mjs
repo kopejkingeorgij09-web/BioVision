@@ -57,10 +57,10 @@ test('adding a stroke retains existing SVG nodes and focused text fields', () =>
   const t = setup([stroke('old')]);
   const original = t.ink.firstElementChild.firstElementChild;
   t.surface.addTextNear(200, 200);
-  const field = t.host.querySelector('textarea');
+  const field = t.host.querySelector('.formatted-field');
   t.dispatch('pointerdown'); t.dispatch('pointerup', { clientX: 70 });
   assert.equal(t.ink.firstElementChild.firstElementChild, original);
-  assert.equal(t.host.querySelector('textarea'), field);
+  assert.equal(t.host.querySelector('.formatted-field'), field);
   assert.equal(t.saved().strokes.length, 2);
 });
 
@@ -100,6 +100,38 @@ test('palm touches do not move the board while a pen is in contact', () => {
   t.dispatch('pointermove', { pointerId: 2, pointerType: 'touch', clientX: 200 }); t.flush();
   assert.deepEqual(t.surface.view(), { x: 0, y: 0, zoom: 1 });
   t.dispatch('pointercancel'); assert.equal(t.saved(), undefined);
+});
+
+test('one finger draws and two fingers move and zoom the board without saving a stroke', () => {
+  const t = setup();
+  t.prefs.finger = true;
+  const touch = (type, pointerId, clientX, clientY) =>
+    t.dispatch(type, { pointerType: 'touch', pointerId, clientX, clientY });
+  touch('pointerdown', 1, 50, 80);
+  touch('pointermove', 1, 90, 110);
+  touch('pointerup', 1, 110, 125);
+  assert.equal(t.saved().strokes.length, 1);
+  assert.deepEqual(t.surface.view(), { x: 0, y: 0, zoom: 1 });
+  const ink = t.saved();
+
+  touch('pointerdown', 2, 100, 120);
+  touch('pointermove', 2, 105, 125);
+  touch('pointerdown', 3, 200, 125);
+  touch('pointermove', 2, 125, 155);
+  touch('pointermove', 3, 220, 155);
+  assert.ok(t.surface.view().y > 20);
+  touch('pointermove', 3, 270, 155);
+  assert.ok(t.surface.view().zoom > 1);
+  touch('pointerup', 3, 270, 155);
+  const position = t.surface.view();
+  touch('pointermove', 2, 160, 175);
+  touch('pointerup', 2, 160, 175);
+  assert.deepEqual(t.surface.view(), position);
+  assert.equal(t.saved(), ink);
+
+  touch('pointerdown', 4, 200, 195);
+  touch('pointerup', 4, 240, 218);
+  assert.equal(t.saved().strokes.length, 2);
 });
 
 test('canceling erasure restores highlight opacity, without deleting the stroke', () => {
@@ -384,4 +416,112 @@ test('lasso commits the final unpainted move and reindexes only the changed stro
   t.dispatch('pointerdown', { clientX: 110, clientY: 110 });
   t.dispatch('pointerup', { clientX: 110, clientY: 110 });
   assert.deepEqual(t.saved().strokes.map(stroke => stroke.id), ['b']);
+});
+
+test('partial eraser cuts between sparse samples in place, preserving pressure and time', () => {
+  const source = { ...stroke('sparse'), width: 2, points: [[0, 50, .1, 0], [200, 50, .9, 1000]] };
+  const t = setup([stroke('back', 400), source, stroke('front', 450)]);
+  t.prefs.tool = 'erase'; t.prefs.eraseMode = 'partial'; t.prefs.eraseRadius = 8;
+  t.dispatch('pointerdown', { clientX: 100, clientY: 0 });
+  t.dispatch('pointermove', { clientX: 100, clientY: 100, buttons: 1 });
+  t.flush();
+  assert.equal(t.saved(), undefined);
+  t.dispatch('pointerup', { clientX: 100, clientY: 100 });
+  const [back, left, right, front] = t.saved().strokes;
+  assert.equal(back.id, 'back'); assert.equal(front.id, 'front');
+  assert.notEqual(left.id, right.id);
+  assert.deepEqual(left.points[0], source.points[0]);
+  assert.deepEqual(right.points.at(-1), source.points.at(-1));
+  for (const [point, x] of [[left.points.at(-1), 90], [right.points[0], 110]]) {
+    assert.ok(Math.abs(point[0] - x) < 1e-8);
+    assert.ok(Math.abs(point[2] - (.1 + x / 200 * .8)) < 1e-8);
+    assert.ok(Math.abs(point[3] - x * 5) < 1e-8);
+  }
+  assert.equal(t.ink.firstElementChild.childElementCount, 4);
+  assert.equal(t.ink.firstElementChild.children[1].getAttribute('d').includes('NaN'), false);
+  assert.deepEqual(source.points, [[0, 50, .1, 0], [200, 50, .9, 1000]]);
+});
+
+test('multiple cuts leave a central fragment, cancel restores exact original nodes', () => {
+  const source = { ...stroke('sparse'), points: [[0, 50, .5], [300, 50, .5]] };
+  const t = setup([source]);
+  const original = t.ink.firstElementChild.firstElementChild;
+  t.prefs.tool = 'erase'; t.prefs.eraseMode = 'partial';
+  function sweep() {
+    t.dispatch('pointerdown', { clientX: 60, clientY: 50 });
+    for (const [x, y] of [[60, 150], [200, 150], [200, 50]]) {
+      t.dispatch('pointermove', { clientX: x, clientY: y, buttons: 1 });
+    }
+  }
+  sweep(); t.flush();
+  assert.equal(t.ink.firstElementChild.querySelector('g').childElementCount, 3);
+  t.dispatch('pointercancel');
+  assert.equal(t.saved(), undefined);
+  assert.equal(t.ink.firstElementChild.firstElementChild, original);
+  assert.equal(original.style.opacity, '');
+  assert.equal(t.ink.firstElementChild.childElementCount, 1);
+  sweep(); t.dispatch('pointerup', { clientX: 200, clientY: 50 });
+  assert.equal(t.saved().strokes.length, 3);
+});
+
+test('highlight eraser leaves writing intact, including a single marker dot', () => {
+  const dot = { ...stroke('dot', 10, 'highlight'), points: [[10, 10, .7]] };
+  const t = setup([stroke('ink'), dot, stroke('hilite', 20, 'highlight')]);
+  assert.equal(t.ink.firstElementChild.children[1].tagName.toLowerCase(), 'circle');
+  t.prefs.tool = 'erase'; t.prefs.eraseMode = 'highlight';
+  t.dispatch('pointerdown', { clientX: 15, clientY: 15 }); t.dispatch('pointerup', { clientX: 35, clientY: 30 });
+  assert.deepEqual(t.saved().strokes.map(s => s.id), ['ink']);
+});
+
+test('opening a large board delays distant stroke outlines until panning reaches them', () => {
+  const t = setup([stroke('near'), stroke('far', 50000)]);
+  const [near, far] = t.ink.firstElementChild.children;
+  assert.ok(near.getAttribute('d'));
+  assert.equal(far.getAttribute('d'), null);
+  t.surface.jump(50000, 10, 1);
+  assert.ok(far.getAttribute('d'));
+  assert.equal(near.style.display, 'none');
+});
+
+test('a lasso selects a crossing line even with both endpoints outside', () => {
+  const t = setup([{ ...stroke('line'), tool: 'line', points: [[-100, 50], [300, 50]] }]);
+  lasso(t);
+  t.host.querySelector('[aria-label="Увеличить выделение"]').click();
+  assert.equal(t.saved().strokes[0].width, 3.75);
+});
+
+test('a new stylus pointer id closes a missed lift and overrides a provisional finger stroke', () => {
+  const t = setup([], false); t.prefs.finger = true;
+  t.dispatch('pointerdown', { pointerType: 'touch', pointerId: 9, clientX: 100 });
+  t.dispatch('pointerdown', { pointerId: 40, clientX: 200 });
+  t.dispatch('pointermove', { pointerId: 40, clientX: 220, buttons: 1 });
+  t.dispatch('pointerdown', { pointerId: 41, clientX: 300 });
+  t.dispatch('pointerup', { pointerId: 41, clientX: 315 });
+  assert.deepEqual(t.saved().strokes.map(s => s.points[0][0]), [200, 300]);
+});
+
+test('release retains last hardware samples before discarding a distant hover coordinate', () => {
+  const t = setup();
+  t.dispatch('pointerdown', { clientX: 10, clientY: 10 });
+  t.dispatch('pointerup', { clientX: 400, pressure: 0, getCoalescedEvents: () => [
+    { clientX: 20, clientY: 10, pressure: .7, pointerType: 'pen', timeStamp: 42 },
+  ] });
+  assert.deepEqual(t.saved().strokes[0].points.map(p => p[0]), [10, 20]);
+});
+
+test('S Pen button distinguishes writing, double tap, reset and immediate single tap', async () => {
+  const { createPenButton } = await import('../js/pen-button.js');
+  const prefs = { hold: 'erase', double: 'lasso', tap: 'undo' };
+  const actions = [];
+  const button = createPenButton({ settings: () => prefs, enabled: () => true, changed() {}, activate: (...event) => actions.push(event) });
+  const press = (down, now) => button.input(down, false, false, now);
+  press(true, 10); button.use(); press(false, 80);
+  assert.deepEqual(actions, []);
+  press(true, 100); press(false, 160); press(true, 210); press(false, 270);
+  assert.deepEqual(actions, [['lasso', 'double']]);
+  press(true, 300); assert.equal(button.held(), 'erase');
+  button.reset(); assert.equal(button.held(), 'none');
+  prefs.double = 'none';
+  press(true, 400); press(false, 480);
+  assert.deepEqual(actions.at(-1), ['undo', 'tap']);
 });

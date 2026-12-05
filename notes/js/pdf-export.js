@@ -1,6 +1,8 @@
 import { PDFDocument, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath, concatTransformationMatrix } from './vendor/pdf-lib.js';
+import { isPythonNotebook } from './python-notebook.js';
 import { outline } from './ink.js';
 import { attachmentBlob } from './cloud.js';
+import { mindAppearance } from './mind-map.js';
 import { boardFilesWithPositions, boardFileWidth } from './media.js';
 
 const W = 794, H = 1123, S = .75;
@@ -17,10 +19,10 @@ const bounds = points => {
 
 // Text is embedded as lossless, transparent 2x images so Cyrillic works offline
 // without downloading fonts. Handwriting and embedded PDFs remain vectors.
-async function textImage(pdf, text, width, size = 16, bold = false, italic = false) {
+async function textImage(pdf, text, width, size = 16, bold = false, italic = false, family = 'sans-serif') {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  const font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px sans-serif`;
+  const font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${family}`;
   ctx.font = font;
   const lines = [];
   for (const paragraph of String(text).split('\n')) {
@@ -99,7 +101,8 @@ async function originalImage(pdf, blob) {
 }
 
 async function addAttachment(pdf, scene, file, library, board) {
-  const blob = await attachmentBlob(library, file.id, file);
+  const readable = file.mime.startsWith('image/') || file.mime.startsWith('video/') || ['application/pdf', 'text/plain'].includes(file.mime);
+  const blob = readable && await attachmentBlob(library, file.id, file);
   const width = board ? file.boardWidth ?? boardFileWidth : W;
   const x = board ? file.boardPosition.x : 0;
   let y = board ? file.boardPosition.y : 0;
@@ -107,6 +110,9 @@ async function addAttachment(pdf, scene, file, library, board) {
     const title = await textImage(pdf, file.name, width, 16 * width / boardFileWidth, true);
     scene.push(imageNode(title.image, [x, y, width, title.height]));
     y += 46 * width / boardFileWidth;
+  } else if (!readable) {
+    const title = await textImage(pdf, file.name, width, 16, true);
+    scene.push(imageNode(title.image, [x, y, width, title.height]));
   }
   if (file.mime === 'application/pdf') {
     const source = await PDFDocument.load(await blob.arrayBuffer());
@@ -134,7 +140,7 @@ async function addAttachment(pdf, scene, file, library, board) {
       await addMarks(pdf, scene, file.marks?.['text-' + i / 42], x, y, width / 1000);
       y += text.height + 22;
     }
-  } else {
+  } else if (file.mime.startsWith('video/')) {
     // PDF is static: include the filename and all annotated video frames.
     const label = await textImage(pdf, 'Видео: ' + file.name, width);
     scene.push(imageNode(label.image, [x, y, width, label.height])); y += label.height;
@@ -182,11 +188,124 @@ export function boardTiles(scene) {
 
 function renderScene(pdf, scene, tiles) {
   for (const tile of tiles) {
-    const page = pdf.addPage([W * S, H * S]);
-    page.pushOperators(pushGraphicsState(), rectangle(0, 0, W * S, H * S), clip(), endPath());
-    for (const node of scene) if (intersects(node.box, tile)) node.draw(page, tile[0], tile[1]);
+    const [x, y, width, height] = tile;
+    const page = pdf.addPage([width * S, height * S]);
+    page.pushOperators(pushGraphicsState(), rectangle(0, 0, width * S, height * S), clip(), endPath());
+    for (const node of scene) if (intersects(node.box, tile)) node.draw(page, x, y + height - H);
     page.pushOperators(popGraphicsState());
   }
+}
+
+async function renderPythonPdf(pdf, data) {
+  const width = W - 64;
+  let scene = [], y = 32;
+  const flush = () => { renderScene(pdf, scene, [[0, 0, W, H]]); scene = []; y = 32; };
+  function place(image, w, h) {
+    if (scene.length && y + h > H - 32) flush();
+    scene.push(imageNode(image, [32, y, w, h]));
+    y += h;
+  }
+  async function text(value, size, family, bold = false) {
+    const lines = String(value).split(/\r?\n/).flatMap(line => line.match(/.{1,78}/gu) || ['']);
+    for (let start = 0; start < lines.length;) {
+      const room = Math.max(1, Math.floor((H - 42 - y) / (size * 1.35)));
+      const group = lines.slice(start, start + Math.min(room, 18));
+      const image = await textImage(pdf, group.join('\n'), width, size, bold, false, family);
+      place(image.image, width, image.height);
+      start += group.length;
+    }
+  }
+  await text(data.title, 21, 'sans-serif', true);
+  const joined = value => Array.isArray(value) ? value.join('') : value;
+  for (const cell of data.cells) {
+    y += 12;
+    if (cell.cell_type === 'code') await text('In [' + (cell.execution_count ?? ' ') + ']', 13, 'monospace', true);
+    await text(cell.source, 15, cell.cell_type === 'code' ? 'monospace' : 'sans-serif');
+    for (const output of cell.outputs ?? []) {
+      const bundle = output.data || {}, png = joined(bundle['image/png']), jpeg = joined(bundle['image/jpeg']);
+      if (png || jpeg) {
+        try {
+          const image = png ? await pdf.embedPng(png) : await pdf.embedJpg(jpeg);
+          const scale = Math.min(width / image.width, (H - 64) / image.height, 1);
+          place(image, image.width * scale, image.height * scale);
+          continue;
+        } catch { /* Malformed imported output can still have a text representation. */ }
+      }
+      const value = output.output_type === 'error' ? output.traceback?.join('\n') || output.evalue
+        : joined(output.text) ?? joined(bundle['text/plain']) ?? joined(bundle['text/markdown']) ?? joined(bundle['text/latex']);
+      if (value) await text(String(value).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, ''), 14, 'monospace');
+    }
+  }
+  if (scene.length) flush();
+}
+
+async function addMindNodes(pdf, scene, data) {
+  const nodes = (data.mindNodes ?? []).filter(node =>
+    [node.x, node.y, node.width, node.height].every(Number.isFinite) && node.width >= 180 && node.height >= 112);
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  for (const node of nodes) {
+    const parent = byId.get(node.parentId);
+    if (!parent || parent === node) continue;
+    const a = [parent.x + parent.width / 2, parent.y + parent.height / 2];
+    const b = [node.x + node.width / 2, node.y + node.height / 2];
+    const { stroke, weight } = mindAppearance(node);
+    scene.push({ box: bounds([a,b]), draw(page, ox, oy) {
+      page.drawLine({ start: { x: (a[0] - ox) * S, y: (H - a[1] + oy) * S },
+        end: { x: (b[0] - ox) * S, y: (H - b[1] + oy) * S },
+        color: color(stroke.startsWith('#') ? stroke : '#255a49'), thickness: weight * S });
+    } });
+  }
+  for (const node of nodes) {
+    const box = [node.x, node.y, node.width, node.height];
+    const { stroke, fill, weight } = mindAppearance(node);
+    scene.push({ box, draw(page, ox, oy) {
+      const x = (box[0] - ox) * S, y = (H - box[1] + oy - box[3]) * S, width = box[2] * S, height = box[3] * S;
+      const style = { color: color(fill.startsWith('#') ? fill : '#ffffff'),
+        borderColor: color(stroke.startsWith('#') ? stroke : '#255a49'), borderWidth: weight * S };
+      if (node.shape === 'oval') page.drawEllipse({ x: x + width / 2, y: y + height / 2, xScale: width / 2, yScale: height / 2, ...style });
+      else page.drawRectangle({ x, y, width, height, ...style });
+    } });
+    const files = (data.attachments ?? []).filter(file => file.mindNodeId === node.id);
+    const padding = node.shape === 'oval' ? Math.min(42, node.width / 5) : 14;
+    const width = node.width - padding * 2, available = node.height - padding * 2;
+    const text = [node.text, ...files.map(file => file.name)].filter(Boolean).join('\n');
+    if (!text) continue;
+    const lines = Math.max(1, Math.floor(available / 21) - 1);
+    const title = await textImage(pdf, text.split('\n').slice(0, lines).map(line => line.slice(0, Math.floor(width / 9))).join('\n'), width, 14);
+    scene.push(imageNode(title.image, [node.x + padding, node.y + padding, width, title.height]));
+  }
+}
+
+async function addNotebookSheets(pdf, data, library) {
+  const sources = new Map(), embedded = new Set();
+  for (const mark of data.pages ?? []) {
+    const ref = mark.pdf;
+    if (ref) {
+      const file = data.attachments?.find(item => item.id === ref.fileId);
+      if (file) {
+        let source = sources.get(file.id);
+        if (!source) {
+          source = await PDFDocument.load(await (await attachmentBlob(library, file.id, file)).arrayBuffer());
+          sources.set(file.id, source);
+        }
+        if (ref.page >= 1 && ref.page <= source.getPageCount()) {
+          const [page] = await pdf.copyPages(source, [ref.page - 1]);
+          pdf.addPage(page);
+          const marks = [];
+          await addMarks(pdf, marks, mark);
+          paintPdfOverlay(page, marks, 0, 0, 1000);
+          embedded.add(file.id);
+          continue;
+        }
+      }
+    }
+    const size = mark.paperSize ?? (ref ? { width: 1000, height: ref.height * 1000 / ref.width } : null);
+    const scale = size ? W / size.width : 1;
+    const scene = [];
+    await addMarks(pdf, scene, mark, 0, 0, scale);
+    renderScene(pdf, scene, [[0, 0, W, size ? size.height * scale : H]]);
+  }
+  return embedded;
 }
 
 export async function exportNotesPdf(notes, library, progress = () => {}) {
@@ -197,11 +316,15 @@ export async function exportNotesPdf(notes, library, progress = () => {}) {
     progress(`${i + 1} / ${notes.length}: ${data.title}`);
     if (data.kind === 'board') {
       const scene = [];
-      for (const file of boardFilesWithPositions(data.attachments ?? [])) await addAttachment(pdf, scene, file, library, true);
+      for (const file of boardFilesWithPositions((data.attachments ?? []).filter(file =>
+        !data.mindNodes?.some(node => node.id === file.mindNodeId)))) await addAttachment(pdf, scene, file, library, true);
       for (const mark of data.pages ?? []) await addMarks(pdf, scene, mark);
+      await addMindNodes(pdf, scene, data);
       renderScene(pdf, scene, boardTiles(scene));
     } else {
-      if (data.kind === 'text') {
+      let embedded;
+      if (isPythonNotebook(data)) await renderPythonPdf(pdf, data);
+      else if (data.kind === 'text') {
         const scene = [], lines = String(data.body ?? '').split('\n').flatMap(line => line.match(/.{1,90}/gu) ?? ['']);
         let y = 24;
         for (let line = 0; line < Math.max(1, lines.length); line += 44) {
@@ -209,10 +332,9 @@ export async function exportNotesPdf(notes, library, progress = () => {}) {
           scene.push(imageNode(text.image, [24, y, text.width, text.height])); y += text.height;
         }
         renderScene(pdf, scene, Array.from({ length: Math.max(1, Math.ceil((y + 24) / H)) }, (_, i) => [0, i * H, W, H]));
-      } else for (const mark of data.pages ?? []) {
-        const scene = []; await addMarks(pdf, scene, mark); renderScene(pdf, scene, [[0, 0, W, H]]);
-      }
+      } else embedded = await addNotebookSheets(pdf, data, library);
       for (const file of data.attachments ?? []) {
+        if (file.pythonFile || embedded?.has(file.id)) continue;
         const scene = []; await addAttachment(pdf, scene, file, library, false);
         // Attachments are paginated independently after the notebook's own pages.
         const last = Math.max(H, ...scene.map(node => node.box[1] + node.box[3]));
@@ -244,6 +366,26 @@ export async function savePdf(bytes, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+function pdfPagePlacement(page) {
+  const crop = page.getCropBox(), rotation = ((page.getRotation().angle % 360) + 360) % 360;
+  const sideways = rotation === 90 || rotation === 270;
+  return { crop, rotation, width: sideways ? crop.height : crop.width, height: sideways ? crop.width : crop.height };
+}
+
+function paintPdfOverlay(page, scene, x, top, width) {
+  if (!scene.length) return;
+  const { crop, rotation, width: displayWidth, height: displayHeight } = pdfPagePlacement(page);
+  const height = width * displayHeight / displayWidth;
+  const factor = displayWidth / (width * S);
+  const matrix = rotation === 90 ? [0, 1, -1, 0, crop.x + crop.width, crop.y]
+    : rotation === 180 ? [-1, 0, 0, -1, crop.x + crop.width, crop.y + crop.height]
+    : rotation === 270 ? [0, -1, 1, 0, crop.x, crop.y + crop.height] : [1, 0, 0, 1, crop.x, crop.y];
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...matrix), concatTransformationMatrix(factor, 0, 0, factor, 0, 0),
+    rectangle(0, 0, displayWidth / factor, displayHeight / factor), clip(), endPath());
+  for (const node of scene) if (intersects(node.box, [x, top, width, height])) node.draw(page, x, top + height - H);
+  page.pushOperators(popGraphicsState());
+}
+
 // Homework keeps the original PDF page count, dimensions and vector content.
 // Only ink falling on this document is overlaid; board surroundings are excluded.
 export async function exportAttachmentPdf(data, file, library) {
@@ -255,20 +397,11 @@ export async function exportAttachmentPdf(data, file, library) {
   const scene = [];
   if (data.kind === 'board') for (const mark of data.pages ?? []) await addMarks(pdf, scene, mark);
   for (const [index, page] of pdf.getPages().entries()) {
-    const crop = page.getCropBox(), rotation = ((page.getRotation().angle % 360) + 360) % 360;
-    const sideways = rotation === 90 || rotation === 270;
-    const displayWidth = sideways ? crop.height : crop.width, displayHeight = sideways ? crop.width : crop.height;
-    const height = width * displayHeight / displayWidth;
+    const placement = pdfPagePlacement(page);
+    const height = width * placement.height / placement.width;
     const marks = [];
     await addMarks(pdf, marks, file.marks?.['page-' + (index + 1)], x, top, width / 1000);
-    const factor = displayWidth / (width * S);
-    const matrix = rotation === 90 ? [0, 1, -1, 0, crop.x + crop.width, crop.y]
-      : rotation === 180 ? [-1, 0, 0, -1, crop.x + crop.width, crop.y + crop.height]
-      : rotation === 270 ? [0, -1, 1, 0, crop.x, crop.y + crop.height] : [1, 0, 0, 1, crop.x, crop.y];
-    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...matrix), concatTransformationMatrix(factor, 0, 0, factor, 0, 0),
-      rectangle(0, 0, displayWidth / factor, displayHeight / factor), clip(), endPath());
-    for (const node of [...scene, ...marks]) if (intersects(node.box, [x, top, width, height])) node.draw(page, x, top + height - H);
-    page.pushOperators(popGraphicsState());
+    paintPdfOverlay(page, [...scene, ...marks], x, top, width);
     top += height + 22;
   }
   return pdf.save();

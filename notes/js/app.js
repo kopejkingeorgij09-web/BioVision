@@ -1,23 +1,37 @@
-import { edit, list, read } from './local.js';
-import { attachmentBlob, cloudEnabled, identity, libraryId, phagiAvailable, phagiRequest, signIn, signInByCode, signOut, synchronize } from './cloud.js';
+import { list, listHeads, read, saveRecord, saveRecords, watchLibraryChanges } from './local.js';
+import { accountLabel, createAccountDialog } from './account.js';
+import { attachmentBlob, identity, libraryId, phagiAvailable, phagiRequest, synchronize, watchAccountChange } from './cloud.js';
 import { resetPhagiSync, syncPhagi } from './phagi.js';
-import { createSurface } from './ink.js';
-import { phagiVisible } from './phagi-policy.js';
+import { catalog, destinations, effectiveParents, subtree } from './catalog.js';
+import { createLibraryView } from './library.js';
+import { createLibraryActions, folderColors } from './library-actions.js';
+import { createWriteQueue } from './write-queue.js';
+import { createTransfer } from './transfer.js';
+import { incomingBackupFile } from './backup.js';
+import { showSyncCenter } from './sync-center.js';
+import { ensureOfflinePdf, openOfflineLibrary } from './offline-library.js';
+import { isPythonNotebook, newPythonNotebook, newPythonCell, readIpynbFile } from './python-notebook.js';
+import { pythonWorkspace } from './python-workspace.js';
+import { insertNotebookPdf, mountNotebook } from './notebook.js';
+import { mountBoard } from './board.js';
+import { readingPlace } from './reading-place.js';
+import { courseProgressPanel, rememberCourseReading, savedCourseCell } from './course-progress.js';
+import { $, choose, labelled, message, report, select } from './ui.js';
 import { clipboardFiles, readClipboardFiles } from './clipboard.js';
-import { boardFilesWithPositions, boardFileWidth, describeFile, mountBoardFile, openMedia, pdfBase, pdfSearchPages } from './media.js';
-import { button, element, textEditor } from './text.js';
-import { cloudConfig } from './config.js';
+import { boardFilesWithPositions, boardFileWidth, describeFile, openMedia } from './media.js';
+import { button, element, markdown, noteReferences, textEditor } from './text.js';
+import { cloudConfig, studentEdition } from './config.js';
 import { createPenButton, defaultPenButton } from './pen-button.js';
 import { createUtilities } from './utilities.js';
-import { boardMap } from './board-map.js';
 import { exportAttachmentPdf, exportNotesPdf, savePdf } from './pdf-export.js';
-import { handwritingLines, recognizeInk, searchText } from './note-search.js';
+import { recognizeInk, searchText } from './note-search.js';
+import { openSearchDialog } from './search-dialog.js';
 
-const $ = id => document.getElementById(id);
 const kinds = {
   folder: ['▤', 'Папка', 'Папка для конспектов'],
   pages: ['▧', 'Тетрадь', 'Страницы с вертикальной прокруткой'],
   board: ['⊞', 'Доска', 'Бесконечное поле для схем'],
+  python: ['</>', 'Python-блокнот', 'Код, данные и графики'],
   text: ['¶', 'Текстовый конспект', 'Набор с клавиатуры, формулы и ссылки'],
 };
 const layouts = { grid: 'Клетка', dots: 'Точка', lines: 'Линейка', blank: 'Чистый лист' };
@@ -27,20 +41,23 @@ const blank = () => ({ id: crypto.randomUUID(), strokes: [], texts: [] });
 const attachmentSnapshot = file => ({ ...file, marks: { ...file.marks }, ...(file.boardPosition ? { boardPosition: { ...file.boardPosition } } : {}) });
 const preferenceKey = 'biovision-notes-pen';
 const themes = { system: 'Как в системе', white: 'Белая', gray: 'Серая', warm: 'Тёплая белая', violet: 'Тёмно-фиолетовая', green: 'Тёмно-зелёная', black: 'Чёрная' };
-const appVersion = { name: '0.8.1', code: 13 };
+const appVersion = { name: '1.1.0', code: 15 };
 const releaseBase = cloudConfig.url + '/storage/v1/object/public/notes-releases/';
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
-const existingPrefs = JSON.parse(localStorage.getItem(preferenceKey) ?? '{}');
-const accountLabel = () => identity()?.app_metadata?.notes_access_code ? 'Аккаунт по коду' : identity()?.email ?? 'Войти';
+let existingPrefs = {};
+try { existingPrefs = JSON.parse(localStorage.getItem(preferenceKey)) || {}; } catch { /* Use defaults for unreadable preferences. */ }
+
 const prefs = {
   tool: 'pen', color: matchMedia('(prefers-color-scheme: dark)').matches ? '#eee9ff' : '#28223c',
-  width: 3, textPt: 12, finger: false, theme: 'system', holdShapes: true,
+  width: 3, textPt: 12, finger: studentEdition, theme: 'system', holdShapes: true,
   autoColor: !existingPrefs.color || ['#28223c', '#eee9ff'].includes(existingPrefs.color),
   ...existingPrefs,
   penButtonsVersion: 2,
 };
 if (!existingPrefs.penButtonsVersion && prefs.tool === 'lasso') prefs.tool = 'pen';
 let scope = libraryId();
+let accountGeneration = 0;
+let loadingLibrary = false;
 let items = [];
 let current;
 let folder = null;
@@ -49,21 +66,24 @@ let boardFileId = null;
 let focusBoardFile = false;
 let moreInkTools = false;
 let editor = new AbortController();
-let writes = Promise.resolve();
+let syncRequest;
+let syncError = '';
+let repeatRefresh = false;
+const contacts = new Set();
+let composing = false;
 let syncTimer;
-let syncing = false;
-let messageTimer;
 let back = [], forward = [];
 let selectedStrokes = [];
 let recognizedText;
 let shapeSelection;
 let failedWrite = false;
 let surfaces = [];
+let notebook;
+const pythonTabs = new Map();
 let selectedText;
 let documentText;
 let objectClipboard;
 let selectionHost;
-const notebookZoom = new Map();
 const tabPositions = new Map();
 let tabIds = [], tabStamp;
 let pdfPage = 1;
@@ -139,43 +159,13 @@ function sideTool(event, contactStart = false) {
   return baseTool();
 }
 
-function message(text) {
-  $('message').textContent = text;
-  clearTimeout(messageTimer);
-  messageTimer = setTimeout(() => { $('message').textContent = ''; }, 6500);
-}
-
-function report(error) { message(error.message ?? String(error)); }
-
-function choose(title, populate) {
-  const dialog = $('dialog');
-  dialog.replaceChildren(element('h2', title));
-  populate(dialog, () => dialog.close());
-  if (dialog.open) dialog.querySelector('input, select, button')?.focus();
-  else dialog.showModal();
-}
-
-function labelled(label, input) {
-  const field = element('label');
-  field.append(element('span', label), input);
-  return field;
-}
-
-function select(choices, value, label) {
-  const control = element('select');
-  for (const [id, title] of Object.entries(choices)) control.append(new Option(title, id));
-  control.value = value;
-  control.setAttribute('aria-label', label);
-  return control;
-}
-
 function applyTheme() {
   document.documentElement.dataset.theme = prefs.theme === 'system' ? (darkMode.matches ? 'violet' : 'white') : prefs.theme;
   if (prefs.autoColor) prefs.color = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();
   if ($('pen-color')) $('pen-color').value = prefs.color;
 }
 function remember() {
-  localStorage.setItem(preferenceKey, JSON.stringify(prefs));
+  try { localStorage.setItem(preferenceKey, JSON.stringify(prefs)); } catch { /* Preferences remain available in memory. */ }
   $('content').classList.toggle('finger', prefs.finger);
   const focus = Boolean(current && prefs.focusMode);
   $('app').classList.toggle('focus-mode', focus);
@@ -213,29 +203,6 @@ async function setFullscreen(active) {
     updateFullscreen(active);
     if (active) message('Этот браузер оставляет свою панель на экране.');
   }
-}
-
-function boardViewport(id, signal) {
-  const key = 'biovision-notes-board-view:' + scope + ':' + id;
-  let initialView, pending, timer;
-  try {
-    const view = JSON.parse(localStorage.getItem(key));
-    if (view && [view.x, view.y, view.zoom].every(Number.isFinite) && view.zoom >= .15 && view.zoom <= 6) initialView = view;
-  } catch { /* Storage can be unavailable in a private session. */ }
-  function flush() {
-    clearTimeout(timer);
-    timer = undefined;
-    if (!pending) return;
-    try { localStorage.setItem(key, JSON.stringify(pending)); } catch { /* The board remains usable. */ }
-    pending = undefined;
-  }
-  signal.addEventListener('abort', flush, { once: true });
-  window.addEventListener('pagehide', flush, { signal });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }, { signal });
-  return { initialView, onViewChange(view) {
-    pending = view;
-    timer ??= setTimeout(flush, 180);
-  } };
 }
 
 function numberControl(id, title, value, min, max, step, change) {
@@ -296,44 +263,61 @@ function schedule(delay = 1200) {
   if (identity() && navigator.onLine) syncTimer = setTimeout(runSync, delay);
 }
 
-function queue(work) {
-  const pending = writes.catch(() => {}).then(work);
-  writes = pending;
-  $('sync').textContent = 'Сохраняется на устройстве…';
-  pending.then(() => {
-    failedWrite = false;
-    $('sync').textContent = identity() ? 'Сохранено локально' : 'Сохранено на устройстве';
-    schedule();
-  }, error => {
-    failedWrite = true;
-    $('sync').textContent = 'Ошибка локального сохранения';
+const writer = createWriteQueue((status, error) => {
+  failedWrite = status === 'failed';
+  const badge = $('sync');
+  if (failedWrite) {
+    badge.textContent = 'Ошибка сохранения · повторить';
     report(error);
-  });
-  return pending;
+  } else if (status === 'writing') {
+    badge.textContent = 'Сохранение…';
+  } else {
+    badge.textContent = identity() ? 'Сохранено локально' : 'Сохранено на устройстве';
+    schedule();
+  }
+});
+
+function nextRecord(item, data) {
+  return { ...item, library: scope, data, modified: Date.now(), deleted: false,
+    operation: crypto.randomUUID(), pending: scope !== 'local' };
 }
 
-function save(data, { deleted = false, file, item = current } = {}) {
-  const owner = scope;
-  // Editor states are immutable. Share completed strokes with undo history;
-  // IndexedDB makes the durable copy when its transaction is written.
-  const snapshot = data;
-  const operation = crypto.randomUUID();
-  const modified = Date.now();
-  const local = { ...item, data: snapshot, deleted, modified, operation, pending: owner !== 'local' };
-  if (current?.id === local.id) current = local;
-  const index = items.findIndex(entry => entry.id === local.id);
-  if (index < 0) items.push(local);
-  else items[index] = local;
-  return queue(() => edit(owner, item.id, existing => ({
-    ...local, revision: existing?.revision ?? 0,
-  }), file));
+function replaceRecord(next) {
+  const index = items.findIndex(entry => entry.id === next.id);
+  if (index === -1) items.push(next);
+  else items[index] = next;
+  if (current?.id === next.id) current = next;
+  if (current?.data.notebookMetadata?.polyaMap && !coursePanelFrame) {
+    coursePanelFrame = requestAnimationFrame(() => { coursePanelFrame = 0; refreshCoursePanel(); });
+  }
+}
+
+function save(data, { file, item = current } = {}) {
+  const next = nextRecord(item, data);
+  replaceRecord(next);
+  return writer.add(async () => {
+    const saved = await saveRecord(item, next, file);
+    const head = items.find(entry => entry.id === next.id);
+    if (scope === next.library && head?.operation === next.operation) {
+      if (saved.operation !== next.operation) requestRefresh();
+      else replaceRecord(saved);
+    }
+    return saved;
+  });
+}
+
+async function batch(records, transform) {
+  const changes = records.map(base => ({ base, next: nextRecord(base, transform(base.data)) }));
+  if (!changes.length) return;
+  await writer.add(() => saveRecords(changes));
 }
 
 function mutate(data, history = true, file) {
   if (!current) return;
   if (history) { back.push(current.data); if (back.length > 40) back.shift(); forward = []; }
-  save(data, { file });
+  const committed = save(data, { file });
   updateUndo();
+  return committed;
 }
 
 function history(redo = false) {
@@ -342,15 +326,27 @@ function history(redo = false) {
   target.push(current.data);
   const field = document.activeElement;
   const id = field?.dataset.textId;
+  const mindId = field?.dataset.mindEditor;
   const textDocument = field?.matches('.text-note textarea');
   const cursor = field?.selectionStart;
   const scrollTop = $('content').scrollTop;
-  save(source.pop());
+  const snapshot = { ...source.pop() };
+  for (const key of ['parent', 'favorite', 'tags', 'resume', 'trashedAt', 'phagi']) {
+    if (Object.hasOwn(current.data, key)) snapshot[key] = current.data[key];
+    else delete snapshot[key];
+  }
+  save(snapshot);
+  if (isPythonNotebook(snapshot) && pythonTabs.has(current.id) && !attachmentId) {
+    pythonTabs.get(current.id).editor.refresh();
+    updateUndo();
+    return;
+  }
   render();
   $('content').scrollTop = scrollTop;
   const focused = id ? $('content').querySelector('[data-text-id="' + id + '"]')
-    : textDocument ? $('content').querySelector('.text-note textarea') : null;
-  if (focused) { focused.focus(); focused.setSelectionRange(cursor, cursor); }
+    : mindId ? $('content').querySelector('[data-mind-editor="' + CSS.escape(mindId) + '"]')
+      : textDocument ? $('content').querySelector('.text-note textarea') : null;
+  if (focused) { focused.focus({ preventScroll: true }); focused.setSelectionRange?.(cursor, cursor); }
 }
 
 function updateUndo() {
@@ -358,55 +354,25 @@ function updateUndo() {
   if ($('redo')) $('redo').disabled = !forward.length;
 }
 
-function visible() { return items.filter(phagiVisible); }
-
-const folderColors = { violet: 'Сиреневый', blue: 'Голубой', green: 'Зелёный', gold: 'Янтарный', rose: 'Розовый' };
-
-function libraryItems() {
-  return visible().sort((a, b) => a.data.title.localeCompare(b.data.title, 'ru', { numeric: true }));
-}
-
-function folderPath(id, records = libraryItems()) {
-  const path = [];
-  const seen = new Set();
-  while (id && !seen.has(id)) {
-    seen.add(id);
-    const entry = records.find(item => item.id === id && item.data.kind === 'folder');
-    if (!entry) break;
-    path.unshift(entry);
-    id = entry.data.parent;
-  }
-  return path;
-}
-
-function inFolder(records, id) {
-  const parents = new Set(records.filter(item => item.data.kind === 'folder').map(item => item.id));
-  return records.filter(item => (parents.has(item.data.parent) ? item.data.parent : null) === id);
-}
-
-function renderLibrary() {
-  const nav = $('tree');
-  const records = libraryItems();
-  nav.replaceChildren();
-  function row(item, depth = 0) {
-    const link = button(item ? kinds[item.data.kind][0] + '  ' + item.data.title : '⌂  Библиотека', () => open(item?.id));
-    link.className = 'library-link';
-    link.style.setProperty('--depth', depth);
-    if (item) link.title = item.data.title;
-    if (current?.id === item?.id && current || !current && (item?.id ?? null) === folder) link.setAttribute('aria-current', 'page');
-    nav.append(link);
-  }
-  row(null);
-  const expanded = new Set(folderPath(folder, records).map(item => item.id));
-  function branch(parent, depth) {
-    for (const item of inFolder(records, parent).filter(item => item.data.kind === 'folder')) {
-      row(item, depth);
-      if (expanded.delete(item.id)) branch(item.id, depth + 1);
-    }
-  }
-  branch(null, 0);
-  if (current) row(current);
-}
+const visible = () => catalog(items).active;
+const actions = createLibraryActions({
+  state: () => ({ ...catalog(items), scope }), batch, refresh: () => refreshRecords(true),
+});
+const transfer = createTransfer({
+  getScope: () => scope, titleOf: id => visible().find(item => item.id === id)?.data.title,
+  settle: writer.flush, refresh: () => refreshRecords(true), queue: writer.add,
+});
+const account = createAccountDialog({ changeAccount, settle: writer.flush, syncCenter, offerLocalCopy: transfer.offerLocalCopy });
+const libraryView = createLibraryView({
+  content: $('content'), tree: $('tree'), open, create: createDialog, more, remember,
+  getState() {
+    const { active, trash } = catalog(items);
+    return { records: active, trashed: trash, folder, current, scope, prefs };
+  },
+  ...actions, backup: transfer.transfers, importFolder: studentEdition ? transfer.importFolder : undefined, resume: item => open(item.id, { target: item.data.resume?.target }),
+});
+function renderLibrary() { libraryView.sidebar(); }
+function welcome() { libraryView.workspace(); }
 
 async function preload(item, owner) {
   if (!identity() || !navigator.onLine) return;
@@ -415,10 +381,7 @@ async function preload(item, owner) {
     try {
       await attachmentBlob(owner, file.id, file);
       if (file.mime === 'application/pdf') {
-        const cache = await caches.open('biovision-notes-assets-v1');
-        await Promise.all(['pdf.mjs', 'pdf.worker.mjs'].map(async path => {
-          if (!await cache.match(pdfBase + path)) await cache.add(pdfBase + path);
-        }));
+        await ensureOfflinePdf();
       }
     } catch (error) {
       if (!await read('files', owner, file.id)) message('Не удалось сохранить для офлайн: ' + file.name);
@@ -441,6 +404,10 @@ function renderTabs() {
   const nav = $('note-tabs');
   const byId = new Map(visible().filter(item => item.data.kind !== 'folder').map(item => [item.id, item]));
   tabIds = tabIds.filter(id => byId.has(id));
+  for (const [id, session] of pythonTabs) if (!tabIds.includes(id) || !isPythonNotebook(byId.get(id)?.data)) {
+    session.close();
+    pythonTabs.delete(id);
+  }
   const stamp = JSON.stringify([scope, current?.id, ...tabIds.map(id => [id, byId.get(id).data.title])]);
   if (tabStamp === stamp) return;
   tabStamp = stamp;
@@ -449,7 +416,7 @@ function renderTabs() {
   for (const id of tabIds) {
     const item = byId.get(id), active = id === current?.id;
     const tab = element('div', undefined, 'note-tab');
-    const pick = button(kinds[item.data.kind][0] + ' ' + item.data.title, () => open(id));
+    const pick = button(kinds[isPythonNotebook(item.data) ? 'python' : item.data.kind][0] + ' ' + item.data.title, () => open(id));
     pick.title = item.data.title;
     if (active) pick.setAttribute('aria-current', 'page');
     const dismiss = button('×', () => closeTab(id));
@@ -460,6 +427,7 @@ function renderTabs() {
       nav.scrollLeft = tab.offsetLeft - 8;
     }
   }
+  if (loadingLibrary) return;
   try { localStorage.setItem(tabsKey(), JSON.stringify({ ids: tabIds, active: current?.id ?? null })); } catch { /* Tabs still work in memory. */ }
 }
 
@@ -472,16 +440,42 @@ function closeTab(id) {
   $('note-tabs').querySelector('[aria-current]')?.focus({ preventScroll: true });
 }
 
+let coursePanelFrame = 0;
+function rememberCoursePosition() {
+  if (current && !attachmentId) rememberCourseReading(scope, current, $('content'), pythonTabs.get(current.id)?.editor.selection());
+}
+
+let courseScrollTimer = 0;
+$('content').addEventListener('scroll', () => {
+  if (!current?.data.notebookMetadata?.polyaUnitId && !current?.data.notebookMetadata?.polyaUniversityWork) return;
+  if (courseScrollTimer) return;
+  const note = current.id, owner = scope;
+  courseScrollTimer = setTimeout(() => {
+    courseScrollTimer = 0;
+    if (scope === owner && current?.id === note) rememberCourseReading(scope, current, $('content'), null);
+  }, 250);
+}, { passive: true });
+
 function open(id, { replace = false, target } = {}) {
-  const item = visible().find(entry => entry.id === id);
-  if (id && !item) { message('Заметка не найдена на этом устройстве'); return; }
+  const records = visible();
+  const item = records.find(entry => entry.id === id);
+  if (id && !item) {
+    message('Заметка не найдена на этом устройстве');
+    if (replace) open(null, { replace: true });
+    return;
+  }
   if (current && item?.id === current.id && !target && !replace) return;
-  if (current) tabPositions.set(current.id, { attachmentId, boardFileId, pdfPage, back, forward,
+  if (current && current.id !== item?.id) {
+    clearTimeout(courseScrollTimer); courseScrollTimer = 0;
+    rememberCoursePosition();
+  }
+  if (current) tabPositions.set(current.id, { operation: current.operation, attachmentId, boardFileId, pdfPage, back, forward,
     scroll: [$('content').scrollLeft, $('content').scrollTop] });
   if (item?.data.kind === 'folder') { folder = item.id; current = null; }
-  else { current = item; folder = item?.data.parent ?? null; }
+  else { current = item; folder = item ? effectiveParents(records).get(item.id) : null; }
   if (current && !tabIds.includes(current.id)) tabIds.push(current.id);
   const previous = current ? tabPositions.get(current.id) : undefined;
+  if (previous && previous.operation !== current.operation) { previous.back = []; previous.forward = []; }
   attachmentId = target ? target.file ?? null : previous?.attachmentId ?? null;
   boardFileId = target ? target.file ?? null : previous?.boardFileId ?? null;
   pdfPage = target?.pdfPage ?? previous?.pdfPage ?? 1;
@@ -495,25 +489,34 @@ function open(id, { replace = false, target } = {}) {
   render();
   if (target) revealSearchResult(target);
   else if (previous?.scroll) $('content').scrollTo(...previous.scroll);
+  else if (replace) {
+    const cell = savedCourseCell(scope, current);
+    if (cell) revealSearchResult({ cell, read: true });
+  }
   if (item) void preload(item, scope);
 }
 
-async function create(kind, title, paper, color) {
+async function create(kind, title, paper, color, imported) {
+  if (studentEdition && kind === 'python') return;
   const item = { id: crypto.randomUUID(), library: scope, revision: 0 };
-  const data = { kind, title, parent: folder, paper };
+  const data = kind === 'python' ? { ...(imported || newPythonNotebook()), title, parent: folder }
+    : { kind, title, parent: folder, paper };
   if (kind === 'pages' || kind === 'board') data.pages = [blank()];
   if (kind === 'text') data.body = '';
   if (kind !== 'folder') data.attachments = [];
   else data.color = color;
   await save(data, { item });
+  if (scope !== item.library) return;
   open(item.id);
   if (kind === 'text') $('content').querySelector('textarea')?.focus();
 }
 
 function createDialog(defaultKind = 'pages') {
-  choose('Новая заметка или папка', (dialog, close) => {
+  if (studentEdition && defaultKind === 'python') defaultKind = 'pages';
+  choose('Новая заметка или папка', (dialog, close, signal) => {
     const form = element('form');
-    const kind = select(Object.fromEntries(Object.entries(kinds).map(([key, value]) => [key, value[1]])), defaultKind, 'Тип');
+    const available = Object.entries(kinds).filter(([key]) => !studentEdition || key !== 'python');
+    const kind = select(Object.fromEntries(available.map(([key, value]) => [key, value[1]])), defaultKind, 'Тип');
     const title = element('input');
     title.placeholder = 'Название';
     title.maxLength = 150;
@@ -522,8 +525,10 @@ function createDialog(defaultKind = 'pages') {
     const pattern = labelled('Разметка', paper);
     const color = select(folderColors, 'violet', 'Цвет папки');
     const folderColor = labelled('Цвет папки', color);
+    const importButton = button('Открыть .ipynb или .py…', () => pickPythonFile(close, signal));
     const toggle = () => {
-      pattern.hidden = kind.value === 'folder' || kind.value === 'text';
+      importButton.hidden = kind.value !== 'python';
+      pattern.hidden = !['board', 'pages'].includes(kind.value);
       folderColor.hidden = kind.value !== 'folder';
     };
     kind.addEventListener('change', toggle);
@@ -532,7 +537,7 @@ function createDialog(defaultKind = 'pages') {
     const submit = element('button', 'Создать', 'primary');
     submit.type = 'submit';
     actions.append(button('Отмена', close), submit);
-    form.append(labelled('Тип', kind), labelled('Название', title), pattern, folderColor, actions);
+    form.append(labelled('Тип', kind), labelled('Название', title), pattern, folderColor, importButton, actions);
     form.onsubmit = async event => {
       event.preventDefault();
       if (!title.value.trim()) return;
@@ -545,93 +550,216 @@ function createDialog(defaultKind = 'pages') {
   });
 }
 
-function welcome() {
-  const records = libraryItems();
-  const path = folderPath(folder, records);
-  const currentFolder = path.at(-1);
-  const section = element('section', undefined, 'library-view');
-  const breadcrumbs = element('nav', undefined, 'library-path');
-  breadcrumbs.setAttribute('aria-label', 'Путь к папке');
-  breadcrumbs.append(button('Библиотека', () => open(null)));
-  for (const entry of path) {
-    breadcrumbs.append(element('span', '›', 'muted'), button(entry.data.title, () => open(entry.id)));
-  }
-  breadcrumbs.lastElementChild.setAttribute('aria-current', 'page');
-  const title = element('div', undefined, 'library-title');
-  title.append(element('h1', currentFolder?.data.title ?? 'Мои заметки'));
-  const actions = element('div', undefined, 'library-actions');
-  actions.append(button('Новая папка', () => createDialog('folder')),
-    button('Новая заметка', () => createDialog(), 'primary'));
-  if (currentFolder) actions.append(button('Действия с папкой', () => more(currentFolder)));
-  title.append(actions);
-  section.append(breadcrumbs, title);
+function pickPythonFile(onImported, signal) {
+  const owner = scope, generation = accountGeneration, parent = folder, initialNote = current?.id;
+  const stillHere = () => !signal?.aborted && owner === scope && generation === accountGeneration &&
+    folder === parent && current?.id === initialNote;
+  const picker = element('input');
+  picker.type = 'file';
+  picker.accept = '.ipynb,.py,application/x-ipynb+json,text/x-python,application/json,application/octet-stream';
+  picker.onchange = async () => {
+    const [file] = picker.files;
+    if (!file || !stillHere()) return;
+    try {
+      if (file.size > 50 * 1024 * 1024) throw new Error('Файл больше 50 МиБ');
+      const data = /\.py$/i.test(file.name)
+        ? { ...newPythonNotebook(), cells: [newPythonCell('code', await file.text())] }
+        : await readIpynbFile(file);
+      if (!stillHere()) return;
+      const title = file.name.replace(/\.(ipynb|py)$/i, '').slice(0, 150) || 'Python-блокнот';
+      await create('python', title, undefined, undefined, data);
+      onImported?.();
+    } catch (error) { report(error); }
+  };
+  picker.click();
+}
 
-  const controls = element('div', undefined, 'library-actions library-view-options');
-  const mode = select({ grid: 'Плитки', list: 'Список' }, prefs.libraryLayout ?? 'grid', 'Вид библиотеки');
-  mode.onchange = () => { prefs.libraryLayout = mode.value; remember(); welcome(); $('content').querySelector('[aria-label="Вид библиотеки"]').focus(); };
-  controls.append(labelled('Вид', mode));
-  section.append(controls);
-  const entries = inFolder(records, currentFolder?.id ?? null);
-  for (const [label, group] of [
-    ['Папки', entries.filter(item => item.data.kind === 'folder')],
-    ['Заметки', entries.filter(item => item.data.kind !== 'folder')],
-  ]) {
-    if (!group.length) continue;
-    section.append(element('h2', label));
-    const cards = element('div', undefined, 'library-items ' + (prefs.libraryLayout === 'list' ? 'library-list' : ''));
-    for (const item of group) {
-      const card = element('article', undefined, 'library-card');
-      const itemKind = item.data.kind;
-      const openItem = button('', () => open(item.id));
-      openItem.className = 'library-card-open';
-      openItem.setAttribute('aria-label', item.data.title);
-      const icon = element('span', itemKind === 'folder' ? '' : kinds[itemKind][0], 'library-item-icon');
-      icon.setAttribute('aria-hidden', 'true');
-      icon.dataset.color = itemKind === 'folder' ? item.data.color ?? 'violet' : 'note';
-      const info = element('span', undefined, 'library-item-text');
-      const childCount = itemKind === 'folder' ? inFolder(records, item.id).length : 0;
-      info.append(element('strong', item.data.title), element('small', itemKind === 'folder' ? 'Объектов · ' + childCount : kinds[itemKind][1], 'muted'));
-      openItem.append(icon, info);
-      const actions = button('⋯', () => more(item));
-      actions.className = 'library-card-menu';
-      actions.setAttribute('aria-label', 'Действия с «' + item.data.title + '»');
-      card.append(openItem, actions);
-      cards.append(card);
-    }
-    section.append(cards);
+function refreshCoursePanel() {
+  const root = $('content');
+  const previous = root.querySelector(':scope > .course-progress');
+  if (attachmentId || !current?.data.notebookMetadata?.polyaMap) { previous?.remove(); return; }
+  const panel = courseProgressPanel(current, visible(), scope, (id, cell) => open(id, { target: { cell, read: true } }));
+  if (previous && panel) previous.replaceWith(panel);
+  else if (panel) root.prepend(panel);
+  else previous?.remove();
+}
+
+function displayPython(root) {
+  const id = current.id, owner = scope;
+  let mounted = pythonTabs.get(id);
+  if (!mounted) {
+    const getItem = () => scope === owner && items.find(row => row.id === id);
+    const update = (patch, history = true, file) => {
+      const item = getItem();
+      if (!item || !pythonTabs.has(id) || item.data.trashedAt || item.deleted) return;
+      const data = { ...item.data, ...patch };
+      if (current?.id === id) return mutate(data, history, file);
+      return save(data, { item, file });
+    };
+    mounted = pythonWorkspace({ getItem, update, importNotebook: () => pickPythonFile(), openNote: open,
+      readAttachment: (key, file, signal) => attachmentBlob(owner, key, file, { signal }), askLink: askWebLink });
+    pythonTabs.set(id, mounted);
   }
-  if (!entries.length) section.append(element('p', 'Здесь пока пусто. Создай заметку или папку.', 'library-empty muted'));
-  const previous = $('content').querySelector('.library-view');
-  if (previous) previous.replaceWith(section);
-  else $('content').append(section);
+  root.append(mounted.root);
+  mounted.editor.refresh();
+  refreshCoursePanel();
 }
 
 function fileBar() {
   const bar = element('div', undefined, 'attachments');
   for (const item of current.data.attachments ?? []) {
+    if (item.pythonFile && !studentEdition) continue;
     const control = button(item.name, () => { attachmentId = item.id; pdfPage = 1; render(); });
+    control.dataset.attachment = item.id;
     control.setAttribute('aria-pressed', String(item.id === attachmentId));
     bar.append(control);
   }
   return bar;
 }
 
-function insertLink(editor) {
-  choose('Ссылка на заметку', (dialog, close) => {
-    const controls = element('div', undefined, 'dialog-actions');
-    const choices = Object.fromEntries(visible().filter(item => item.id !== current.id && item.data.kind !== 'folder').map(item => [item.id, item.data.title]));
-    const target = select(choices, Object.keys(choices)[0], 'Заметка');
-    if (!Object.keys(choices).length) dialog.append(element('p', 'Создай ещё одну заметку, чтобы вставить ссылку.'));
-    else {
-      dialog.append(target);
-      controls.append(button('Вставить', () => {
-        close();
-        editor.insert('[[' + target.value + '|' + choices[target.value].replace(/[\]|\n]/g, ' ') + ']]');
-      }, 'primary'));
+function manageAttachments(note) {
+  choose('Вложения', (dialog, close) => {
+    const files = note.data.attachments?.filter(file => studentEdition || !file.pythonFile) ?? [];
+    for (const file of files) {
+      const row = element('div', undefined, 'attachment-management-row');
+      row.append(element('span', file.name), button('Удалить', () => confirmAttachmentRemoval(note, file)));
+      dialog.append(row);
     }
-    controls.append(button('Закрыть', close));
-    dialog.append(controls);
+    dialog.append(button('Закрыть', close));
   });
+}
+
+function confirmAttachmentRemoval(note, file) {
+  const owner = scope;
+  choose('Удалить вложение?', (dialog, close, signal) => {
+    const cancel = button('Отмена', close);
+    const remove = button('Удалить', async () => {
+      const latest = items.find(row => row.id === note.id && !row.deleted);
+      if (scope !== owner || !latest || remove.disabled) return;
+      const previous = latest.data.attachments ?? [];
+      const attachments = previous.filter(entry => entry.id !== file.id);
+      if (attachments.length === previous.length) { close(); return; }
+      remove.disabled = cancel.disabled = true;
+      try {
+        const data = { ...latest.data, attachments };
+        if (data.kind === 'pages') data.pages = data.pages.map(page => {
+          if (page.pdf?.fileId !== file.id) return page;
+          const { pdf, ...marks } = page;
+          return { ...marks, paperSize: { width: 1000, height: pdf.height * 1000 / pdf.width } };
+        });
+        if (current?.id === latest.id) await mutate(data);
+        else await save(data, { item: latest });
+        if (scope !== owner) return;
+        if (!signal.aborted) close();
+        if (current?.id === latest.id) {
+          if (attachmentId === file.id) { attachmentId = null; pdfPage = 1; }
+          if (boardFileId === file.id) boardFileId = null;
+          render();
+        }
+        message('Вложение удалено.');
+      } catch (error) { report(error); }
+      finally { remove.disabled = cancel.disabled = false; }
+    });
+    dialog.addEventListener('cancel', event => { if (remove.disabled) event.preventDefault(); }, { signal });
+    dialog.append(element('p', file.name));
+    if (note.data.pages?.some(page => page.pdf?.fileId === file.id)) {
+      dialog.append(element('p', 'Фон PDF исчезнет. Рисунки и пометки останутся на листах.', 'muted'));
+    }
+    dialog.append(remove, cancel);
+  });
+}
+
+function notePicker(title, records, onPick) {
+  const active = visible();
+  const folders = new Map(active.filter(item => item.data.kind === 'folder').map(item => [item.id, item]));
+  const parents = effectiveParents(active);
+  const paths = new Map();
+  function location(parent) {
+    if (paths.has(parent)) return paths.get(parent);
+    const trail = [];
+    let folder = folders.get(parent);
+    while (folder) {
+      trail.unshift(folder.data.title);
+      folder = folders.get(parents.get(folder.id));
+    }
+    const label = trail.join(' › ') || 'Моя библиотека';
+    paths.set(parent, label);
+    return label;
+  }
+  choose(title, (dialog, close) => {
+    const search = element('input');
+    search.type = 'search';
+    search.setAttribute('aria-label', 'Название заметки или папки');
+    search.placeholder = 'Название заметки или папки';
+    const list = element('div', undefined, 'search-results');
+    const options = records.map(item => {
+      const folder = location(parents.get(item.id));
+      return { item, folder, terms: searchText(item.data.title + ' ' + folder) };
+    });
+    let limit = 60;
+    function draw() {
+      const query = searchText(search.value);
+      const matches = options.filter(option => option.terms.includes(query));
+      const choices = matches.slice(0, limit).map(({ item, folder }) => {
+        const control = button('', () => { close(); onPick(item); });
+        control.append(element('strong', item.data.title), element('small', folder, 'muted'));
+        return control;
+      });
+      if (matches.length > limit) choices.push(button('Показать ещё', () => { limit += 60; draw(); }));
+      list.replaceChildren(...choices);
+      if (!matches.length) list.append(element('p', 'Заметок с таким названием нет.'));
+    }
+    search.oninput = () => { limit = 60; draw(); };
+    search.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) list.querySelector('button')?.click(); };
+    draw();
+    dialog.append(search, list, button('Закрыть', close));
+  });
+}
+
+function askWebLink(apply) {
+  choose('Добавить ссылку', (dialog, close) => {
+    const form = element('form');
+    const address = element('input');
+    address.type = 'url';
+    address.required = true;
+    address.placeholder = 'https://example.org';
+    const submit = element('button', 'Вставить ссылку', 'primary');
+    submit.type = 'submit';
+    const actions = element('div', undefined, 'dialog-actions');
+    actions.append(button('Отмена', close), submit);
+    form.append(labelled('Адрес ссылки', address), actions);
+    form.onsubmit = event => {
+      event.preventDefault();
+      address.setCustomValidity('');
+      if (!apply(address.value)) {
+        address.setCustomValidity('Укажи адрес, начинающийся с https:// или http://');
+        address.reportValidity();
+        return;
+      }
+      close();
+    };
+    address.oninput = () => address.setCustomValidity('');
+    dialog.append(form);
+  });
+}
+
+function insertLink(editor) {
+  const notes = visible().filter(item => item.id !== current.id && item.data.kind !== 'folder');
+  if (!notes.length) return message('Создай ещё одну заметку, чтобы вставить ссылку.');
+  notePicker('Ссылка на заметку', notes, item => {
+    editor.insert('[[' + item.id + '|' + item.data.title.replace(/[\]|\n]/g, ' ') + ']]');
+  });
+}
+
+function showReferences(item) {
+  const notes = visible().filter(({ data }) => isPythonNotebook(data)
+    ? data.cells.some(cell => cell.cell_type === 'markdown' && noteReferences(cell.source).has(item.id))
+    : data.kind === 'text' && noteReferences(data.body).has(item.id));
+  if (!notes.length) return choose('Ссылки на эту заметку', (dialog, close) => {
+    dialog.append(element('p', 'Пока ссылок нет. В текстовом конспекте нажми «Ссылка» и выбери эту заметку.'),
+      button('Закрыть', close));
+  });
+  notePicker('Ссылки на эту заметку', notes, record => open(record.id));
 }
 
 function recognition() {
@@ -655,148 +783,24 @@ function recognition() {
 }
 
 function searchLibrary() {
-  choose('Поиск по заметкам', (dialog, close) => {
-    const owner = scope;
-    const field = element('input');
-    field.type = 'search'; field.placeholder = 'Слово или фраза'; field.setAttribute('aria-label', 'Запрос');
-    const state = element('p', 'Поиск по печатному тексту, PDF и распознанной рукописи.', 'muted');
-    const indexState = element('p', '', 'muted');
-    const results = element('div', undefined, 'search-results');
-    const indexControls = element('div', undefined, 'search-index');
-    const language = select({ ru: 'Русский', en: 'English' }, prefs.inkLanguage ?? 'ru', 'Язык распознавания');
-    language.onchange = () => { prefs.inkLanguage = language.value; remember(); };
-    let generation = 0, debounce;
-    let returnQuery;
-    const records = () => visible().filter(item => item.data.kind !== 'folder');
-    const openSearch = () => scope === owner && field.isConnected && dialog.open;
-
-    function result(item, text, source, target = {}, entry) {
-      const query = searchText(field.value);
-      const start = searchText(text).indexOf(query);
-      if (start < 0 || results.childElementCount >= 100) return;
-      const row = element('div', undefined, 'search-result');
-      const jump = button('', () => { close(); open(item.id, { target: { ...target, query } }); });
-      const snippet = text.slice(Math.max(0, start - 28), Math.min(text.length, start + query.length + 70));
-      jump.append(element('strong', item.data.title + ' · ' + source), element('small', snippet, 'muted'));
-      row.append(jump);
-      if (entry) row.append(button('Исправить', () => {
-        returnQuery = field.value;
-        choose('Исправить распознанный текст', (dialog, closeCorrection) => {
-          const form = element('form'), edit = element('input'), submit = element('button', 'Сохранить', 'primary');
-          edit.value = entry.text; submit.type = 'submit';
-          form.append(labelled('Текст рукописи', edit), submit, button('Отмена', () => { closeCorrection(); searchLibraryWith(returnQuery); }));
-          form.onsubmit = async event => {
-            event.preventDefault();
-            const latest = items.find(record => record.id === item.id && !record.deleted);
-            if (!latest) return;
-            try {
-              await save({ ...latest.data, handwriting: (latest.data.handwriting ?? []).map(line =>
-                line.key === entry.key ? { ...line, text: edit.value.trim(), corrected: true } : line) }, { item: latest });
-              closeCorrection(); searchLibraryWith(returnQuery);
-            } catch (error) { report(error); }
-          };
-          dialog.append(form);
-        });
-      }));
-      results.append(row);
-    }
-
-    async function search() {
-      if (!openSearch()) return;
-      const mine = ++generation, query = searchText(field.value);
-      results.replaceChildren();
-      if (!query) { state.textContent = 'Введи слово или фразу.'; return; }
-      const list = records(), pdfs = [];
-      for (const item of list) {
-        const { data } = item;
-        result(item, data.title, 'Название');
-        if (data.body) result(item, data.body, 'Текст', { text: true });
-        for (const [i, page] of (data.pages ?? []).entries()) {
-          const source = data.kind === 'board' ? 'Доска' : 'Страница ' + (i + 1);
-          for (const text of page.texts ?? []) result(item, text.text, source, { page: page.id, x: text.x, y: text.y, field: text.id });
-          const valid = (data.handwriting ?? []).filter(entry => entry.page === page.id);
-          if (valid.length) {
-            const lines = new Map(handwritingLines(page).map(line => [line.key, line]));
-            for (const entry of valid) {
-              const line = lines.get(entry.key);
-              if (line) result(item, entry.text, source + ' · рукопись', { page: line.page, x: line.x, y: line.y }, entry);
-            }
-          }
-        }
-        for (const bookmark of data.bookmarks ?? []) result(item, bookmark.label, 'Закладка', bookmark);
-        for (const file of data.attachments ?? []) {
-          result(item, file.name, 'Вложение', { file: file.id });
-          if (file.mime === 'application/pdf') pdfs.push([item, file]);
-        }
-      }
-      const live = () => mine === generation && openSearch();
-      let unavailable = 0, scans = 0;
-      if (pdfs.length) state.textContent = 'Ищу в текстовом слое PDF…';
-      for (let i = 0; i < pdfs.length && live(); i += 3) {
-        await Promise.all(pdfs.slice(i, i + 3).map(async ([item, file]) => {
-          try {
-            const pages = await pdfSearchPages(owner, file.id);
-            if (!live()) return;
-            if (!pages.some(Boolean)) scans++;
-            pages.forEach((text, index) => result(item, text, file.name + ' · стр. ' + (index + 1), { file: file.id, pdfPage: index + 1 }));
-          } catch { unavailable++; }
-        }));
-      }
-      if (live()) state.textContent = (results.childElementCount ? 'Найдено: ' + results.childElementCount : 'Ничего не найдено') +
-        (scans ? ' · PDF без текстового слоя: ' + scans : '') + (unavailable ? ' · Недоступно PDF: ' + unavailable : '');
-    }
-
-    const index = button('Распознать рукопись', async () => {
-      const lang = language.value;
-      index.disabled = language.disabled = true;
-      let completed = 0, processed = 0;
-      const work = records().filter(item => item.data.pages?.some(page => page.strokes?.length));
-      try {
-        for (const item of work) {
-          if (!openSearch()) break;
-          const saved = new Map((item.data.handwriting ?? []).map(entry => [entry.key, entry]));
-          const entries = [];
-          const lines = item.data.pages.flatMap(handwritingLines);
-          for (const { strokes, width, height, ...line } of lines) {
-            if (!openSearch()) break;
-            const existing = saved.get(line.key);
-            if (existing?.corrected || existing?.language === lang) entries.push(existing);
-            else {
-              indexState.textContent = item.data.title + ' · распознаю строку ' + (entries.length + 1) + ' из ' + lines.length;
-              const text = await recognizeInk(strokes, lang, width, height);
-              entries.push({ ...line, text, language: lang });
-              processed++;
-            }
-          }
-          const latest = items.find(entry => entry.id === item.id && !entry.deleted);
-          if (!openSearch()) break;
-          if (latest?.operation === item.operation && JSON.stringify(entries) !== JSON.stringify(item.data.handwriting ?? [])) {
-            await save({ ...latest.data, handwriting: entries }, { item: latest });
-          }
-          completed++;
-        }
-        indexState.textContent = 'Заметок проверено: ' + completed + ' · Новых строк: ' + processed;
-        if (openSearch()) void search();
-      } catch (error) { indexState.textContent = error.message; }
-      finally { index.disabled = language.disabled = false; }
-    });
-    if (window.NotesAndroid?.recognizeIndexed) indexControls.append(language, index);
-    else indexState.textContent = 'Рукопись для поиска можно распознать в приложении на Android.';
-    field.oninput = () => { generation++; clearTimeout(debounce); debounce = setTimeout(search, 180); };
-    dialog.append(field, state, indexControls, indexState, results, button('Закрыть', close));
-    field.focus();
-  });
-}
-
-function searchLibraryWith(query) {
-  searchLibrary();
-  const field = $('dialog').querySelector('input[type=search]');
-  field.value = query;
-  field.dispatchEvent(new Event('input'));
+  openSearchDialog({ scope: () => scope, visible, getItem: id => visible().find(item => item.id === id),
+    save, open, prefs, remember });
 }
 
 function revealSearchResult(target) {
   const signal = editor.signal, root = $('content');
+  if (target.cell && current && isPythonNotebook(current.data)) {
+    if (target.read) {
+      const card = root.querySelector('[data-cell-id="' + CSS.escape(target.cell) + '"]');
+      card?.classList.add('course-progress-target');
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({ block: 'start', inline: 'nearest' });
+      return;
+    }
+    const cell = current.data.cells.find(entry => entry.id === target.cell);
+    if (cell) pythonTabs.get(current.id)?.editor.focusCell(cell.id, target.cursor ?? Math.max(0, searchText(cell.source).indexOf(target.query)));
+    return;
+  }
   const board = surfaces.find(surface => surface.host.classList.contains('board'));
   if (board && target.file) {
     const find = () => {
@@ -819,25 +823,32 @@ function revealSearchResult(target) {
   } else if (!target.file && target.page) {
     const page = root.querySelector('[data-page-id="' + CSS.escape(target.page) + '"]');
     if (page) {
+      notebook?.mount(page);
       const rect = page.getBoundingClientRect();
-      root.scrollTop += rect.top - root.getBoundingClientRect().top + (target.y ?? 0) * rect.width / 794 - 75;
+      root.scrollTop += rect.top - root.getBoundingClientRect().top + (target.y ?? 0) * rect.width / (Number(page.dataset.pageWidth) || 794) - 75;
       page.classList.add('search-landing');
     }
   }
   const field = target.text ? root.querySelector('.text-note textarea') : target.field && root.querySelector('[data-text-id="' + CSS.escape(target.field) + '"]');
   if (field) {
-    const start = searchText(field.value).indexOf(target.query);
+    if (Number.isInteger(target.cursor)) {
+      const cursor = Math.max(0, Math.min((field.value ?? field.innerText).length, target.cursor));
+      field.focus();
+      field.setSelectionRange?.(cursor, cursor);
+      return;
+    }
+    const start = searchText(field.value ?? field.innerText).indexOf(target.query);
     field.focus({ preventScroll: true });
-    if (start >= 0) field.setSelectionRange(start, start + target.query.length);
+    if (start >= 0) field.setSelectionRange?.(start, start + target.query.length);
   }
 }
 
-function inkControls(board, surface, withLayout) {
+function inkControls(board, surface, withLayout, canPan = board || withLayout) {
   const bar = $('tools'), extra = $('extra-tools');
-  if (!board && prefs.tool === 'hand') prefs.tool = 'pen';
+  if (!canPan && prefs.tool === 'hand') prefs.tool = 'pen';
   for (const key of ['pen', 'erase', 'highlight', 'lasso', 'text', 'hand', 'line', 'rect', 'ellipse']) {
     const label = tools[key];
-    if (key === 'hand' && !board) continue;
+    if (key === 'hand' && !canPan) continue;
     const control = button(label, () => {
       chooseTool(key);
       if (key === 'pen') {
@@ -923,7 +934,6 @@ function inkControls(board, surface, withLayout) {
     finger.setAttribute('aria-pressed', String(prefs.finger));
     remember();
   });
-  finger.hidden = board;
   finger.setAttribute('aria-pressed', String(prefs.finger));
   const recognize = button('Распознать', recognition);
   recognize.id = 'recognize';
@@ -934,7 +944,9 @@ function inkControls(board, surface, withLayout) {
   const paste = button('Вставить объекты', pasteObjects);
   paste.id = 'paste-objects';
   paste.disabled = !objectClipboard;
-  extra.append(editPresets, finger, recognize, straighten, paste);
+  const eraserMode = select({ stroke: 'Весь штрих', partial: 'Часть штриха', highlight: 'Только маркер' }, prefs.eraseMode ?? 'stroke', 'Режим ластика');
+  eraserMode.onchange = () => { prefs.eraseMode = eraserMode.value; remember(); };
+  extra.append(editPresets, labelled('Ластик', eraserMode), finger, recognize, straighten, paste);
   textControls(extra, prefs.textPt, true);
   const advanced = button('Дополнительно', () => {
     moreInkTools = !moreInkTools;
@@ -948,7 +960,7 @@ function inkControls(board, surface, withLayout) {
     const paper = select(layouts, current.data.paper, 'Разметка');
     paper.onchange = () => {
       mutate({ ...current.data, paper: paper.value });
-      for (const node of $('content').querySelectorAll('.page,.board')) {
+      for (const node of $('content').querySelectorAll('.page:not(.pdf-paper),.board')) {
         node.classList.remove(...Object.keys(layouts));
         node.classList.add(paper.value);
       }
@@ -965,14 +977,14 @@ function inkControls(board, surface, withLayout) {
 function selectionActions(selection) {
   const menu = $('selection-actions');
   if (!selection) { menu.hidden = true; selectionHost = undefined; return; }
-  const mode = selection.paste ? 'paste' : 'selection';
-  if (!selection.paste && !menu.hidden && menu.dataset.mode === 'paste') return;
+  const mode = selection.actions ? 'actions' : selection.paste ? 'paste' : 'selection';
+  if (mode === 'selection' && !menu.hidden && menu.dataset.mode !== 'selection') return;
   if (selectionHost !== selection.host || menu.hidden || menu.dataset.mode !== mode) {
     const previous = surfaces.find(surface => surface.host === selectionHost && surface.host !== selection.host);
     previous?.deselect();
     menu.dataset.mode = mode;
-    menu.replaceChildren(...(selection.paste ? [button('Вставить', selection.paste)] :
-      [button('Копировать', selection.copy), button('Вырезать', selection.cut), button('Дублировать', selection.duplicate), button('Удалить', selection.delete)]));
+    menu.replaceChildren(...(selection.actions?.map(([label, run]) => button(label, run)) ?? (selection.paste ? [button('Вставить', selection.paste)] :
+      [button('Копировать', selection.copy), button('Вырезать', selection.cut), button('Дублировать', selection.duplicate), button('Удалить', selection.delete)])));
     selectionHost = selection.host;
   }
   const area = $('content').getBoundingClientRect();
@@ -999,10 +1011,23 @@ function pasteObjects() {
   if (target) { chooseTool('lasso'); target.paste(objectClipboard); }
 }
 
+let mindSelection;
+let fileSelection;
+const pasteNativeText = () => window.webkit?.messageHandlers?.notesClipboardText?.postMessage(null);
+const activeMindNode = () => mindSelection?.note === current?.id && scope === mindSelection?.owner ? mindSelection.id : null;
+
+function offerMindActions(x, y, paste, branch) {
+  const host = $('content').querySelector('.board');
+  if (!host) return;
+  selectionActions(null);
+  selectionActions({ host, x, top: y - 8, bottom: y + 8, paste() { selectionActions(null); paste(); } });
+  $('selection-actions').append(button('Добавить ветку', () => { selectionActions(null); branch(); }));
+}
+
 function commonSurface() {
   return {
     settings: () => ({ ...prefs, tool: baseTool() }), signal: editor.signal,
-    sideTool,
+    sideTool, askLink: askWebLink,
     showSelection: selectionActions,
     clipboard: {
       has: () => Boolean(objectClipboard),
@@ -1012,7 +1037,7 @@ function commonSurface() {
       offer(host, x, y, paste) {
         selectionActions({ host, x, top: y - 8, bottom: y + 8, paste() {
           selectionActions(null);
-          void pasteMedia({ disabled: false });
+          void pasteMedia(null, null);
         } });
         if (objectClipboard) $('selection-actions').append(button('Вставить штрихи', () => {
           selectionActions(null); chooseTool('lasso'); paste(objectClipboard);
@@ -1040,57 +1065,9 @@ function commonSurface() {
   };
 }
 
-function notebookViewport(root, pages, id, signal) {
-  let scale = notebookZoom.get(id) ?? 1;
-  const apply = () => {
-    const base = Math.max(120, Math.min(794, root.clientWidth - 30));
-    pages.style.setProperty('--sheet-width', base * scale + 'px');
-  };
-  function setScale(value, x, y) {
-    const viewport = root.getBoundingClientRect();
-    x ??= viewport.left + viewport.width / 2;
-    y ??= viewport.top + viewport.height / 2;
-    const target = Array.from(pages.querySelectorAll('.page')).reduce((best, page) => {
-      const rect = page.getBoundingClientRect();
-      const distance = Math.max(rect.top - y, y - rect.bottom, 0);
-      return !best || distance < best.distance ? { page, rect, distance } : best;
-    }, null);
-    scale = Math.min(3, Math.max(.4, value));
-    notebookZoom.set(id, scale);
-    apply();
-    if (target) {
-      const next = target.page.getBoundingClientRect();
-      root.scrollLeft += next.left + (x - target.rect.left) * next.width / target.rect.width - x;
-      root.scrollTop += next.top + (y - target.rect.top) * next.height / target.rect.height - y;
-    }
-    update();
-  }
-  const zoomOut = button('−', () => setScale(scale / 1.2));
-  const zoomIn = button('＋', () => setScale(scale * 1.2));
-  const fit = button('По ширине', () => setScale(1));
-  zoomOut.setAttribute('aria-label', 'Уменьшить масштаб листа');
-  zoomIn.setAttribute('aria-label', 'Увеличить масштаб листа');
-  fit.setAttribute('aria-label', 'Масштаб по ширине');
-  function update() {
-    fit.textContent = scale === 1 ? 'По ширине' : Math.round(scale * 100) + '% · По ширине';
-    zoomOut.disabled = scale <= .4;
-    zoomIn.disabled = scale >= 3;
-  }
-  const resize = new ResizeObserver(apply);
-  resize.observe(root);
-  signal.addEventListener('abort', () => resize.disconnect(), { once: true });
-  root.addEventListener('wheel', event => {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    setScale(scale * Math.exp(-event.deltaY * .008), event.clientX, event.clientY);
-  }, { passive: false, signal });
-  apply();
-  update();
-  return { controls: [zoomOut, zoomIn, fit], pinch: (factor, x, y) => setScale(scale * factor, x, y) };
-}
-
 function render() {
   editor.abort();
+  notebook = undefined;
   editor = new AbortController();
   selectedStrokes = [];
   recognizedText = null;
@@ -1124,6 +1101,7 @@ function render() {
     const banner = element('aside', undefined, 'phagi-source');
     banner.append(element('span', 'Фаги · ' + source.title));
     for (const url of source.links ?? []) {
+      if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) continue;
       const link = element('a', url.includes('chatgpt.com') ? 'Исходный файл ↗' : 'Задание ↗');
       link.href = url; link.target = '_blank'; link.rel = 'noopener'; banner.append(link);
     }
@@ -1138,7 +1116,7 @@ function render() {
     observer.observe(banner);
     editor.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
-  const attachment = current.data.kind === 'board' ? null : current.data.attachments?.find(item => item.id === attachmentId);
+  const attachment = current.data.attachments?.find(item => item.id === attachmentId);
   const files = fileBar();
   if (files.childElementCount && (current.data.kind !== 'board' || attachment)) root.append(files);
   const undo = button('↶', () => history());
@@ -1146,24 +1124,45 @@ function render() {
   undo.id = 'undo'; redo.id = 'redo';
   undo.setAttribute('aria-label', 'Отменить');
   redo.setAttribute('aria-label', 'Повторить');
+  const insertPdf = fileId => insertNotebookPdf({
+    root, getData: () => current.data, library: scope, signal: editor.signal, mutate, blank, fileId,
+    render() { attachmentId = null; pdfPage = 1; render(); },
+  });
+  const registerSheet = surface => {
+    surfaces.push(surface);
+    return () => { surfaces = surfaces.filter(item => item !== surface); };
+  };
   if (attachment) {
-    inkControls(false, null, false);
+    inkControls(false, null, false, attachment.mime === 'application/pdf');
     void openMedia(root, structuredClone(attachment), {
       library: scope, signal: editor.signal, surfaceOptions: commonSurface(), message,
       initialPage: pdfPage, onPage: value => { pdfPage = value; },
       close() { attachmentId = null; render(); },
-      onSurface(surface) { surfaces = [surface]; selectedText = undefined; $('text-width').disabled = true; },
+      remove: () => confirmAttachmentRemoval(current, attachment),
+      insert: current.data.kind === 'pages' ? () => insertPdf(attachment.id) : null,
+      onSurface: registerSheet,
       onMark(updated, history) {
         mutate({ ...current.data, attachments: current.data.attachments.map(file => file.id === updated.id ? attachmentSnapshot(updated) : file) }, history);
       },
     });
+  } else if (isPythonNotebook(current.data)) {
+    bar.hidden = true;
+    if (studentEdition) {
+      const article = element('article', undefined, 'text-note');
+      for (const cell of current.data.cells) {
+        if (cell.cell_type === 'markdown') article.append(markdown(cell.source, open));
+        else article.append(element('pre', cell.source));
+      }
+      root.append(article);
+    } else displayPython(root);
+    return;
   } else if (current.data.kind === 'text') {
     let lastEdit = 0;
     const field = textEditor(current.data.body, body => {
       const now = Date.now();
       mutate({ ...current.data, body }, now - lastEdit > 900);
       lastEdit = now;
-    }, open);
+    }, open, askWebLink);
     function updateSize(pt) { field.root.style.setProperty('--note-font', pt + 'pt'); }
     documentText = pt => {
       mutate({ ...current.data, textPt: pt });
@@ -1183,120 +1182,44 @@ function render() {
       button('Код', () => field.insert(fence + '\n', '\n' + fence, 'код')),
       button('Таблица', () => field.insert('\n| Столбец 1 | Столбец 2 |\n| --- | --- |\n| Значение | Значение |\n')),
       button('Ссылка', () => insertLink(field)));
+  } else if (current.data.kind === 'pages') {
+    inkControls(false, null, true);
+    notebook = mountNotebook({
+      root, toolbar: bar, key: scope + ':' + current.id, getData: () => current.data, library: scope,
+      options: commonSurface, signal: editor.signal, mutate, blank, render, attach: registerSheet,
+    });
+    if (current.data.attachments?.some(file => file.mime === 'application/pdf')) {
+      bar.append(button('Вставить PDF в тетрадь', () => insertPdf()));
+    }
   } else {
-    const board = current.data.kind === 'board';
-    const pages = board ? root : element('div', undefined, 'pages');
-    if (!board) root.append(pages);
-    const notebook = board ? null : notebookViewport(root, pages, current.id, editor.signal);
-    let surface, map;
-    for (const [index, data] of current.data.pages.entries()) {
-      const paper = element('div', undefined, 'paper ' + (board ? 'board ' : 'page ') + current.data.paper);
-      paper.dataset.pageId = data.id;
-      const wrap = board ? pages : element('section', undefined, 'page-wrap');
-      if (!board) {
-        const label = element('div', 'Страница ' + (index + 1), 'page-label');
-        if (current.data.pages.length > 1) label.append(button('Удалить', () => {
-          if (!confirm('Удалить страницу ' + (index + 1) + '?')) return;
-          mutate({ ...current.data, pages: current.data.pages.filter(page => page.id !== data.id) });
-          render();
-        }));
-        wrap.append(label);
-        pages.append(wrap);
-      }
-      wrap.append(paper);
-      const worldLayers = board ? [element('div', undefined, 'board-world'), element('div', undefined, 'board-world board-world-controls')] : undefined;
-      if (worldLayers) {
-        paper.dataset.note = current.id;
-        paper.append(...worldLayers);
-      }
-      const imageObjects = new Map();
-      const camera = board ? boardViewport(current.id, editor.signal) : {};
-      if (board && current.data.phagi && !camera.initialView && current.data.attachments?.length) {
-        const first = boardFilesWithPositions(current.data.attachments)[0];
-        const zoom = Math.max(.15, Math.min(1, (paper.clientWidth - 32) / (first.boardWidth ?? boardFileWidth)));
-        camera.initialView = { zoom, x: 16 - first.boardPosition.x * zoom, y: 60 - first.boardPosition.y * zoom };
-      }
-      surface = createSurface(paper, structuredClone(data), {
-        ...commonSurface(), board, width: 794, worldLayers,
-        ...camera,
-        onViewChange(view) { camera.onViewChange?.(view); map?.update(); },
-        pinch: notebook?.pinch,
-        objects: () => [...imageObjects.values()],
-        commit(next, history, objects = []) {
-          const changes = new Map(objects.map(object => [object.id, object]));
-          mutate({ ...current.data, pages: current.data.pages.map(page => page.id === data.id ? next : page),
-            attachments: (current.data.attachments ?? []).map(file => changes.has(file.id) ? { ...file, ...changes.get(file.id) } : file),
-          }, history);
-          map?.update();
+    const board = mountBoard({
+      root, bar, scope, noteId: current.id, getData: () => current.data, commonSurface, signal: editor.signal, mutate,
+      selectedFile: boardFileId, focusFile: focusBoardFile,
+      pickFile(id) { boardFileId = id; },
+      attach(surface) {
+        surfaces.unshift(surface);
+        return () => { surfaces = surfaces.filter(item => item !== surface); selectedText = undefined; };
+      },
+      tools: surface => inkControls(true, surface, true),
+      mind: {
+        selected: activeMindNode(),
+        selection(id) { mindSelection = { note: current.id, owner: scope, id }; },
+        paste: id => void pasteMedia(null, id),
+        offer: offerMindActions, askLink: askWebLink,
+        fileChooser(id) {
+          fileSelection = { note: current.id, owner: scope, id };
+          $('file-picker').click();
         },
-      });
-      surfaces.push(surface);
-      if (worldLayers) {
-        const boardFiles = boardFilesWithPositions(current.data.attachments ?? []);
-        const nav = element('nav', undefined, 'board-file-nav');
-        nav.setAttribute('aria-label', 'Файлы на доске');
-        for (const file of boardFiles) {
-          void mountBoardFile(...worldLayers, structuredClone(file), {
-            signal: editor.signal, library: scope, host: paper, surfaceOptions: commonSurface(),
-            boardView: surface.view,
-            onInteraction: surface.setInteractionLocked,
-            registerObject: object => imageObjects.set(object.id, object),
-            onTransform(updated) {
-              mutate({ ...current.data, attachments: current.data.attachments.map(item => item.id === updated.id ? attachmentSnapshot(updated) : item) });
-              surface.refreshSelection();
-              map?.update();
-            },
-            onMark(updated, history) {
-              mutate({ ...current.data, attachments: current.data.attachments.map(item => item.id === updated.id ? attachmentSnapshot(updated) : item) }, history);
-            },
-            onSurface(frame) {
-              surfaces.unshift(frame);
-              return () => { surfaces = surfaces.filter(item => item !== frame); selectedText = undefined; };
-            },
-          }).then(() => map?.update());
-          const focus = () => {
-            boardFileId = file.id;
-            for (const chip of nav.children) chip.setAttribute('aria-pressed', String(chip.dataset.file === file.id));
-            const latest = current.data.attachments.find(item => item.id === file.id) ?? file;
-            surface.focus(latest.boardPosition?.x ?? file.boardPosition.x, latest.boardPosition?.y ?? file.boardPosition.y, latest.boardWidth ?? boardFileWidth);
-          };
-          const chip = button('▣ ' + file.name, focus);
-          chip.dataset.file = file.id;
-          chip.setAttribute('aria-pressed', String(file.id === boardFileId));
-          nav.append(chip);
-          if (file.id === boardFileId && focusBoardFile) focus();
-        }
-        if (nav.childElementCount) root.append(nav);
-        focusBoardFile = false;
-      }
-    }
-    inkControls(board, surface, true);
-    if (board) {
-      map = boardMap(surface, () => current.data, bookmarks => mutate({ ...current.data, bookmarks }),
-        (title, value, done) => choose(title, (dialog, close) => {
-          const form = element('form'), field = element('input'), save = element('button', 'Сохранить', 'primary');
-          field.value = value; field.required = true; field.maxLength = 80; save.type = 'submit';
-          form.append(labelled('Название закладки', field), save, button('Отмена', close));
-          form.onsubmit = event => { event.preventDefault(); if (field.value.trim()) { done(field.value.trim()); close(); } };
-          dialog.append(form);
-        }), editor.signal);
-      bar.append(map.control);
-      root.append(map.panel);
-    }
-    if (!board) {
-      const addPage = () => {
-        mutate({ ...current.data, pages: [...current.data.pages, blank()] });
-        render();
-        root.scrollTop = root.scrollHeight;
-      };
-      bar.append(...notebook.controls, button('＋ Страница', addPage));
-      pages.append(button('＋ Страница', addPage));
-    }
-
+        openFile(id) { attachmentId = id; pdfPage = 1; render(); },
+        render,
+      },
+    });
+    focusBoardFile = false;
+    surfaces.push(board);
   }
-  const attach = button('Прикрепить', () => $('file-picker').click());
+  const attach = button('Прикрепить', () => { fileSelection = null; $('file-picker').click(); });
   const paste = button('Вставить', () => void pasteMedia(paste));
-  paste.title = 'Вставить фото или файл из буфера обмена';
+  paste.title = 'Вставить фото или файл из буфера обмена (⌘V / Ctrl+V)';
   bar.insertBefore(paste, bar.querySelector('[data-ink-tool="highlight"]') ?? bar.firstChild);
   bar.append(attach, button('PDF', () => void exportPdf(current)), undo, redo);
   updateUndo();
@@ -1308,20 +1231,14 @@ async function exportPdf(item = null) {
   exportingPdf = true;
   const library = scope;
   try {
-    await writes;
-    const all = structuredClone(visible());
-    let notes = all.filter(entry => entry.data.kind !== 'folder');
-    if (item?.data.kind === 'folder') {
-      const descendants = new Set([item.id]);
-      let changed = true;
-      while (changed) {
-        changed = false;
-        for (const entry of all) if (descendants.has(entry.data.parent) && !descendants.has(entry.id)) { descendants.add(entry.id); changed = true; }
-      }
-      notes = notes.filter(entry => descendants.has(entry.id));
-    } else if (item) notes = notes.filter(entry => entry.id === item.id);
+    await writer.flush();
+    if (scope !== library) return;
+    const all = visible();
+    const chosen = item ? subtree(all, item.id) : all;
+    const notes = structuredClone(chosen.filter(entry => entry.data.kind !== 'folder'));
     if (!notes.length) throw new Error('Нет заметок для экспорта.');
     const bytes = await exportNotesPdf(notes, library, status => message('Создание PDF · ' + status));
+    if (scope !== library) return;
     const filename = (item?.data.title ?? 'Поля - все заметки').replace(/[\\/:*?"<>|]/g, '_') + '.pdf';
     await savePdf(bytes, filename);
     message(window.NotesAndroid?.beginPdfExport ? 'Выбери, куда сохранить PDF.' : 'PDF готов.');
@@ -1346,7 +1263,7 @@ async function sendHomework(control, chosen) {
   sendingHomework.add(note.id); control.disabled = true;
   try {
     if (!navigator.onLine) throw new Error('Для отправки подключись к интернету. Решение сохранено на устройстве.');
-    await writes;
+    await writer.flush();
     message('Готовлю PDF с решением…');
     const bytes = await exportAttachmentPdf(note.data, file, owner);
     if (scope !== owner) throw new Error('Аккаунт изменился. Отправка остановлена.');
@@ -1364,25 +1281,22 @@ async function sendHomework(control, chosen) {
 
 function more(item) {
   choose('Действия', (dialog, close) => {
-    dialog.append(button('Экспорт в PDF', () => { close(); void exportPdf(item); }));
+    dialog.append(button('Экспорт в PDF', () => { close(); void exportPdf(item); }),
+      button('Экспорт в .polya', () => transfer.transfers(item.id)));
+    if (item.data.kind !== 'folder') {
+      dialog.append(button('Ссылки на эту заметку', () => showReferences(item)));
+      if (item.data.attachments?.some(file => studentEdition || !file.pythonFile)) {
+        dialog.append(button('Вложения', () => manageAttachments(item)));
+      }
+    }
     if (current?.id === item.id) dialog.append(button('Инструменты', () => { close(); utilities.open(); }), button('Поиск по заметкам', searchLibrary));
     const form = element('form');
     const title = element('input');
     title.value = item.data.title;
     title.required = true;
     title.maxLength = 150;
-    const folders = visible().filter(entry => entry.data.kind === 'folder');
-    const choices = { '': 'Библиотека' };
-    for (const entry of folders) {
-      let ancestor = entry;
-      const seen = new Set();
-      while (ancestor && ancestor.id !== item.id && !seen.has(ancestor.id)) {
-        seen.add(ancestor.id);
-        ancestor = folders.find(candidate => candidate.id === ancestor.data.parent);
-      }
-      if (!ancestor) choices[entry.id] = folderPath(entry.id, folders).map(item => item.data.title).join(' › ');
-    }
-    const destination = select(choices, item.data.parent ?? '', 'Переместить в папку');
+    const choices = destinations([item], visible());
+    const destination = select(choices, Object.hasOwn(choices, item.data.parent) ? item.data.parent : '', 'Переместить в папку');
     const controls = element('div', undefined, 'dialog-actions');
     const submit = element('button', 'Сохранить', 'primary');
     submit.type = 'submit';
@@ -1398,7 +1312,7 @@ function more(item) {
         const latest = items.find(entry => entry.id === item.id && !entry.deleted);
         if (!latest) { close(); return; }
         const parent = destination.value || null;
-        if (latest.data.kind === 'folder' && folderPath(parent).some(entry => entry.id === latest.id)) {
+        if (!Object.hasOwn(destinations([latest], visible()), parent || '')) {
           return message('Выбери папку вне этой ветки');
         }
         const data = { ...latest.data, title: title.value.trim(), parent };
@@ -1410,145 +1324,212 @@ function more(item) {
     };
     dialog.append(form);
     const selectedFile = current?.id === item.id ? current.data.kind === 'board' ? boardFileId : attachmentId : null;
-    if (selectedFile) dialog.append(button('Отсоединить вложение', () => {
-      const attachments = current.data.kind === 'board' ? boardFilesWithPositions(current.data.attachments) : current.data.attachments;
-      mutate({ ...current.data, attachments: attachments.filter(file => file.id !== selectedFile) });
-      attachmentId = boardFileId = null;
-      close(); render();
+    const file = item.data.attachments?.find(entry => entry.id === selectedFile);
+    if (file) dialog.append(button('Отсоединить вложение', () => confirmAttachmentRemoval(item, file)));
+    dialog.append(button('Сохранить для офлайн', () => saveOffline(item.id)), button('Метки', () => actions.tag(item)));
+    dialog.append(button(item.data.favorite ? 'Убрать из избранного' : 'В избранное', () => {
+      close(); void actions.favorite(item);
     }));
-    dialog.append(button('Удалить', async () => {
-      if (visible().some(entry => entry.data.parent === item.id)) return message('Сначала перемести содержимое папки');
-      if (!confirm('Удалить «' + item.data.title + '»?')) return;
-      try {
-        await save(item.data, { item, deleted: true });
-        close(); open(item.data.parent);
-      } catch (error) { report(error); }
-    }));
+    if (item.data.resume?.target) {
+      dialog.append(button('Открыть отмеченное место', () => { close(); open(item.id, { target: item.data.resume.target }); }));
+    }
+    if (current?.id === item.id) {
+      dialog.append(button(studentEdition ? 'Отметить место' : 'Отметить место для другого устройства', async () => {
+        try {
+          const place = readingPlace({ root: $('content'), item: current, attachmentId, pdfPage, surfaces,
+            cellPlace: pythonTabs.get(current.id)?.editor.selection() });
+          await save({ ...current.data, resume: { ...place, at: Date.now() } });
+          close();
+          message('Место сохранено · ' + place.label);
+          schedule(0);
+        } catch (error) { report(error); }
+      }));
+    }
+    dialog.append(button('В корзину', () => actions.trash(item)));
   });
 }
 
-async function runSync() {
-  if (syncing || !identity()) return;
-  if (!navigator.onLine) { if (!failedWrite) $('sync').textContent = 'Офлайн · сохранено локально'; return; }
-  syncing = true;
+// Keep the editor intact while a stylus stroke or an IME composition is live.
+// A finishing edit is merged against its actual base by the storage layer.
+function requestRefresh() {
+  if (repeatRefresh) return;
+  repeatRefresh = true;
+  queueMicrotask(resumeRefresh);
+}
+function resumeRefresh() {
+  if (!repeatRefresh || contacts.size || composing) return;
+  repeatRefresh = false;
+  void refreshRecords().catch(report);
+}
+$('content').addEventListener('pointerdown', event => contacts.add(event.pointerId), true);
+for (const name of ['pointerup', 'pointercancel']) {
+  window.addEventListener(name, event => { contacts.delete(event.pointerId); queueMicrotask(resumeRefresh); }, true);
+}
+$('content').addEventListener('compositionstart', () => { composing = true; });
+$('content').addEventListener('compositionend', () => { composing = false; queueMicrotask(resumeRefresh); });
+window.addEventListener('blur', () => { contacts.clear(); resumeRefresh(); });
+window.addEventListener('notes-db-blocked', () => message('Закрой другие вкладки «Полей», чтобы обновить хранилище.'));
+watchAccountChange(() => { void changeAccount().catch(report); });
+watchLibraryChanges(({ library }) => { if (library === scope) requestRefresh(); });
+
+let refreshQueue = Promise.resolve();
+function refreshRecords(force = false) {
+  const next = refreshQueue.then(() => readLibraryChanges(force));
+  refreshQueue = next.catch(() => {});
+  return next;
+}
+
+async function readLibraryChanges(force) {
+  if (loadingLibrary) return;
+  const generation = accountGeneration;
   const owner = scope;
-  try {
-    await writes;
+  await writer.flush();
+  const token = writer.revision;
+  const old = new Map(items.map(item => [item.id, item]));
+  const heads = await listHeads(owner);
+  const changedHeads = heads.filter(head => {
+    const cached = old.get(head.id);
+    return !cached || head.operation !== cached.operation || head.revision !== cached.revision ||
+      head.pending !== Boolean(cached.pending) || head.deleted !== Boolean(cached.deleted) || head.modified !== cached.modified;
+  });
+  if (!force && !changedHeads.length && old.size === heads.length) return;
+  const updates = new Map();
+  for (let index = 0; index < changedHeads.length; index += 32) {
+    const batch = changedHeads.slice(index, index + 32);
+    const records = await Promise.all(batch.map(head => read('items', owner, head.id)));
+    for (const item of records) if (item) updates.set(item.id, item);
+  }
+  const updated = heads.map(head => updates.get(head.id) || old.get(head.id)).filter(Boolean);
+  if (generation !== accountGeneration) return;
+  if (token !== writer.revision || contacts.size || composing) { requestRefresh(); return; }
+  const changed = force || items.length !== updated.length ||
+    [...updates.values()].some(item => old.get(item.id)?.operation !== item.operation || old.get(item.id)?.modified !== item.modified);
+  items = updated;
+  const active = visible();
+  const previous = current;
+  const selected = active.find(item => item.id === previous?.id);
+  if (folder && !active.some(item => item.id === folder)) folder = null;
+  if (previous && !selected) { open(folder, { replace: true }); return; }
+  if (!changed) { if (selected) current = selected; return; }
+  if (selected) {
+    current = selected;
+    folder = effectiveParents(active).get(selected.id);
+    if (selected.operation !== previous.operation) {
+      if (isPythonNotebook(selected.data) && !attachmentId && pythonTabs.has(selected.id)) {
+        back = []; forward = [];
+        if (document.activeElement !== $('title')) $('title').value = selected.data.title;
+        pythonTabs.get(selected.id).editor.refresh();
+        renderLibrary(); renderTabs();
+        return;
+      }
+      const field = document.activeElement;
+      const wasDocument = field?.matches('.text-note textarea');
+      const cursor = wasDocument ? [field.selectionStart, field.selectionEnd] : null;
+      const scroll = [$('content').scrollLeft, $('content').scrollTop];
+      back = []; forward = [];
+      render();
+      if (cursor) {
+        const replacement = $('content').querySelector('.text-note textarea');
+        replacement?.focus({ preventScroll: true });
+        replacement?.setSelectionRange(...cursor);
+      }
+      $('content').scrollTo(...scroll);
+      return;
+    }
+  }
+  renderLibrary(); renderTabs();
+  if (!current) welcome();
+}
+
+const syncKey = () => 'polya-last-sync:' + scope;
+function saveOffline(rootId = null) {
+  openOfflineLibrary({ scope, getScope: () => scope, records: visible(), rootId });
+}
+
+function syncCenter() {
+  showSyncCenter({ state: () => ({ scope, records: items, accountLabel: accountLabel(), online: navigator.onLine,
+    lastSync: Number(localStorage.getItem(syncKey())), error: syncError }), sync: runSync, account,
+    backup: transfer.transfers, copyLocal: transfer.copyLocal, offline: () => saveOffline() });
+}
+
+function runSync() {
+  if (syncRequest) return syncRequest;
+  const owner = scope;
+  syncRequest = (async () => {
+    await writer.flush();
+    if (!identity() || owner !== scope) return;
+    if (!navigator.onLine) { $('sync').textContent = 'Офлайн · сохранено локально'; return; }
     $('sync').textContent = 'Синхронизация…';
-    let phagiError;
-    try { await syncPhagi(owner); } catch (error) { phagiError = error; }
+    let sourceError;
+    try { await syncPhagi(owner); } catch (error) { sourceError = error; }
     const result = await synchronize(owner);
     if (owner !== scope) return;
-    const flushed = writes;
-    await flushed;
-    const updated = await list('items', owner);
-    if (owner !== scope || writes !== flushed) { schedule(); return; }
-    const selected = updated.find(item => item.id === current?.id);
-    const refresh = selected && selected.operation !== current.operation && !selected.pending;
-    const libraryChanged = !current && (items.length !== updated.length ||
-      updated.some(item => !items.some(local => local.id === item.id && local.operation === item.operation)));
-    items = updated;
-    if (folder && !items.some(item => item.id === folder && !item.deleted)) folder = null;
-    if (selected && !phagiVisible(selected)) open(selected.data.parent);
-    else if (refresh) {
-      if (selected.deleted) open(selected.data.parent);
-      else { current = selected; back = []; forward = []; render(); }
-    } else {
-      if (selected) current = selected;
-      renderLibrary();
-      renderTabs();
-      if (libraryChanged) welcome();
-    }
-    if (result.conflicts) message('Правки с двух устройств сохранены отдельными версиями');
-    if (result.error) throw result.error;
-    if (phagiError) throw phagiError;
-    $('sync').textContent = updated.some(item => item.pending) ? 'Сохранено локально · есть правки' : 'Синхронизировано';
-  } catch (error) {
+    await refreshRecords();
+    if (owner !== scope) return;
+    if (result.conflicts) message('Правки с двух устройств сохранены отдельными версиями.');
+    if (result.error || sourceError) throw result.error || sourceError;
+    syncError = '';
+    localStorage.setItem(syncKey(), Date.now());
+    $('sync').textContent = items.some(item => item.pending) ? 'Ожидают отправки' : 'Синхронизировано';
+    $('sync').title = 'Состояние библиотеки на устройствах';
+  })().catch(error => {
+    if (scope !== owner) return;
+    syncError = error.message;
     if (!failedWrite) $('sync').textContent = 'Сохранено локально · повторим';
-    $('sync').title = error.message;
-  } finally { syncing = false; }
+    $('sync').title = syncError;
+  }).finally(() => { syncRequest = null; if (owner !== scope) schedule(0); });
+  return syncRequest;
 }
 
-async function changeAccount() {
-  await writes.catch(() => {});
-  current = null;
+async function changeAccount(initialId) {
+  rememberCoursePosition();
+  const generation = ++accountGeneration;
+  const owner = libraryId();
+  loadingLibrary = true;
+  $('app').inert = true;
+  $('dialog').close();
+  $('dialog').replaceChildren();
+  clearTimeout(syncTimer);
+  scope = owner;
+  items = [];
+  current = folder = null;
+  back = []; forward = [];
+  for (const session of pythonTabs.values()) session.close();
+  pythonTabs.clear();
   tabPositions.clear();
-  scope = libraryId();
-  resetPhagiSync();
-  const active = loadTabs();
+  tabIds = [];
+  tabStamp = undefined;
   objectClipboard = undefined;
-  items = await list('items', scope);
+  selectionActions(null);
+  contacts.clear();
+  composing = false;
+  resetPhagiSync();
+  syncError = '';
   $('account').textContent = accountLabel();
-  $('sync').textContent = identity() ? 'Сохранено локально' : 'Локальная библиотека';
-  open(visible().some(item => item.id === active) ? active : null, { replace: true });
-  schedule(0);
-}
-
-function codeAccount() {
-  choose('Войти или создать аккаунт по коду', (dialog, close) => {
-    const form = element('form');
-    const code = element('input');
-    code.type = 'password';
-    code.required = true;
-    code.autocomplete = 'current-password';
-    code.placeholder = 'Персональный код';
-    const description = element('p', 'Введи выданный код. При первом входе появится аккаунт. Используй тот же код на всех устройствах.', 'muted');
-    const submit = element('button', 'Войти по коду', 'primary');
-    submit.type = 'submit';
-    form.append(description, labelled('Код доступа', code), submit, button('Войти по почте', emailAccount), button('Закрыть', close));
-    form.onsubmit = async event => {
-      event.preventDefault();
-      submit.disabled = true;
-      try { await signInByCode(code.value); close(); await changeAccount(); }
-      catch (error) { description.textContent = error.message; }
-      finally { submit.disabled = false; }
-    };
-    dialog.append(form);
-  });
-}
-
-function account() {
-  if (!cloudEnabled) return message('Облачный проект пока не настроен');
-  if (identity()) {
-    choose('Аккаунт', (dialog, close) => {
-      dialog.append(element('p', accountLabel()), button('Синхронизировать', () => { close(); void runSync(); }));
-      dialog.append(button('Выйти', async () => {
-        close();
-        await signOut();
-        await changeAccount();
-      }));
-    });
-    return;
+  $('sync').textContent = 'Загрузка библиотеки…';
+  $('sync').title = '';
+  $('title').value = '';
+  message('');
+  render();
+  try {
+    // Pending writes keep their original owners, even after an external sign-out.
+    await writer.flush().catch(() => {});
+    if (generation !== accountGeneration) return;
+    const loaded = await list('items', owner);
+    if (generation !== accountGeneration) return;
+    items = loaded;
+    const savedTab = loadTabs();
+    const active = initialId || savedTab;
+    loadingLibrary = false;
+    $('sync').textContent = failedWrite ? 'Ошибка сохранения · повторить' : identity() ? 'Сохранено локально' : 'Локальная библиотека';
+    open(visible().some(item => item.id === active) ? active : null, { replace: true });
+    schedule(0);
+  } finally {
+    if (generation === accountGeneration) {
+      loadingLibrary = false;
+      $('app').inert = false;
+    }
   }
-  codeAccount();
-}
-
-function emailAccount() {
-  choose('Вход по почте', (dialog, close) => {
-    const form = element('form');
-    const email = element('input'), password = element('input');
-    email.type = 'email'; email.required = true; email.autocomplete = 'username';
-    password.type = 'password'; password.required = true; password.minLength = 6; password.autocomplete = 'current-password';
-    const description = element('p', 'Войди с одним аккаунтом на всех устройствах. Заметки без входа хранятся в отдельной локальной библиотеке.', 'muted');
-    const actions = element('div', undefined, 'dialog-actions');
-    const login = element('button', 'Войти', 'primary');
-    const signup = element('button', 'Создать аккаунт');
-    login.type = signup.type = 'submit';
-    actions.append(button('Войти по коду', codeAccount), button('Закрыть', close), signup, login);
-    form.append(description, labelled('Почта', email), labelled('Пароль', password), actions);
-    form.onsubmit = async event => {
-      event.preventDefault();
-      login.disabled = signup.disabled = true;
-      try {
-        if (await signIn(email.value, password.value, event.submitter === signup)) {
-          close();
-          await changeAccount();
-        } else description.textContent = 'Подтверди почту по ссылке из письма и войди.';
-      } catch (error) { description.textContent = error.message; }
-      finally { login.disabled = signup.disabled = false; }
-    };
-    dialog.append(form);
-  });
 }
 
 $('new-item').onclick = () => createDialog();
@@ -1557,7 +1538,10 @@ $('export-library').onclick = () => void exportPdf();
 $('back-to-folder').onclick = () => open(folder);
 $('more').onclick = () => { if (current) more(current); };
 $('account').onclick = account;
-$('sync').onclick = () => identity() ? runSync() : account();
+$('sync').onclick = () => {
+  if (failedWrite) void writer.flush().catch(report);
+  else syncCenter();
+};
 $('show-library').onclick = () => {
   prefs.focusMode = false;
   remember();
@@ -1577,55 +1561,121 @@ $('title').onchange = () => {
   else $('title').value = current.data.title;
 };
 $('title').onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) event.target.blur(); };
-async function insertFiles(files, target = current?.id, owner = scope) {
-  if (!target || current?.data.kind === 'folder') return;
+async function insertFiles(files, target = current?.id, owner = scope, mindNodeId = activeMindNode()) {
+  if (!target || current?.id !== target || scope !== owner || current.data.kind === 'folder') return;
+  const board = current.data.kind === 'board';
+  if (mindNodeId && !current.data.mindNodes?.some(node => node.id === mindNodeId)) return;
+  const surface = board ? surfaces.find(surface => surface.host.classList.contains('board')) : undefined;
+  const view = surface?.view(), meta = [], stored = [], errors = [];
   for (const file of files) {
-    if (current?.id !== target || scope !== owner) break;
     try {
       const item = describeFile(file);
-      const board = current.data.kind === 'board';
-      if (board) {
-        const surface = surfaces.find(surface => surface.host.classList.contains('board'));
-        const view = surface?.view();
-        if (view) item.boardWidth = Math.max(128, Math.min(boardFileWidth, (surface.host.clientWidth - 48) / view.zoom));
-        if (view) item.boardPosition = {
-          x: (surface.host.clientWidth / 2 - view.x) / view.zoom - (item.boardWidth ?? boardFileWidth) / 2,
-          y: (surface.host.clientHeight / 2 - view.y) / view.zoom - 100,
+      if (mindNodeId) item.mindNodeId = mindNodeId;
+      else if (view) {
+        const offset = meta.length * 38;
+        item.boardWidth = Math.max(128, Math.min(boardFileWidth, (surface.host.clientWidth - 48) / view.zoom));
+        item.boardPosition = {
+          x: (surface.host.clientWidth / 2 - view.x) / view.zoom - item.boardWidth / 2 + offset,
+          y: (surface.host.clientHeight / 2 - view.y) / view.zoom - 100 + offset,
         };
         boardFileId = item.id;
       }
-      const attachments = [...(current.data.attachments ?? []), item];
-      mutate({ ...current.data, attachments: board ? boardFilesWithPositions(attachments) : attachments }, true, {
-        library: owner, id: item.id, blob: file.slice(0, file.size, item.mime), remote: false,
-      });
-      await writes;
-    } catch (error) { report(error); }
+      meta.push(item);
+      stored.push({ library: owner, id: item.id, blob: file.slice(0, file.size, item.mime), remote: false });
+    } catch (error) { errors.push(error.message); }
   }
-  if (current?.id === target && scope === owner) render();
+  if (meta.length) {
+    const attachments = [...(current.data.attachments ?? []), ...meta];
+    const expand = mindNodeId && meta.some(file => file.mime.startsWith('image/') || file.mime.startsWith('video/') || file.mime === 'application/pdf');
+    const data = expand ? { ...current.data, mindNodes: current.data.mindNodes.map(node =>
+      node.id === mindNodeId && node.height === 166 ? { ...node, height: 280 } : node) } : current.data;
+    try {
+      await mutate({ ...data, attachments }, true, stored);
+      if (current?.id === target && scope === owner) render();
+    } catch (error) { report(error); return; }
+  }
+  if (errors.length && current?.id === target && scope === owner) message(errors.join(' · '));
 }
 
-async function pasteMedia(control) {
-  const target = current?.id, owner = scope;
-  if (!target || current.data.kind === 'folder') return;
-  control.disabled = true;
+async function pasteMedia(control, mindNodeId = activeMindNode(), keyboard = false) {
+  const target = current?.id, owner = scope, focused = document.activeElement;
+  const text = focused?.matches('input:not([type="file"]), textarea, [contenteditable="true"]');
+  if (!target || current.data.kind === 'folder' || $('dialog').open) {
+    if (keyboard && text) pasteNativeText();
+    return;
+  }
+  if (control) control.disabled = true;
   try {
     const files = await readClipboardFiles();
-    if (!files.length) return message('В буфере нет поддерживаемого фото или файла');
-    await insertFiles(files, target, owner);
+    if (current?.id !== target || scope !== owner) return;
+    if (files.length) await insertFiles(files, target, owner, mindNodeId);
+    else if (keyboard && text && focused === document.activeElement) pasteNativeText();
+    else if (keyboard && objectClipboard) pasteObjects();
+    else message('В буфере нет поддерживаемого изображения или файла');
   } catch (error) { report(error); }
-  finally { control.disabled = false; }
+  finally { if (control) control.disabled = false; }
 }
 
 $('file-picker').onchange = event => {
+  const selection = fileSelection;
+  fileSelection = null;
   const files = Array.from(event.target.files);
   event.target.value = '';
-  void insertFiles(files);
+  if (selection) void insertFiles(files, selection.note, selection.owner, selection.id);
+  else void insertFiles(files, current?.id, scope, null);
 };
+$('file-picker').addEventListener('cancel', () => { fileSelection = null; });
+$('content').addEventListener('contextmenu', event => {
+  if (!current || $('dialog').open) return;
+  const { clientX: x, clientY: y } = event;
+  let hit = event.target.closest('[data-attachment]');
+  if (!hit && event.target.closest('.board > .ink')) {
+    hit = [...$('content').querySelectorAll('.board-file')].reverse().find(panel => {
+      const rect = panel.getBoundingClientRect();
+      return x >= rect.left && y >= rect.top && x <= rect.right && y <= rect.bottom;
+    });
+  }
+  const file = hit && current.data.attachments?.find(entry => entry.id === hit.dataset.attachment);
+  if (!file) return;
+  event.preventDefault(); event.stopPropagation();
+  const note = current;
+  selectionActions(null);
+  selectionActions({ host: $('content'), x, top: y - 8, bottom: y + 8, actions: [
+    ['Открыть вложение', () => { selectionActions(null); attachmentId = file.id; pdfPage = 1; render(); }],
+    ['Удалить вложение', () => { selectionActions(null); confirmAttachmentRemoval(note, file); }],
+  ] });
+}, { capture: true });
+$('content').addEventListener('contextmenu', event => {
+  if (event.defaultPrevented || !current || current.data.kind === 'folder' || $('dialog').open ||
+      event.target.closest('video, .mind-node')) return;
+  const field = event.target.closest('input, textarea, [contenteditable="true"]');
+  if (field && !(window.NotesMac && field.matches('.text-note textarea'))) return;
+  event.preventDefault();
+  selectionActions(null);
+  const x = event.clientX, y = event.clientY;
+  selectionActions({ host: $('content'), x, top: y - 8, bottom: y + 8,
+    paste() { selectionActions(null); void pasteMedia(null, null); } });
+  if (field) {
+    const menu = $('selection-actions');
+    menu.firstElementChild.textContent = 'Вставить файл';
+    menu.append(button('Вставить текст', () => {
+      selectionActions(null); field.focus({ preventScroll: true }); pasteNativeText();
+    }));
+  }
+});
+document.addEventListener('pointerdown', event => {
+  const menu = $('selection-actions');
+  if (['paste', 'actions'].includes(menu.dataset.mode) && !menu.contains(event.target)) selectionActions(null);
+}, { capture: true });
+window.addEventListener('polya:native-command', event => {
+  if (event.detail === 'pasteMedia') void pasteMedia(null, activeMindNode(), true);
+  if (event.detail === 'pasteObjects') pasteObjects();
+});
 window.addEventListener('paste', event => {
   if (!current || current.data.kind === 'folder' || $('dialog').open) return;
-  // Text pastes continue to the focused editor unchanged.
-  if (event.target.closest?.('input:not([type="file"])')) return;
   const files = clipboardFiles(event.clipboardData);
+  const input = event.target.closest?.('input:not([type="file"])');
+  if (input && !activeMindNode()) return;
   if (!files.length) {
     if (objectClipboard && !event.target.closest?.('textarea, [contenteditable="true"]') && !event.clipboardData?.getData('text/plain')) {
       event.preventDefault(); pasteObjects();
@@ -1635,11 +1685,14 @@ window.addEventListener('paste', event => {
   event.preventDefault();
   void insertFiles(files);
 });
+window.addEventListener('pagehide', rememberCoursePosition);
+document.addEventListener('visibilitychange', () => { if (document.hidden) rememberCoursePosition(); });
 window.addEventListener('popstate', () => open(location.hash.slice(6) || null, { replace: true }));
 window.addEventListener('online', () => schedule(0));
 window.addEventListener('offline', () => { if (identity() && !failedWrite) $('sync').textContent = 'Офлайн · сохранено локально'; });
 window.addEventListener('focus', () => schedule(0));
 window.addEventListener('keydown', event => {
+  if (event.defaultPrevented) return;
   if (event.key === 'Escape' && !$('dialog').open && utilities.close()) { event.preventDefault(); return; }
   if (event.key === 'Escape' && fullscreen && !$('dialog').open && !document.fullscreenElement) {
     void setFullscreen(false);
@@ -1647,6 +1700,7 @@ window.addEventListener('keydown', event => {
   }
   if (event.key === 'Escape' && selectionHost && !$('selection-actions').hidden) {
     surfaces.find(surface => surface.host === selectionHost)?.deselect();
+    selectionActions(null);
     return;
   }
   if (event.key === 'Escape' && prefs.focusMode && !$('dialog').open) {
@@ -1654,7 +1708,10 @@ window.addEventListener('keydown', event => {
     remember();
   }
   if (!(event.metaKey || event.ctrlKey) || event.isComposing || event.altKey || $('dialog').open) return;
-  if (event.code === 'KeyK') { event.preventDefault(); searchLibrary(); }
+  if (event.code === 'KeyV' && event.ctrlKey && !event.metaKey && !event.shiftKey && window.NotesMac) {
+    event.preventDefault(); void pasteMedia(null, activeMindNode(), true); return;
+  }
+  if (event.code === 'KeyK' && !event.shiftKey) { event.preventDefault(); searchLibrary(); }
   if (event.code === 'PageUp' || event.code === 'PageDown') {
     const index = tabIds.indexOf(current?.id);
     if (tabIds.length > 1) {
@@ -1662,8 +1719,8 @@ window.addEventListener('keydown', event => {
       open(tabIds[(Math.max(0, index) + (event.code === 'PageDown' ? 1 : tabIds.length - 1)) % tabIds.length]);
     }
   }
-  const input = event.target.matches?.('input, textarea');
-  const editorInput = event.target.matches?.('.ink-text textarea, .text-note textarea');
+  const input = event.target.closest?.('input, textarea, [contenteditable="true"]');
+  const editorInput = input?.matches('.formatted-field, .text-note textarea');
   if (current && (!input || editorInput) && event.code === 'KeyZ') {
     const canUndo = (event.shiftKey ? forward : back).length;
     if (canUndo) { event.preventDefault(); history(event.shiftKey); }
@@ -1769,9 +1826,32 @@ $('settings').onclick = () => choose('Настройки', (dialog, close) => {
   dialog.append(labelled('Тема', theme), labelled('Фигуры при удержании', shapes), button('Цвет пера по теме', () => {
     prefs.autoColor = true; applyTheme(); remember();
   }), element('p', '⌘+/− меняет размер текста. ⌘Y добавляет текстовое поле. ⌘Z отменяет действие, ⇧⌘Z повторяет его. На других клавиатурах используй Ctrl.', 'muted'));
+  dialog.append(button('Сочетания для текста', () => choose('Сочетания для текста', (keys, finish) => {
+    const list = element('dl', undefined, 'format-shortcuts');
+    const modifier = window.NotesMac ? '⌘' : 'Ctrl+';
+    for (const [label, combo] of [
+      ['Жирный', 'B'], ['Курсив', 'I'], ['Ссылка', 'U'], ['Подчёркнутый', 'Shift+U'],
+      ['Зачёркнутый', 'Shift+X'], ['Моноширинный', 'Shift+K'], ['Скрытый текст', 'Shift+P'],
+      ['Цитата', 'Shift+I'], ['Убрать форматирование', '\\'],
+    ]) {
+      const sequence = combo.startsWith('Shift+') ? 'Shift+' + modifier + combo.slice(6) : modifier + combo;
+      list.append(element('dt', label), element('dd', sequence));
+    }
+    keys.append(list, button('Закрыть', finish));
+  })));
   if (window.NotesAndroid) dialog.append(button('Кнопка S Pen', penButtonSettings));
-  dialog.append(button('Инструменты', () => { close(); utilities.open(); }));
-  if (window.NotesAndroid || window.NotesMac) {
+  if (studentEdition) dialog.append(button('Импорт .polya', transfer.importFolder));
+  dialog.append(button('Между устройствами', syncCenter));
+  dialog.append(button('Резервная копия', () => transfer.transfers()), button('Инструменты', () => { close(); utilities.open(); }));
+  if (studentEdition && window.NotesAndroid) {
+    const defaultVersion = appVersion.name;
+    const version = window.NotesAndroid.appVersion?.() || defaultVersion;
+    dialog.append(element('div', 'Версия ' + version, 'muted'),
+      button('Как установить обновление', () => choose('Обновление приложения', (instructions, finish) => {
+        instructions.append(element('p', 'Открой новый APK для этой версии «Полей» в приложении «Файлы» и выбери «Обновить». Текущая библиотека сохранится.'),
+          button('Закрыть', finish));
+      })));
+  } else if (window.NotesAndroid || window.NotesMac) {
     const status = element('div', 'Версия ' + appVersion.name, 'muted');
     const check = button('Проверить обновления', () => void checkUpdates(status, check));
     dialog.append(status, check);
@@ -1782,15 +1862,60 @@ darkMode.addEventListener('change', applyTheme);
 applyTheme();
 
 try {
-  items = await list('items', scope);
-  $('account').textContent = accountLabel();
-  const active = loadTabs();
-  const initial = location.hash.slice(6) || active;
-  if (initial && visible().some(item => item.id === initial)) open(initial, { replace: true });
-  else render();
-  schedule(0);
-  setInterval(runSync, 15000);
-  if ('serviceWorker' in navigator && !window.NotesAndroid && !window.NotesMac) {
+  await changeAccount(location.hash.slice(6));
+  if (studentEdition) {
+    let incoming = Promise.resolve();
+    window.notesOpenPackage = source => {
+      incoming = incoming.then(async () => {
+        const dialog = $('dialog');
+        while (dialog.open) await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+        let file = source;
+        if (!(file instanceof File)) {
+          const url = new URL(source.url, location.href);
+          if (url.protocol !== location.protocol || url.host !== location.host || url.username || url.password) {
+            throw new Error('Вложение недоступно. Открой файл ещё раз.');
+          }
+          file = await incomingBackupFile(await fetch(url, { redirect: 'error' }), source.name);
+        }
+        return transfer.importPackage(file);
+      }).catch(report);
+      return incoming;
+    };
+    window.NotesAndroid?.incomingArchiveReady?.();
+    window.NotesWindows?.incomingArchiveReady?.();
+  }
+  if (window.NotesMac) {
+    window.notesInstallCourse = async file => {
+      const owner = scope;
+      let result = await transfer.installCourse(file);
+      if (result.missing.length) throw new Error('В курсе есть недоступные вложения.');
+      for (let attempt = 0; attempt < 12 && owner === scope; attempt++) {
+        const { active, trash } = catalog(items);
+        const home = active.find(row => row.id === result.homeId);
+        if (home) {
+          open(home.id);
+          break;
+        }
+        const folder = trash.find(row => row.id === result.folderId || row.id === result.homeId);
+        if (folder) {
+          await actions.restore(folder);
+          result = await transfer.installCourse(file);
+        } else {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          await refreshRecords(true);
+        }
+      }
+      if (owner !== scope || current?.id !== result.homeId)
+        throw new Error('Стартовая тетрадь курса недоступна. Добавлено ' + result.added +
+          ', обновлено ' + result.updated + ', пропущено ' + result.skipped + '.');
+      const totals = $('content').querySelector('.course-progress');
+      return { added: result.added, updated: result.updated, skipped: result.skipped,
+        library: scope === 'local' ? 'local' : 'account',
+        progressRows: [...(totals?.querySelectorAll('progress') || [])].map(row => ({ total: row.max, done: row.value })) };
+    };
+  }
+  setInterval(() => { if (!document.hidden) void runSync(); }, 15000);
+  if (!studentEdition && 'serviceWorker' in navigator && !window.NotesAndroid && !window.NotesMac) {
     navigator.serviceWorker.register('./sw.js').catch(report);
   }
 } catch (error) { report(error); }

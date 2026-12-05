@@ -1,0 +1,276 @@
+{
+  "version": "0.28.3",
+  "python": "3.13.2",
+  "core": {
+    "pyodide.js": "24a458425dcb4ea9836eb5ce26701d18cb769374e2b79247602ba605bf093278",
+    "pyodide.asm.js": "b22e5831eade9ff10e6fe2c811c68688cd91f10154377b4f80debcf5bafa1e56",
+    "pyodide.asm.wasm": "5effb6a1a6cc4a1a85bec4622701aa797c031e1de923cbbaf2ad47abdc4ab325",
+    "python_stdlib.zip": "71fee17f88a6260ec8c9c7c063533ee59c021fdc88a1ce76247378d3c4a35f4c",
+    "pyodide-lock.json": "f6e6f42f451f42affbbcddb00e8c9a3278dcbf399f57aab9f3f568839a7ff4a6"
+  },
+  "packages": {
+    "asttokens": {
+      "file": "asttokens-3.0.0-py3-none-any.whl",
+      "sha256": "7d614805c6a09a173d6c9c71e1b5d2463ccbbdb0768a256d3329023124a9f651"
+    },
+    "beautifulsoup4": {
+      "file": "beautifulsoup4-4.13.3-py3-none-any.whl",
+      "sha256": "b7f00a5cacb94099496beb9ba014a57c44c6b24e942cff254e24b9ee30e0fb43"
+    },
+    "certifi": {
+      "file": "certifi-2025.7.14-py3-none-any.whl",
+      "sha256": "50bf375b50d4673993570099f044348ee5a0ff66ed9e9489f4bdf5182f2f0b7f"
+    },
+    "charset-normalizer": {
+      "file": "charset_normalizer-3.4.2-py3-none-any.whl",
+      "sha256": "747b3fcff9eefacc2d19c75e7b8926ccebdcb78271a7b821af87eb367c43ccfe"
+    },
+    "contourpy": {
+      "file": "contourpy-1.3.1-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "3fe3d224ef8129f7be7062cf44c26a38a6cb6a1f07e11e93f33ec502476a40e7"
+    },
+    "cycler": {
+      "file": "cycler-0.12.1-py3-none-any.whl",
+      "sha256": "4c163eac65b7ced9007b4259575c045a172dd45d36de7e25ae97b2be67b4a7d1"
+    },
+    "decorator": {
+      "file": "decorator-5.2.1-py3-none-any.whl",
+      "sha256": "9b4debac88fa5916547843f759357bc05a67551055b63259c6ffd7ef6048790f"
+    },
+    "et-xmlfile": {
+      "file": "et_xmlfile-2.0.0-py3-none-any.whl",
+      "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa"
+    },
+    "executing": {
+      "file": "executing-2.2.0-py2.py3-none-any.whl",
+      "sha256": "3d52625dabfb0df2d7954c2ea23e24e3f8b4f8c173a65ff9c482cb5fbd3a79f2"
+    },
+    "fonttools": {
+      "file": "fonttools-4.56.0-py3-none-any.whl",
+      "sha256": "862f1298792269b5882f145efc0b2683b5101d30152e43152f2a9ee90e55755a"
+    },
+    "hashlib": {
+      "file": "hashlib-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "b5c736c84ce26cba4e5096c6b9d173a357666af5993cc08395bfb8bac997bb98"
+    },
+    "idna": {
+      "file": "idna-3.10-py3-none-any.whl",
+      "sha256": "03afc91d39e676e8684c421beb900c09269148d67b137c3fb45b7f319e8cd8b4"
+    },
+    "ipython": {
+      "file": "ipython-9.0.2-py3-none-any.whl",
+      "sha256": "96ce276d78bc1a48f17a284e607c0dfc0d088d19c1f0d44232c305fd66c61ec9"
+    },
+    "joblib": {
+      "file": "joblib-1.4.2-py3-none-any.whl",
+      "sha256": "55a8ee286a30916ba70189b59a494d5d7df160c2709f04d9e28f464bd159d2c0"
+    },
+    "kiwisolver": {
+      "file": "kiwisolver-1.4.8-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "01451f4a9f0dcd93ea6d9e2e577a793d4c9082fbf1f59cfb8ff3ba376f28d3e3"
+    },
+    "libopenblas": {
+      "file": "libopenblas-0.3.26.zip",
+      "sha256": "15c2c82b0fdfdde83a81190f35f5f4a0d15bf236a7e93944c433ae5ac6bf3ee5"
+    },
+    "libopenssl": {
+      "file": "libopenssl-1.1.1w.zip",
+      "sha256": "48965994b6ace00d3ebbc2dc1b65c11978582620f4ef6c71a50d9ea4c5fc7437"
+    },
+    "lzma": {
+      "file": "lzma-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "18523e1b59a6acc64857615fb48718ed6666ad1a562abf6707541427d3b01ace"
+    },
+    "matplotlib": {
+      "file": "matplotlib-3.8.4-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "4082bc4a9f7ab494137014991fe8afe83218aaaeb6bb4dbd6fd2b40c464742e5"
+    },
+    "matplotlib-inline": {
+      "file": "matplotlib_inline-0.1.7-py3-none-any.whl",
+      "sha256": "1966daf1880d7ca5f5081a2e1ddbecaba9c4c0beb1e5286d3d93af741a63b5a5"
+    },
+    "micropip": {
+      "file": "micropip-0.10.1-py3-none-any.whl",
+      "sha256": "b9a92334c27943f9180f9e2b32f26df2ba03920ac9c19eb5e8eb9b821e3ec8eb"
+    },
+    "mpmath": {
+      "file": "mpmath-1.3.0-py3-none-any.whl",
+      "sha256": "022134ea1b98efab4b011a40aaa89f19b45151c195e0d1610b9c8b28e5aaf85c"
+    },
+    "networkx": {
+      "file": "networkx-3.4.2-py3-none-any.whl",
+      "sha256": "9ca60612e2407d3c9256f1e30ddea54cacc1a548dcb95cc5b4535d382e33a3f2"
+    },
+    "numpy": {
+      "file": "numpy-2.2.5-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "3db3c4f3e0448f4d62a85c262692f1260ccd8a91335442bd2442f21ffeddb558"
+    },
+    "openpyxl": {
+      "file": "openpyxl-3.1.5-py2.py3-none-any.whl",
+      "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2"
+    },
+    "packaging": {
+      "file": "packaging-24.2-py3-none-any.whl",
+      "sha256": "fdbc12e70e25c89b3e95a853f09065c629ebd6add9bf7a788ce6cfdb35b5c7b0"
+    },
+    "pandas": {
+      "file": "pandas-2.3.1-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "01d16ef68eb333f3ac18e370aa352660f8f8d432f607ff1272a16cd2ea2e87ce"
+    },
+    "patsy": {
+      "file": "patsy-1.0.1-py2.py3-none-any.whl",
+      "sha256": "fa3d890904c4137cfff158631caa7ca937fbd16b8e9ba17d2adbd4da8a849416"
+    },
+    "pillow": {
+      "file": "pillow-11.3.0-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "52984112ca668d60291a7868011a04d66baf526d27e5eaef0a8a16e7ef22ab6c"
+    },
+    "prompt-toolkit": {
+      "file": "prompt_toolkit-3.0.50-py3-none-any.whl",
+      "sha256": "78a05f8b96f84ff0503bd73c551c35c407161a2cf108e9c4b7ee9b493b2112b7"
+    },
+    "pure-eval": {
+      "file": "pure_eval-0.2.3-py3-none-any.whl",
+      "sha256": "9b499b3ff78dc94197a1fa571447ae6cc612f6023a2637ef6f4b8a3ece5e8d5c"
+    },
+    "pydecimal": {
+      "file": "pydecimal-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "6947ddeab2ad1443433cb65bf13b3c43872a575c658554df4a4462f52c95e1f4"
+    },
+    "pydoc-data": {
+      "file": "pydoc_data-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "6987ee86ae7cbebd0a675290a143f13b82344caef0d1a32ae574983db14783f6"
+    },
+    "pygments": {
+      "file": "pygments-2.19.1-py3-none-any.whl",
+      "sha256": "5a74bfe77af6648151cd7ee935b2bf2dff34e23b8c54cfa3ffadfa1e0aa8fc04"
+    },
+    "pyparsing": {
+      "file": "pyparsing-3.2.1-py3-none-any.whl",
+      "sha256": "7d595baa16a4640b541ef894a01f1724425bc5b6a07be5e55b1168d637ba7747"
+    },
+    "python-dateutil": {
+      "file": "python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+      "sha256": "26b50ce706a17abdde09dbb95745a44f9320dfdb99e950c52b1a62a3d99e452c"
+    },
+    "pytz": {
+      "file": "pytz-2025.2-py2.py3-none-any.whl",
+      "sha256": "1d7f409837318a3a234a6394253a77900072616a42e5dba89c3214f70e77f31b"
+    },
+    "requests": {
+      "file": "requests-2.32.4-py3-none-any.whl",
+      "sha256": "2a5c13c71315e4f4453723cbef19e6a11017519b57f381f6888636fc1f7bef1e"
+    },
+    "scikit-learn": {
+      "file": "scikit_learn-1.7.0-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "212ae2f90eb1f017421c44e51468fcf4eb9d9a2d7f262cd7dda35b3919032b6a"
+    },
+    "scipy": {
+      "file": "scipy-1.14.1-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "6c4277bb1902f2064f5f4bd0ffbea67cf9aaf89a3fdc49e9ac1e078d9b574ef0"
+    },
+    "seaborn": {
+      "file": "seaborn-0.13.2-py3-none-any.whl",
+      "sha256": "636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987"
+    },
+    "setuptools": {
+      "file": "setuptools-76.0.0-py3-none-any.whl",
+      "sha256": "4394b38a7bc0fcf8e7c7fe1438d49781ebca9a54b14bc3c4de22d4acf5c08d83"
+    },
+    "six": {
+      "file": "six-1.17.0-py2.py3-none-any.whl",
+      "sha256": "618e0357f1724d937c20b75d691f0ba9e404de2701084e3c4f35995cfb879665"
+    },
+    "soupsieve": {
+      "file": "soupsieve-2.6-py3-none-any.whl",
+      "sha256": "e5952730a12b148d014a7d2012874999949259a9b71ebebe5f05157d8ffc76f5"
+    },
+    "sqlite3": {
+      "file": "sqlite3-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "bc9429a898016f040272b57e44c3beb7cebfa18226cc856d0b4abca88c8ceea7"
+    },
+    "ssl": {
+      "file": "ssl-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "68e1ac39f5e5a83d0eda2baec3771d5322a04c0bc5d6395db2cd6ff0ef57b00a"
+    },
+    "stack-data": {
+      "file": "stack_data-0.6.3-py3-none-any.whl",
+      "sha256": "b9c202e917306560e64e1747a5b786770b8f05840049ee740d10711fe8c3e14c"
+    },
+    "statsmodels": {
+      "file": "statsmodels-0.14.4-cp313-cp313-pyodide_2025_0_wasm32.whl",
+      "sha256": "6195ee4aff88d846a45f73d48851ae9acae788dd1fef4f223fe09992fab42250"
+    },
+    "sympy": {
+      "file": "sympy-1.13.3-py3-none-any.whl",
+      "sha256": "d28066226aba33c9908435b8aa58f24ba211a3116eee333dee639f91f9bb1379"
+    },
+    "threadpoolctl": {
+      "file": "threadpoolctl-3.5.0-py3-none-any.whl",
+      "sha256": "6b8ba5df6d6de2cf40a29c0b5f858b3479782dcdeb31aa3345e432dbc2a0c84a"
+    },
+    "traitlets": {
+      "file": "traitlets-5.14.3-py3-none-any.whl",
+      "sha256": "8906d1824ef5bd68a1694f501b244633d89cac64780540b6f2beeba2b43bd609"
+    },
+    "typing-extensions": {
+      "file": "typing_extensions-4.14.1-py3-none-any.whl",
+      "sha256": "cacfad0508850d9e87aaa4ba2af8c8fcd392cbb5a3c7ad33e76ab907da34544c"
+    },
+    "urllib3": {
+      "file": "urllib3-2.5.0-py3-none-any.whl",
+      "sha256": "6b830b2ec3add37f3922547568ec78aab8a9665a1a652f1dcf667020f8a1d6e3"
+    },
+    "wcwidth": {
+      "file": "wcwidth-0.2.13-py2.py3-none-any.whl",
+      "sha256": "d4e7f2f640c5f06bbff0f9f60383869a8c919b01668a6dc4429dd7f75ee19418"
+    }
+  },
+  "additional": {
+    "et-xmlfile": {
+      "name": "et-xmlfile",
+      "version": "2.0.0",
+      "file_name": "et_xmlfile-2.0.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl",
+      "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
+      "depends": [],
+      "imports": [
+        "et_xmlfile"
+      ],
+      "package_type": "package",
+      "install_dir": "site"
+    },
+    "openpyxl": {
+      "name": "openpyxl",
+      "version": "3.1.5",
+      "file_name": "openpyxl-3.1.5-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl",
+      "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
+      "depends": [
+        "et-xmlfile"
+      ],
+      "imports": [
+        "openpyxl"
+      ],
+      "package_type": "package",
+      "install_dir": "site"
+    },
+    "seaborn": {
+      "name": "seaborn",
+      "version": "0.13.2",
+      "file_name": "seaborn-0.13.2-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl",
+      "sha256": "636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987",
+      "depends": [
+        "matplotlib",
+        "pandas",
+        "numpy"
+      ],
+      "imports": [
+        "seaborn"
+      ],
+      "package_type": "package",
+      "install_dir": "site"
+    }
+  }
+}

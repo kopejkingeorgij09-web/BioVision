@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application' version '8.9.2'
 }
 
+def polyaVersionCode = 15
+
 android {
     namespace 'org.biovision.notes'
     compileSdk 35
@@ -9,27 +11,68 @@ android {
         applicationId 'org.biovision.notes'
         minSdk 26
         targetSdk 35
-        versionCode 13
-        versionName '0.8.1'
+        versionCode polyaVersionCode
+        versionName '1.1.0'
+        manifestPlaceholders = [appLabel: 'Поля']
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        student {
+            initWith release
+            applicationIdSuffix '.student'
+            versionNameSuffix '-student'
+            matchingFallbacks = ['release']
+        }
+        preview {
+            initWith release
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+            manifestPlaceholders = [appLabel: 'Поля · Тест']
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/notesAssets'))
+    for (name in ['release', 'debug', 'preview']) {
+        sourceSets.named(name) {
+            assets.srcDir(layout.buildDirectory.dir('generated/notesAssets'))
+        }
+    }
+    sourceSets.student.assets.srcDir(layout.buildDirectory.dir('generated/studentAssets'))
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('student')) { variant ->
+        for (output in variant.outputs) {
+            output.versionCode.set(providers.gradleProperty('studentVersionCode').map { Integer.parseInt(it) }.orElse(18))
+            output.versionName.set('1.1.1-student')
+        }
+    }
 }
 
 def notes = rootProject.projectDir.parentFile
-def assets = layout.buildDirectory.dir('generated/notesAssets')
-tasks.register('bundleNotesWeb', Exec) {
-    inputs.files(fileTree(notes) {
-        include 'index.html', 'style.css', 'icon.svg', 'manifest.webmanifest', 'sw.js', 'js/**', 'scripts/bundle-web.sh'
-    })
+def webInputs = fileTree(notes) {
+    include 'index.html', 'style.css', 'icon.svg', 'manifest.webmanifest', 'sw.js', 'js/**', 'scripts/bundle-web.sh', 'scripts/bundle-python*', 'python/**', 'python-editor.css'
+}
+def bundleNotesWeb = tasks.register('bundleNotesWeb', Exec) {
+    def assets = layout.buildDirectory.dir('generated/notesAssets')
+    inputs.files(webInputs)
     outputs.dir(assets)
     commandLine 'bash', new File(notes, 'scripts/bundle-web.sh'), assets.get().dir('www').asFile
 }
-tasks.named('preBuild') { dependsOn 'bundleNotesWeb' }
-
+def bundleStudentWeb = tasks.register('bundleStudentWeb', Exec) {
+    def assets = layout.buildDirectory.dir('generated/studentAssets')
+    inputs.files(webInputs)
+    outputs.dir(assets)
+    commandLine 'bash', new File(notes, 'scripts/bundle-web.sh'), assets.get().dir('www').asFile, '--student'
+}
+tasks.configureEach {
+    if (name == 'preStudentBuild') dependsOn(bundleStudentWeb)
+    if (name in ['preDebugBuild', 'preReleaseBuild', 'prePreviewBuild']) dependsOn(bundleNotesWeb)
+}
 dependencies {
     implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'com.google.mlkit:digital-ink-recognition:19.0.0'

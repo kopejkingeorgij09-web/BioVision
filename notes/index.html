@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f9f8ff">
+  <meta name="theme-color" content="#f8f8f4">
   <title>Поля · заметки</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="python-editor.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" crossorigin="anonymous"
     integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" crossorigin="anonymous"
@@ -15,25 +16,70 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
+  <svg class="glyph-bank" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="glyph-tag" viewBox="0 0 24 24"><path d="M3 4h8l10 10-7 7L3 10z M7.5 7.5h.01"/></symbol>
+    <symbol id="glyph-home" viewBox="0 0 24 24"><path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"/></symbol>
+    <symbol id="glyph-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z M12 6v6l4 2"/></symbol>
+    <symbol id="glyph-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+    <symbol id="glyph-trash" viewBox="0 0 24 24"><path d="M3 6h18 M8 6V4h8v2 M5 6l1 14h12l1-14 M10 10v6 M14 10v6"/></symbol>
+    <symbol id="glyph-folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="glyph-folder-add" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z M12 10v7 M8.5 13.5h7"/></symbol>
+    <symbol id="glyph-search" viewBox="0 0 24 24"><path d="M16.5 16.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></symbol>
+    <symbol id="glyph-plus" viewBox="0 0 24 24"><path d="M12 5v14 M5 12h14"/></symbol>
+    <symbol id="glyph-export" viewBox="0 0 24 24"><path d="M12 15V3 M7 8l5-5 5 5 M4 14v6h16v-6"/></symbol>
+    <symbol id="glyph-backup" viewBox="0 0 24 24"><path d="M7 17H5a4 4 0 0 1-.5-8 7 7 0 0 1 13-1 4.5 4.5 0 0 1 1 9H17 M12 12v9 M8.5 17.5 12 21l3.5-3.5"/></symbol>
+    <symbol id="glyph-more" viewBox="0 0 24 24"><path d="M4 12h.01 M12 12h.01 M20 12h.01"/></symbol>
+    <symbol id="glyph-settings" viewBox="0 0 24 24"><path d="m9 4 1-2h4l1 2 2 .9 2.2.1 2 3.5L20 10.5v3l1.2 2-2 3.5-2.2.1-2 .9-1 2h-4l-1-2-2-.9-2.2-.1-2-3.5 1.2-2v-3l-1.2-2 2-3.5 2.2-.1z M15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 0 0 7 0z"/></symbol>
+    <symbol id="glyph-sidebar" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M9 5v14"/></symbol>
+    <symbol id="glyph-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5"/></symbol>
+    <symbol id="glyph-back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7 M4 12h17"/></symbol>
+    <symbol id="glyph-close" viewBox="0 0 24 24"><path d="m6 6 12 12 M18 6 6 18"/></symbol>
+    <symbol id="glyph-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="glyph-restore" viewBox="0 0 24 24"><path d="M3 6v6h6 M3.2 12a8.5 8.5 0 1 1 1.5 5"/></symbol>
+    <symbol id="glyph-pages" viewBox="0 0 24 24"><path d="M5 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5z M9 3v18 M12 8h5 M12 12h4"/></symbol>
+    <symbol id="glyph-board" viewBox="0 0 24 24"><path d="M3 4h18v15H3z M8 22l2-3 M16 22l-2-3 M6 14l3-4 3 2 4-5"/></symbol>
+    <symbol id="glyph-text" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z M14 3v5h5 M8.5 12h7 M8.5 16h5"/></symbol>
+    <symbol id="glyph-python" viewBox="0 0 24 24"><path d="m7 8-4 4 4 4m10-8 4 4-4 4m-3-12-4 16"/></symbol>
+    <symbol id="glyph-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"/></symbol>
+    <symbol id="glyph-list" viewBox="0 0 24 24"><path d="M4 6h1 M8 6h12 M4 12h1 M8 12h12 M4 18h1 M8 18h12"/></symbol>
+    <symbol id="glyph-sort" viewBox="0 0 24 24"><path d="M5 4v16 M2 17l3 3 3-3 M11 6h10 M11 12h7 M11 18h4"/></symbol>
+    <symbol id="glyph-library" viewBox="0 0 24 24"><path d="M3 4h4v16H3z M9.5 4h4v16h-4z M15 5l4-1 3 15-4 .9z"/></symbol>
+    <symbol id="glyph-filter" viewBox="0 0 24 24"><path d="M4 7h16 M7 12h10 M10 17h4"/></symbol>
+    <symbol id="glyph-move" viewBox="0 0 24 24"><path d="M3 8V5h7l2 3h7v3 M3 8v11h8 M13 16h8 M18 13l3 3-3 3"/></symbol>
+    <symbol id="glyph-sheets" viewBox="0 0 24 24"><path d="M5 5h14v16H5z M8 2h14v16"/></symbol>
+  </defs></svg>
   <div id="app">
     <aside id="library" aria-label="Библиотека">
-      <header class="brand"><img src="icon.svg" alt=""><div><b>Поля</b><small>Библиотека заметок</small></div><button id="hide-library" type="button" aria-label="Закрыть библиотеку">×</button></header>
-      <button id="query" type="button" class="search">⌕ Поиск по заметкам</button>
-      <button id="new-item" type="button" class="primary">＋ Создать</button>
-      <button id="export-library" type="button">Экспорт всех заметок в PDF</button>
-      <nav id="tree" aria-label="Папки и заметки"></nav>
-      <footer><button id="sync" type="button">Локальная библиотека</button><button id="account" type="button">Войти</button></footer>
+      <header class="brand">
+        <img src="icon.svg" width="39" height="39" alt="">
+        <strong>Поля</strong>
+        <button id="hide-library" type="button" class="icon-button" aria-label="Закрыть библиотеку"><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-close"/></svg></button>
+      </header>
+      <button id="new-item" type="button" class="primary" aria-label="Создать заметку или папку"><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-plus"/></svg>Создать</button>
+      <button id="query" type="button" class="side-search"><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-search"/></svg>Поиск по заметкам</button>
+      <nav id="tree" aria-label="Разделы библиотеки"></nav>
+      <footer>
+        <div class="side-files">
+          <button id="backup-library" type="button"><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-backup"/></svg>Резервная копия</button>
+          <button id="export-library" type="button"><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-export"/></svg>Экспорт в PDF</button>
+        </div>
+        <div class="account-controls">
+          <button id="account" type="button">Войти</button>
+        </div>
+      </footer>
     </aside>
+    <button type="button" id="drawer-backdrop" aria-label="Вернуться в рабочую область" tabindex="-1"></button>
     <main id="workspace">
       <header class="editor-header">
-        <button id="show-library" type="button" aria-label="Библиотека">☰</button>
-        <button id="back-to-folder" type="button" aria-label="Назад в папку" title="Назад в папку" hidden>←</button>
+        <button id="show-library" type="button" aria-label="Библиотека"><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-sidebar"/></svg></button>
+        <button id="back-to-folder" type="button" aria-label="Назад в папку" title="Назад в папку" hidden><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-back"/></svg></button>
         <input id="title" hidden aria-label="Название заметки">
-        <span id="heading">Все заметки</span>
-        <button id="focus-mode" type="button" aria-label="Скрыть библиотеку" title="Скрыть библиотеку" hidden>◧</button>
-        <button id="fullscreen" type="button" aria-label="Полный экран" title="Полный экран" hidden>⛶</button>
-        <button id="settings" type="button" aria-label="Настройки">⚙</button>
-        <button id="more" type="button" aria-label="Действия с заметкой" hidden>•••</button>
+        <span id="heading">Библиотека</span>
+        <button id="focus-mode" type="button" aria-label="Скрыть библиотеку" title="Скрыть библиотеку" hidden><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-sidebar"/></svg></button>
+        <button id="fullscreen" type="button" aria-label="Полный экран" title="Полный экран" hidden><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-fullscreen"/></svg></button>
+        <button id="sync" type="button" title="Состояние библиотеки на устройствах">Локальная библиотека</button>
+        <button id="settings" type="button" aria-label="Настройки"><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-settings"/></svg></button>
+        <button id="more" type="button" aria-label="Действия с заметкой" hidden><svg class="glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#glyph-more"/></svg></button>
       </header>
       <nav id="note-tabs" aria-label="Открытые заметки" hidden></nav>
       <div id="tools" hidden></div>
@@ -46,6 +92,6 @@
   <div id="message" role="status" aria-live="polite"></div>
   <aside id="utilities" aria-label="Инструменты" hidden></aside>
   <button id="timer-chip" type="button" aria-label="Открыть таймер" hidden></button>
-  <input id="file-picker" type="file" accept=".pdf,.txt,image/*,video/*" multiple hidden>
+  <input id="file-picker" type="file" accept=".pdf,.txt,.doc,.docx,.rtf,.odt,.ppt,.pptx,.key,.odp,image/*,video/*" multiple hidden>
 </body>
 </html>

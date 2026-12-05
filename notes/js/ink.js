@@ -1,213 +1,24 @@
-const svgNamespace = 'http://www.w3.org/2000/svg';
-function svg(tag, attrs = {}) {
-  const node = document.createElementNS(svgNamespace, tag);
-  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
-  return node;
-}
+import { svg, distance, limit, center, line, shapeNode, within, segments, straighten, boundsOf, crossesLasso } from './ink-geometry.js';
+import { StrokeLayer } from './ink-layer.js';
+import { EraserGesture } from './ink-eraser.js';
+import { paintFormatted, richField } from './text-format.js';
+export { outline } from './ink-geometry.js';
 
-const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const limit = (n, low, high) => Math.max(low, Math.min(n, high));
-const center = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-const line = point => point.slice(0, 2).map(n => n.toFixed(2)).join(' ');
-
-export function outline(points, width) {
-  if (points.length === 1) {
-    const [x, y, pressure] = points[0];
-    const radius = width * (0.25 + pressure * 0.5);
-    return `M ${x - radius} ${y} a ${radius} ${radius} 0 1 0 ${2 * radius} 0 a ${radius} ${radius} 0 1 0 ${-2 * radius} 0 Z`;
-  }
-  const left = [], right = [];
-  for (let i = 0; i < points.length; i++) {
-    const [x, y, pressure] = points[i];
-    const previous = points[Math.max(0, i - 1)];
-    const next = points[Math.min(points.length - 1, i + 1)];
-    const tangent = Math.atan2(next[1] - previous[1], next[0] - previous[0]) + Math.PI / 2;
-    const radius = width * (0.22 + pressure * 0.64);
-    const dx = Math.cos(tangent) * radius, dy = Math.sin(tangent) * radius;
-    left.push([x + dx, y + dy]);
-    right.push([x - dx, y - dy]);
-  }
-  const perimeter = left.concat(right.reverse());
-  const start = center(perimeter.at(-1), perimeter[0]);
-  return 'M ' + line(start) + perimeter.map((p, i) =>
-    ' Q ' + line(p) + ' ' + line(center(p, perimeter[(i + 1) % perimeter.length]))).join('') + ' Z';
-}
-
-function shapeNode(stroke) {
-  const { points, tool, width } = stroke;
-  const legacyAuto = ['#28223c', '#eee9ff'].includes(stroke.color);
-  let color = stroke.color === 'auto' || legacyAuto ? (tool === 'highlight' ? '#e8af2d' : 'var(--ink)') : stroke.color;
-  if (tool !== 'highlight' && !stroke.fixedColor && color !== '#25242d' && /^#[0-9a-f]{6}$/i.test(color)) {
-    const rgb = color.slice(1).match(/../g).map(value => {
-      const channel = parseInt(value, 16) / 255;
-      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
-    });
-    const luminance = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
-    if (luminance > .60) color = 'var(--light-ink-fallback,' + color + ')';
-    else if (luminance < .13) color = 'var(--dark-ink-fallback,' + color + ')';
-  }
-  const [x1, y1] = points[0], [x2, y2] = points.at(-1);
-  const attrs = { fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-  if (tool === 'line') return svg('line', { ...attrs, x1, y1, x2, y2 });
-  if (tool === 'rect') return svg('rect', { ...attrs, x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
-  if (tool === 'ellipse') return svg('ellipse', { ...attrs, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, rx: Math.abs(x2 - x1) / 2, ry: Math.abs(y2 - y1) / 2 });
-  if (stroke.geometry === 'polygon') return svg('polygon', { ...attrs, points: points.map(line).join(' ') });
-  if (tool === 'highlight') return svg('polyline', {
-    ...attrs, opacity: 0.28, 'stroke-width': width * 4, points: points.map(p => line(p)).join(' '),
-  });
-  return svg('path', { fill: color, d: outline(points, width) });
-}
-
-function within(p, polygon) {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [x, y] = polygon[i], [px, py] = polygon[j];
-    if ((y > p[1]) !== (py > p[1]) && p[0] < (px - x) * (p[1] - y) / (py - y) + x) inside = !inside;
-  }
-  return inside;
-}
-
-function segmentDistance(p, a, b) {
-  const x = b[0] - a[0], y = b[1] - a[1], length = x * x + y * y;
-  if (!length) return distance(p, a);
-  const t = limit(((p[0] - a[0]) * x + (p[1] - a[1]) * y) / length, 0, 1);
-  return distance(p, [a[0] + t * x, a[1] + t * y]);
-}
-
-// Distance between two complete paths, including crossings between samples.
-function segmentGap(a, b, c, d) {
-  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  const ab = [cross(a, b, c), cross(a, b, d)], cd = [cross(c, d, a), cross(c, d, b)];
-  if (ab[0] * ab[1] < 0 && cd[0] * cd[1] < 0) return 0;
-  return Math.min(segmentDistance(a, c, d), segmentDistance(b, c, d), segmentDistance(c, a, b), segmentDistance(d, a, b));
-}
-
-function segments(stroke) {
-  const [a, b] = [stroke.points[0], stroke.points.at(-1)];
-  if (stroke.tool === 'rect') return [a, [b[0], a[1]], b, [a[0], b[1]], a];
-  if (stroke.tool === 'ellipse') {
-    const [cx, cy] = center(a, b);
-    return Array.from({ length: 25 }, (_, i) => {
-      const angle = i * Math.PI / 12;
-      return [cx + (b[0] - a[0]) / 2 * Math.cos(angle), cy + (b[1] - a[1]) / 2 * Math.sin(angle)];
-    });
-  }
-  return stroke.points;
-}
-
-function simplify(points, tolerance) {
-  let farthest = tolerance, split = -1;
-  for (let i = 1; i < points.length - 1; i++) {
-    const error = segmentDistance(points[i], points[0], points.at(-1));
-    if (error > farthest) { farthest = error; split = i; }
-  }
-  if (split === -1) return [points[0], points.at(-1)];
-  return simplify(points.slice(0, split + 1), tolerance).slice(0, -1).concat(simplify(points.slice(split), tolerance));
-}
-
-function evenSamples(points) {
-  const lengths = [0];
-  for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + distance(points[i - 1], points[i]));
-  const length = lengths.at(-1);
-  let i = 1;
-  const samples = Array.from({ length: 65 }, (_, index) => {
-    const target = length * index / 64;
-    while (lengths[i] < target && i < points.length - 1) i++;
-    const fraction = (target - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1);
-    const a = points[i - 1], b = points[i];
-    return [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction];
-  });
-  return { length, samples };
-}
-
-function regularRectangle(corners) {
-  const [a, b, c, d] = corners;
-  const x = b[0] - a[0] + c[0] - d[0], y = b[1] - a[1] + c[1] - d[1];
-  const angle = Math.atan2(y, x), u = [Math.cos(angle), Math.sin(angle)], v = [-u[1], u[0]];
-  const project = ([x, y], axis) => x * axis[0] + y * axis[1];
-  const us = corners.map(p => project(p, u)), vs = corners.map(p => project(p, v));
-  const midU = (Math.min(...us) + Math.max(...us)) / 2, midV = (Math.min(...vs) + Math.max(...vs)) / 2;
-  let halfU = (Math.max(...us) - Math.min(...us)) / 2, halfV = (Math.max(...vs) - Math.min(...vs)) / 2;
-  if (Math.min(halfU, halfV) >= Math.max(halfU, halfV) * .84) halfU = halfV = (halfU + halfV) / 2;
-  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
-    const s = midU + i * halfU, t = midV + j * halfV;
-    return [s * u[0] + t * v[0], s * u[1] + t * v[1]];
-  });
-}
-
-function straighten(stroke) {
-  if (stroke.tool !== 'pen' || stroke.geometry || stroke.points.length < 2) return stroke;
-  const { length, samples: points } = evenSamples(stroke.points);
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const [x, y] of points) {
-    left = Math.min(left, x); top = Math.min(top, y);
-    right = Math.max(right, x); bottom = Math.max(bottom, y);
-  }
-  const width = right - left, height = bottom - top, span = Math.hypot(width, height);
-  if (span < 22) return stroke;
-  const start = points[0], end = points.at(-1);
-  const gap = distance(start, end);
-  if (gap >= span * .78 && length <= gap * 1.5 &&
-      points.every(point => segmentDistance(point, start, end) <= gap * .10)) {
-    const finish = [...end];
-    if (Math.abs(end[0] - start[0]) < gap * .07) finish[0] = start[0];
-    if (Math.abs(end[1] - start[1]) < gap * .07) finish[1] = start[1];
-    return { ...stroke, tool: 'line', points: [start, finish] };
-  }
-  if (gap > span * .26 || Math.min(width, height) < span * .19 || length < span * 1.9 || length > span * 3.5) return stroke;
-
-  // Start at the point farthest from the seam, then simplify both halves of the loop.
-  const seam = center(start, end);
-  const opposite = points.reduce((far, point, i) => distance(point, seam) > distance(points[far], seam) ? i : far, 0);
-  const ring = points.slice(opposite, -1).concat([seam], points.slice(1, opposite + 1));
-  const split = points.length - opposite - 1;
-  const vertices = simplify(ring.slice(0, split + 1), span * .07).slice(0, -1)
-    .concat(simplify(ring.slice(split), span * .07).slice(0, -1));
-  const corners = vertices.filter((point, i) =>
-    segmentDistance(point, vertices[(i + vertices.length - 1) % vertices.length], vertices[(i + 1) % vertices.length]) > span * .05);
-  const area = Math.abs(corners.reduce((sum, [x, y], i) => {
-    const [a, b] = corners[(i + 1) % corners.length];
-    return sum + x * b - y * a;
-  }, 0)) / 2;
-  const closesPolygon = area > width * height * .28 &&
-    corners.every((p, i) => distance(p, corners[(i + 1) % corners.length]) > span * .16);
-  if (closesPolygon && (corners.length === 3 || corners.length === 4)) {
-    let polygon = corners;
-    if (corners.length === 4) {
-      const nearlyRight = corners.every((p, i) => {
-        const prev = corners[(i + 3) % 4], next = corners[(i + 1) % 4];
-        const dot = (prev[0] - p[0]) * (next[0] - p[0]) + (prev[1] - p[1]) * (next[1] - p[1]);
-        return Math.abs(dot) / (distance(p, prev) * distance(p, next)) < .48;
-      });
-      polygon = nearlyRight ? regularRectangle(corners) : null;
-    }
-    if (polygon) {
-      const closed = polygon.concat([polygon[0]]).map(([x, y]) => [x, y, .5]);
-      return { ...stroke, geometry: 'polygon', points: closed };
-    }
-  }
-
-  const radialErrors = points.map(([x, y]) => Math.abs(Math.hypot(2 * (x - left) / width - 1, 2 * (y - top) / height - 1) - 1));
-  if (area < width * height * .45 || Math.max(...radialErrors) > .30 ||
-      radialErrors.reduce((sum, value) => sum + value, 0) / points.length > .12) return stroke;
-  if (Math.min(width, height) >= Math.max(width, height) * .83) {
-    const cx = (left + right) / 2, cy = (top + bottom) / 2, radius = (width + height) / 4;
-    return { ...stroke, tool: 'ellipse', points: [[cx - radius, cy - radius], [cx + radius, cy + radius]] };
-  }
-  return { ...stroke, tool: 'ellipse', points: [[left, top], [right, bottom]] };
-}
+// Leave room for the attachment strip and size toolbar above a focused file.
+const attachmentTopInset = 88;
 
 export function showExistingMarks(host, mark, width, height) {
   if (!mark) return;
   const scale = width / 1000;
   const layer = svg('svg', { class: 'board-existing-ink', viewBox: '0 0 1000 ' + height / scale });
-  layer.append(...(mark.strokes ?? []).map(shapeNode));
+  for (const stroke of mark.strokes ?? []) layer.append(shapeNode(stroke));
   const text = document.createElement('div');
   text.className = 'board-existing-text';
   text.style.transform = 'scale(' + scale + ')';
   for (const item of mark.texts ?? []) {
     const field = document.createElement('span');
-    field.textContent = item.text;
+    field.className = 'ink-existing-field';
+    paintFormatted(field, item);
     field.style.left = item.x + 'px';
     field.style.top = item.y + 'px';
     field.style.width = (item.width ?? 250) + 'px';
@@ -255,64 +66,7 @@ export function createSurface(host, content, options) {
   let interactionLocked = false;
   let frame = 0, viewDirty = false, previewDirty = false;
   let renderedTexts;
-  const cachedInk = new Map();
-  // Bound eraser work to nearby strokes, including strokes outside the viewport.
-  const inkCells = new Map(), wideInk = new Set();
-  const cellSize = 128, maxCells = 256;
-  let renderedStrokes, inkOrder = 0;
-
-  function cellKeys(bounds) {
-    const [left, top, right, bottom] = bounds.map(n => Math.floor(n / cellSize));
-    if ((right - left + 1) * (bottom - top + 1) > maxCells) return null;
-    const keys = [];
-    for (let x = left; x <= right; x++) for (let y = top; y <= bottom; y++) keys.push(x + ',' + y);
-    return keys;
-  }
-
-  function removeInk(id) {
-    const entry = cachedInk.get(id);
-    if (!entry) return;
-    for (const key of entry.cells ?? []) {
-      const cell = inkCells.get(key);
-      cell.delete(entry);
-      if (!cell.size) inkCells.delete(key);
-    }
-    wideInk.delete(entry);
-    entry.node.remove();
-    cachedInk.delete(id);
-  }
-
-  function nearbyInk(bounds) {
-    const keys = cellKeys(bounds);
-    if (!keys) return cachedInk.values();
-    const candidates = new Set(wideInk);
-    for (const key of keys) for (const entry of inkCells.get(key) ?? []) candidates.add(entry);
-    return candidates;
-  }
-
-  function addInk(stroke) {
-    const old = cachedInk.get(stroke.id);
-    const node = shapeNode(stroke);
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const [x, y] of stroke.points) {
-      left = Math.min(left, x); top = Math.min(top, y);
-      right = Math.max(right, x); bottom = Math.max(bottom, y);
-    }
-    const pad = stroke.width * 4;
-    const bounds = [left - pad, top - pad, right + pad, bottom + pad];
-    const entry = { stroke, node, bounds, geometryBounds: [left, top, right, bottom],
-      order: old?.order ?? inkOrder++, cells: cellKeys(bounds) };
-    if (old) { old.node.replaceWith(node); removeInk(stroke.id); }
-    else ink.append(node);
-    cachedInk.set(stroke.id, entry);
-    if (entry.cells) for (const key of entry.cells) {
-      if (!inkCells.has(key)) inkCells.set(key, new Set());
-      inkCells.get(key).add(entry);
-    }
-    else wideInk.add(entry);
-    cullEntry(entry);
-  }
-
+  const strokeLayer = new StrokeLayer(ink);
   function scheduleFrame(kind) {
     if (kind === 'view') viewDirty = true;
     else previewDirty = true;
@@ -322,39 +76,6 @@ export function createSurface(host, content, options) {
       if (viewDirty) { viewDirty = false; renderView(); }
       if (previewDirty) { previewDirty = false; if (active) strokePreview(); }
     });
-  }
-
-  function cullInk() {
-    if (!board) return;
-    for (const entry of cachedInk.values()) cullEntry(entry);
-  }
-
-  function cullEntry(entry) {
-    if (!board) return;
-    const margin = 180 / view.zoom;
-    const left = -view.x / view.zoom - margin, top = -view.y / view.zoom - margin;
-    const right = left + width / view.zoom + margin * 2, bottom = top + height / view.zoom + margin * 2;
-    const b = entry.bounds;
-    const hidden = b[2] < left || b[0] > right || b[3] < top || b[1] > bottom;
-    if (entry.hidden !== hidden) {
-      entry.node.style.display = hidden ? 'none' : '';
-      entry.hidden = hidden;
-    }
-  }
-
-  function renderInk() {
-    if (renderedStrokes === state.strokes) return;
-    renderedStrokes = state.strokes;
-    const ids = new Set();
-    for (const stroke of state.strokes ?? []) {
-      ids.add(stroke.id);
-      const entry = cachedInk.get(stroke.id);
-      if (entry?.stroke === stroke) continue;
-      addInk(stroke);
-    }
-    for (const id of cachedInk.keys()) {
-      if (!ids.has(id)) removeInk(id);
-    }
   }
 
   function viewport() {
@@ -382,7 +103,11 @@ export function createSurface(host, content, options) {
     host.style.setProperty('--paper-scale', scale);
     host.style.setProperty('--grid-x', left + 'px');
     host.style.setProperty('--grid-y', top + 'px');
-    cullInk();
+    if (board) {
+      const margin = 180;
+      strokeLayer.show([(-left - margin) / scale, (-top - margin) / scale,
+        (width - left + margin) / scale, (height - top + margin) / scale]);
+    }
     renderSelection();
     if (board && (view.x !== lastView.x || view.y !== lastView.y || view.zoom !== lastView.zoom)) {
       lastView = { ...view };
@@ -393,7 +118,7 @@ export function createSurface(host, content, options) {
   }
 
   function render() {
-    renderInk();
+    strokeLayer.sync(state.strokes);
     renderSelection();
     if (renderedTexts === state.texts) return;
     renderedTexts = state.texts;
@@ -406,15 +131,13 @@ export function createSurface(host, content, options) {
       box.style.top = item.y + 'px';
       const available = Math.max(48, (board ? Infinity : options.width) - item.x);
       const maxWidth = Math.min(available, 2200);
-      const field = document.createElement('textarea');
+      const field = document.createElement('div');
       const handle = document.createElement('button');
       handle.className = 'text-resize';
       handle.type = 'button';
       handle.setAttribute('aria-label', 'Изменить ширину текстового поля');
-      field.value = item.text;
-      field.rows = 1;
       field.dataset.textId = item.id;
-      field.placeholder = 'Текст…';
+      field.dataset.placeholder = 'Текст…';
       field.setAttribute('aria-label', 'Текст рядом со штрихами');
       let width = limit(item.width ?? 250, 48, maxWidth);
       let snapshotTaken = item.id === newTextId;
@@ -424,8 +147,6 @@ export function createSurface(host, content, options) {
         field.style.fontSize = (item.pt ?? 12) + 'pt';
         field.style.fontWeight = item.bold ? '700' : '400';
         field.style.fontStyle = item.italic ? 'italic' : 'normal';
-        field.style.height = 'auto';
-        field.style.height = field.scrollHeight + 2 + 'px';
       }
       function editFormat(properties) {
         item = { ...item, ...properties };
@@ -442,14 +163,14 @@ export function createSurface(host, content, options) {
       }
       field.addEventListener('focus', notify);
       field.addEventListener('blur', () => { snapshotTaken = false; });
-      field.addEventListener('input', () => {
-        item = { ...item, text: field.value };
+      richField(field, item, (props, format) => {
+        item = { ...item, ...props };
         state = { ...state, texts: state.texts.map(text => text.id === item.id ? item : text) };
         renderedTexts = state.texts;
-        commit(state, !snapshotTaken);
+        commit(state, format || !snapshotTaken);
         snapshotTaken = true;
         measure();
-      });
+      }, options.askLink);
       handle.addEventListener('pointerdown', event => {
         event.preventDefault();
         handle.setPointerCapture(event.pointerId);
@@ -528,15 +249,6 @@ export function createSurface(host, content, options) {
     if (selectCopy) {
       selected = copy.strokes;
       selectedTexts = copy.texts;
-      const xs = [], ys = [];
-      for (const stroke of selected) for (const [x, y] of segments(stroke)) { xs.push(x); ys.push(y); }
-      for (const text of selectedTexts) {
-        const box = typing.querySelector('[data-text-id="' + CSS.escape(text.id) + '"]').parentElement;
-        xs.push(text.x, text.x + box.offsetWidth); ys.push(text.y, text.y + box.offsetHeight);
-      }
-      const bounds = values => values.reduce(([min, max], value) => [Math.min(min, value), Math.max(max, value)], [Infinity, -Infinity]);
-      const [l, r] = bounds(xs), [t, b] = bounds(ys);
-      selectedOutline = [[l - 8, t - 8], [r + 8, t - 8], [r + 8, b + 8], [l - 8, b + 8]];
       render();
       positionSelection();
     }
@@ -571,16 +283,12 @@ export function createSurface(host, content, options) {
     const item = { id: crypto.randomUUID(), x: board ? x : limit(x, 0, options.width - 48), y, text: '', pt: settings().textPt ?? 12 };
     newTextId = item.id;
     update({ ...state, texts: [...(state.texts ?? []), item] });
-    typing.lastElementChild?.querySelector('textarea')?.focus();
+    typing.lastElementChild?.querySelector('.formatted-field')?.focus();
   }
 
   function update(next, objects = [], inkChange) {
     state = next;
-    if (inkChange) {
-      for (const id of inkChange.removed ?? []) removeInk(id);
-      for (const stroke of inkChange.added ?? []) addInk(stroke);
-      renderedStrokes = state.strokes;
-    }
+    if (inkChange) strokeLayer.change(next.strokes, inkChange);
     render();
     commit(next, true, objects);
     positionSelection();
@@ -591,7 +299,7 @@ export function createSurface(host, content, options) {
   function selectionBounds() {
     const points = [];
     for (const stroke of selected) {
-      const [l, t, r, b] = cachedInk.get(stroke.id).geometryBounds;
+      const [l, t, r, b] = strokeLayer.entries.get(stroke.id).geometryBounds;
       points.push([l, t], [r, b]);
     }
     for (const item of selectedTexts) {
@@ -682,7 +390,7 @@ export function createSurface(host, content, options) {
     // Restore the original stacking order, including adjacent selected strokes.
     for (const { entry, next } of [...active.selectionNodes].reverse()) {
       ink.insertBefore(entry.node, next?.parentNode === ink ? next : null);
-      cullEntry(entry);
+      strokeLayer.restoreVisibility(entry);
     }
     active.selectionLayer.remove();
     for (const { box } of active.selectionTexts) {
@@ -744,26 +452,12 @@ export function createSurface(host, content, options) {
   }
 
   function erase(point) {
-    const start = active.erasePoint ?? point;
-    const radius = 16 / viewport().scale;
-    active.erasePoint = point;
-    const sweep = [Math.min(start[0], point[0]) - radius, Math.min(start[1], point[1]) - radius,
-      Math.max(start[0], point[0]) + radius, Math.max(start[1], point[1]) + radius];
-    for (const entry of nearbyInk(sweep)) {
-      const { stroke, bounds, node } = entry;
-      if (active.erased.has(stroke.id)) continue;
-      const pad = radius + stroke.width * (stroke.tool === 'highlight' ? 2 : 1);
-      if (bounds && (bounds[2] < Math.min(start[0], point[0]) - pad || bounds[0] > Math.max(start[0], point[0]) + pad ||
-          bounds[3] < Math.min(start[1], point[1]) - pad || bounds[1] > Math.max(start[1], point[1]) + pad)) continue;
-      const points = entry.segments ??= segments(stroke);
-      if (points.some((p, i) => segmentGap(start, point, p, points[i + 1] ?? p) <= pad)) {
-        active.erased.add(stroke.id);
-        node.style.opacity = '0';
-      }
-    }
+    active.eraser.sweep(point);
+    if (active.eraser.dirty.size) scheduleFrame('preview');
   }
 
   function strokePreview() {
+    if (active.eraser) { active.eraser.paint(); return; }
     if (active.shape) { preview.replaceChildren(shapeNode(active.shape)); return; }
     if (['move', 'resize'].includes(active.tool)) { previewSelection(selectionTransform(), active.objectBounds); return; }
     if (active.tool === 'pen') {
@@ -814,7 +508,7 @@ export function createSurface(host, content, options) {
     active = {
       id: crypto.randomUUID(), pointer: event.pointerId, pointerType: event.pointerType, tool,
       color: onPdf && tool !== 'highlight' ? '#25242d' : prefs.autoColor ? 'auto' : prefs.color,
-      fixedColor: onPdf, width: prefs.width, points: [point], erased: new Set(),
+      fixedColor: onPdf, width: prefs.width, points: [point],
       screen: [event.clientX, event.clientY],
     };
     if (['move', 'resize'].includes(tool)) {
@@ -823,16 +517,24 @@ export function createSurface(host, content, options) {
       active.anchor = [corner?.includes('w') ? b[2] : b[0], corner?.includes('n') ? b[3] : b[1]];
       active.scaleLimits = selectionScaleLimits();
       active.selectionNodes = selected.map(stroke => {
-        const entry = cachedInk.get(stroke.id);
+        const entry = strokeLayer.entries.get(stroke.id);
         return { entry, next: entry.node.nextSibling };
       });
       active.selectionTexts = selectedTexts.map(item => ({ item,
         box: typing.querySelector('[data-text-id="' + item.id + '"]')?.parentElement }));
       active.selectionLayer = svg('g');
-      for (const { entry } of active.selectionNodes) { active.selectionLayer.append(entry.node); entry.node.style.display = ''; }
+      for (const { entry } of active.selectionNodes) {
+        strokeLayer.reveal(entry);
+        active.selectionLayer.append(entry.node);
+      }
       ink.append(active.selectionLayer);
     }
-    if (tool === 'erase') erase(point);
+    if (tool === 'erase') {
+      const radius = limit(Number(prefs.eraseRadius) || 16, 2, 96) / viewport().scale;
+      active.eraser = new EraserGesture(strokeLayer, prefs.eraseMode, radius);
+      erase(point);
+      active.eraser.paint();
+    }
     else if (tool !== 'hand' && tool !== 'text') strokePreview();
   }
 
@@ -842,10 +544,13 @@ export function createSurface(host, content, options) {
   }
 
   function pasteAt(data, targetX, targetY) {
-    const points = data.strokes.flatMap(stroke => stroke.points).concat(data.texts.map(text => [text.x, text.y]));
-    if (!points.length) return;
-    const left = points.reduce((min, point) => Math.min(min, point[0]), Infinity);
-    const top = points.reduce((min, point) => Math.min(min, point[1]), Infinity);
+    let left = Infinity, top = Infinity;
+    for (const stroke of data.strokes) {
+      const [x, y] = boundsOf(stroke.points);
+      left = Math.min(left, x); top = Math.min(top, y);
+    }
+    for (const item of data.texts) { left = Math.min(left, item.x); top = Math.min(top, item.y); }
+    if (!Number.isFinite(left) || !Number.isFinite(top)) return;
     appendCopies(data, targetX - left, targetY - top, true);
   }
 
@@ -860,7 +565,8 @@ export function createSurface(host, content, options) {
     clipboard?.dismiss();
     const point = localPoint(event);
     const inside = prefs.tool === 'lasso' && selectedOutline.length && within(point, selectedOutline);
-    if (event.pointerType === 'touch' && !active && !pointers.size && clipboard?.offer && !inside) {
+    const fingerDrawing = prefs.finger && prefs.tool !== 'hand';
+    if (event.pointerType === 'touch' && !fingerDrawing && !active && !pointers.size && clipboard?.offer && !inside) {
       const { pointerId, clientX, clientY } = event;
       hold = { pointerId, clientX, clientY, timer: setTimeout(() => {
         cancelHold();
@@ -873,9 +579,15 @@ export function createSurface(host, content, options) {
     } else cancelHold();
     const corner = event.target.getAttribute?.('data-selection-corner');
     const selectedTouch = inside;
-    if (!corner && !selectedTouch && event.pointerType === 'touch' && (board || !prefs.finger)) {
+    const joinsFinger = active?.pointerType === 'touch' && active.pointer !== event.pointerId;
+    if (event.pointerType === 'touch' && !corner &&
+        (joinsFinger || pointers.size || !selectedTouch && !fingerDrawing)) {
       if (active?.pointerType === 'pen') return;
       event.preventDefault();
+      if (joinsFinger) {
+        pointers.set(active.pointer, active.screen);
+        finishStroke({ pointerId: active.pointer }, false, false);
+      }
       pointers.set(event.pointerId, [event.clientX, event.clientY]);
       surface.setPointerCapture(event.pointerId);
       const p = [...pointers.values()];
@@ -883,7 +595,11 @@ export function createSurface(host, content, options) {
       return;
     }
     // Recover a missed pen-up without joining two separate contacts.
-    if (active?.pointerType === 'pen' && event.pointerType === 'pen') finishStroke(event, true, false);
+    if (active && event.pointerType === 'pen') {
+      // Discard a tentative finger mark when the stylus takes over. A second
+      // pen contact closes a missed lift, even if Android reused a different ID.
+      finishStroke({ pointerId: active.pointer }, active.pointerType === 'pen', false);
+    }
     if (active || (event.button !== 0 && event.pointerType !== 'pen')) return;
     if (event.pointerType === 'pen') {
       if (event.button === 2 && !event.pressure && !(event.buttons & 1)) return;
@@ -917,6 +633,8 @@ export function createSurface(host, content, options) {
     if (pointers.has(event.pointerId)) {
       pointers.set(event.pointerId, [event.clientX, event.clientY]);
       const p = [...pointers.values()];
+      const prefs = settings();
+      if (p.length === 1 && prefs.finger && prefs.tool !== 'hand') return;
       const next = p.length > 1 ? center(...p) : p[0];
       const span = p.length > 1 ? distance(...p) : 0;
       const factor = gesture.distance && span ? span / gesture.distance : 1;
@@ -934,6 +652,7 @@ export function createSurface(host, content, options) {
       return;
     }
     if (!active || event.pointerId !== active.pointer) return;
+    if (event.pointerType === 'touch' && active.tool !== 'hand') active.screen = [event.clientX, event.clientY];
     if (active.tool === 'text') return;
     if (event.pointerType === 'pen') {
       // Samsung WebView may deliver a final MOVE after contact is already gone.
@@ -972,7 +691,14 @@ export function createSurface(host, content, options) {
       else if (event.pointerType !== 'pen' || sample.pressure !== 0) appendPoint(sample, rect);
     }
     if (['lasso', 'move', 'resize'].includes(active.tool)) scheduleFrame('preview');
-    else if (active.tool !== 'erase') { strokePreview(); waitForShape(event); }
+    else if (active.tool !== 'erase') {
+      // Show the first movement immediately; batch later hardware samples at
+      // display cadence without dropping pressure, timestamps, or the pen tip.
+      if (!active.moved) strokePreview();
+      else scheduleFrame('preview');
+      active.moved = true;
+      waitForShape(event);
+    }
   });
 
   function end(event) {
@@ -992,32 +718,31 @@ export function createSurface(host, content, options) {
       // UP belongs to the contact; hover recovery deliberately excludes it.
       erase(localPoint(event, rect));
     }
-    const freehand = active.pointerType === 'pen' && ['pen', 'highlight'].includes(active.tool);
-    const terminalDistance = distance(localPoint(event), active.points.at(-1)) * viewport().scale;
-    // Ignore a distant zero-pressure lift sample; it creates the hairline tails.
-    if (save && includeTerminal && !['hand', 'erase'].includes(active.tool) &&
-        !(freehand && event.pressure === 0 && terminalDistance > 12)) {
-      appendPoint(event, surface.getBoundingClientRect(), true);
+    if (save && includeTerminal && !['hand', 'erase'].includes(active.tool)) {
+      const rect = surface.getBoundingClientRect();
+      const freehand = active.pointerType === 'pen' && ['pen', 'highlight'].includes(active.tool);
+      if (freehand && !active.shape) {
+        for (const sample of event.getCoalescedEvents?.() ?? []) {
+          if (sample.pressure > 0) appendPoint(sample, rect);
+        }
+      }
+      const liftDistance = distance(localPoint(event, rect), active.points.at(-1)) * viewport().scale;
+      if (!(freehand && event.pressure === 0 && liftDistance > 12)) appendPoint(event, rect, true);
     }
-    const { id, points, tool, color, width, erased, objectBounds, fixedColor, shape } = active;
+    const { id, points, tool, color, width, eraser, objectBounds, fixedColor, shape } = active;
     const transform = ['move', 'resize'].includes(tool) ? selectionTransform() : null;
     if (transform) resetSelectionPreview(objectBounds);
     clearTimeout(shapeTimer);
     active = null;
     preview.replaceChildren();
     previewDirty = false;
-    if (!save) {
-      for (const id of erased) {
-        const node = cachedInk.get(id)?.node;
-        if (node) node.style.opacity = '';
-      }
-      render(); return;
-    }
-    previewDirty = false;
+    eraser?.close();
+    if (!save) { render(); return; }
     if (tool === 'text') { addText(points[0]); return; }
     if (tool === 'hand') return;
     if (tool === 'erase') {
-      if (erased.size) update({ ...state, strokes: (state.strokes ?? []).filter(stroke => !erased.has(stroke.id)) }, [], { removed: erased });
+      const edit = eraser.result(state.strokes ?? []);
+      if (edit) update({ ...state, strokes: edit.strokes }, [], edit.change);
       return;
     }
     if (transform) {
@@ -1029,10 +754,10 @@ export function createSurface(host, content, options) {
       if (points.length < 3) return;
       const bounds = points.reduce(([l, t, r, b], [x, y]) => [Math.min(l, x), Math.min(t, y), Math.max(r, x), Math.max(b, y)],
         [Infinity, Infinity, -Infinity, -Infinity]);
-      selected = [...nearbyInk(bounds)].filter(entry => {
+      selected = [...strokeLayer.near(bounds)].filter(entry => {
         const [l, t, r, b] = entry.geometryBounds;
         if (r < bounds[0] || l > bounds[2] || b < bounds[1] || t > bounds[3]) return false;
-        return (entry.segments ??= segments(entry.stroke)).some(point => within(point, points));
+        return crossesLasso(entry.segments ??= segments(entry.stroke), points);
       }).sort((a, b) => a.order - b.order).map(entry => entry.stroke);
       const boxes = Array.from(typing.children);
       selectedTexts = (state.texts ?? []).filter((text, index) => {
@@ -1090,8 +815,8 @@ export function createSurface(host, content, options) {
     cancelHold(); clearTimeout(shapeTimer); showSelection?.(null);
     resize.disconnect();
     cancelAnimationFrame(frame);
-    cachedInk.clear();
-    inkCells.clear(); wideInk.clear();
+    active?.eraser?.close();
+    strokeLayer.clear();
     active = null;
   }, { once: true });
   renderView();
@@ -1101,6 +826,8 @@ export function createSurface(host, content, options) {
     view: () => ({ ...view }),
     refreshSelection: renderSelection,
     setInteractionLocked(locked) {
+      if (locked && active) finishStroke({ pointerId: active.pointer }, false, false);
+      if (locked) cancelHold();
       interactionLocked = locked;
       pointers.clear(); gesture = null;
       overlay.style.visibility = locked ? 'hidden' : '';
@@ -1131,7 +858,7 @@ export function createSurface(host, content, options) {
     focus(x, y, fitWidth = 0) {
       if (!board) return;
       const zoom = fitWidth ? limit(Math.min(1, (width - 44) / fitWidth), 0.15, 6) : view.zoom;
-      view = { x: 22 - x * zoom, y: 49 - y * zoom, zoom };
+      view = { x: 22 - x * zoom, y: (fitWidth ? attachmentTopInset : 49) - y * zoom, zoom };
       renderView();
     },
     zoom(factor) {
@@ -1139,17 +866,25 @@ export function createSurface(host, content, options) {
       zoom(rect.x + width / 2, rect.y + height / 2, view.zoom * factor);
     },
     fit() {
-      const points = (state.strokes ?? []).flatMap(stroke => stroke.points).concat((state.texts ?? []).map(t => [t.x, t.y]));
-      for (const file of options.worldLayers?.[0]?.children ?? []) {
-        const x = file.offsetLeft, y = file.offsetTop;
-        points.push([x, y], [x + file.offsetWidth, y + file.offsetHeight]);
+      const corners = [];
+      for (const entry of strokeLayer.entries.values()) {
+        const [l, t, r, b] = entry.bounds;
+        if (Number.isFinite(l)) corners.push([l, t], [r, b]);
       }
-      if (!points.length) view = { x: 0, y: 0, zoom: 1 };
+      for (const item of state.texts ?? []) corners.push([item.x, item.y], [item.x + (item.width ?? 250), item.y + (item.pt ?? 12) * 2]);
+      const boardFiles = options.worldLayers?.[0]?.querySelectorAll('.board-file') ?? [];
+      const mindNodes = options.worldLayers?.[1]?.querySelectorAll('.mind-node') ?? [];
+      for (const file of [...boardFiles, ...mindNodes]) {
+        const x = file.offsetLeft, y = file.offsetTop;
+        corners.push([x, y], [x + file.offsetWidth, y + file.offsetHeight]);
+      }
+      if (!corners.length) view = { x: 0, y: 0, zoom: 1 };
       else {
-        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-        for (const [x, y] of points) { left = Math.min(x, left); top = Math.min(y, top); right = Math.max(x, right); bottom = Math.max(y, bottom); }
-        const zoom = limit(Math.min(width / (right - left + 240), height / (bottom - top + 160)), 0.15, 2);
-        view = { zoom, x: (width - (left + right) * zoom) / 2, y: (height - (top + bottom) * zoom) / 2 };
+        const [left, top, right, bottom] = boundsOf(corners);
+        const inset = boardFiles.length ? attachmentTopInset : 0;
+        const availableHeight = Math.max(1, height - inset);
+        const zoom = limit(Math.min(width / (right - left + 240), availableHeight / (bottom - top + 160)), 0.15, 2);
+        view = { zoom, x: (width - (left + right) * zoom) / 2, y: (height + inset - (top + bottom) * zoom) / 2 };
       }
       renderView();
     },

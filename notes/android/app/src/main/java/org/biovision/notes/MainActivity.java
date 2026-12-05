@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -55,18 +56,8 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int PICK_FILES = 11;
-    private static final int SAVE_PDF = 12;
-    private File exportedPdf;
-    private FileOutputStream pdfOutput;
-    private String exportedPdfName;
-    private boolean pdfChoosing;
-
-    private synchronized void clearPdfExport() {
-        try { if (pdfOutput != null) pdfOutput.close(); } catch (IOException ignored) {}
-        pdfOutput = null;
-        if (exportedPdf != null) exportedPdf.delete();
-        exportedPdf = null; pdfChoosing = false;
-    }
+    private DocumentExport documentExport;
+    private IncomingArchive incomingArchive;
 
     private static final long MAX_CLIP_FILE = 50L * 1024 * 1024;
     private final ExecutorService clipboardWorker = Executors.newSingleThreadExecutor();
@@ -88,10 +79,18 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        documentExport = new DocumentExport(this, clipboardWorker, (id, saved, error) -> {
+            if (id != 0) {
+                web.evaluateJavascript("window.notesBackupSaved?.(" + id + "," + saved + "," + JSONObject.quote(error) + ");", null);
+            } else if (saved || !error.isEmpty()) {
+                web.evaluateJavascript("window.notesPdfSaved?.(" + JSONObject.quote(error) + ");", null);
+            }
+        });
         final WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
             .build();
         web = new PenWebView();
+        incomingArchive = new IncomingArchive(this, web, HOST);
         if (Build.VERSION.SDK_INT >= 33) web.setAutoHandwritingEnabled(false);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -102,7 +101,12 @@ public final class MainActivity extends Activity {
         web.getSettings().setMediaPlaybackRequiresUserGesture(true);
         web.addJavascriptInterface(new InkBridge(), "NotesAndroid");
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+                incomingArchive.pageStarted();
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                WebResourceResponse archive = incomingArchive.intercept(request);
+                if (archive != null) return archive;
                 Uri uri = request.getUrl();
                 if (HOST.equals(uri.getHost()) && uri.getPath() != null && uri.getPath().startsWith("/clipboard/")) {
                     ClipboardFile entry = clipboardFiles.remove(uri.getLastPathSegment());
@@ -145,8 +149,19 @@ public final class MainActivity extends Activity {
                 pendingFiles = callback;
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, options.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE)
-                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "text/plain", "image/*", "video/*"});
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, options.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                // Android providers disagree on the MIME type of .polya files.
+                // Let the archive parser verify the selected document.
+                String accepted = String.join(",", options.getAcceptTypes());
+                if (accepted.contains(".pdf") && accepted.contains("image/")) {
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/pdf", "text/plain", "image/*", "video/*", "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.presentation",
+                        "application/rtf", "application/vnd.apple.keynote", "application/octet-stream"
+                    });
+                }
                 try { startActivityForResult(intent, PICK_FILES); }
                 catch (ActivityNotFoundException error) { callback.onReceiveValue(null); pendingFiles = null; }
                 return true;
@@ -162,27 +177,19 @@ public final class MainActivity extends Activity {
             });
         }
         setContentView(root);
+        incomingArchive.restore(state, getIntent());
         if (state == null || web.restoreState(state) == null) web.loadUrl("https://" + HOST + "/assets/www/index.html");
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        incomingArchive.receive(intent);
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if (code == SAVE_PDF) {
-            final Uri target = result == RESULT_OK && data != null ? data.getData() : null;
-            final File source = exportedPdf;
-            if (target == null || source == null) { clearPdfExport(); return; }
-            clipboardWorker.execute(() -> {
-                String error = "";
-                try (InputStream input = new FileInputStream(source);
-                     java.io.OutputStream output = getContentResolver().openOutputStream(target, "wt")) {
-                    if (output == null) throw new IOException("Не удалось открыть файл");
-                    byte[] buffer = new byte[65536]; int count;
-                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-                } catch (Exception failure) { error = "Не удалось сохранить PDF: " + failure.getMessage(); }
-                clearPdfExport();
-                final String message = error;
-                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) web.evaluateJavascript("window.notesPdfSaved?.(" + JSONObject.quote(message) + ");", null); });
-            });
+        if (code == DocumentExport.PICK_DESTINATION) {
+            documentExport.saveTo(result == RESULT_OK && data != null ? data.getData() : null);
             return;
         }
         if (code == PICK_FILES && pendingFiles != null) {
@@ -193,6 +200,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         web.saveState(state);
+        incomingArchive.save(state);
         super.onSaveInstanceState(state);
     }
 
@@ -227,7 +235,8 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (pendingFiles != null) pendingFiles.onReceiveValue(null);
         pendingFiles = null;
-        clearPdfExport();
+        documentExport.clear();
+        incomingArchive.close();
         clipboardClosed = true;
         clipboardWorker.shutdownNow();
         for (ClipboardFile entry : clipboardFiles.values()) entry.file.delete();
@@ -370,36 +379,20 @@ public final class MainActivity extends Activity {
     }
 
     private final class InkBridge {
-        @JavascriptInterface public synchronized boolean beginPdfExport(String filename) {
-            if (exportedPdf != null || pdfChoosing) return false;
-            try {
-                exportedPdf = File.createTempFile("polya-export-", ".pdf", getCacheDir());
-                pdfOutput = new FileOutputStream(exportedPdf);
-                exportedPdfName = filename.replaceAll("[\\\\/:*?\"<>|]", "_");
-                return true;
-            } catch (IOException error) { clearPdfExport(); return false; }
+        @JavascriptInterface public String appVersion() { return BuildConfig.VERSION_NAME; }
+        @JavascriptInterface public void incomingArchiveReady() {
+            runOnUiThread(() -> incomingArchive.pageReady());
         }
-        @JavascriptInterface public synchronized boolean appendPdfChunk(String data) {
-            if (pdfOutput == null || data.length() > 65536) return false;
-            try { pdfOutput.write(android.util.Base64.decode(data, android.util.Base64.DEFAULT)); return true; }
-            catch (Exception error) { clearPdfExport(); return false; }
+        @JavascriptInterface public void incomingArchiveDone(String token) {
+            runOnUiThread(() -> incomingArchive.done(token));
         }
-        @JavascriptInterface public synchronized void cancelPdfExport() { clearPdfExport(); }
-        @JavascriptInterface public synchronized void finishPdfExport() {
-            if (pdfOutput == null || exportedPdf == null) return;
-            try { pdfOutput.close(); pdfOutput = null; pdfChoosing = true; }
-            catch (IOException error) { clearPdfExport(); return; }
-            runOnUiThread(() -> {
-                try {
-                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf")
-                        .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, exportedPdfName);
-                    startActivityForResult(intent, SAVE_PDF);
-                } catch (Exception error) {
-                    clearPdfExport();
-                    web.evaluateJavascript("window.notesPdfSaved?.('Не удалось открыть диалог сохранения PDF');", null);
-                }
-            });
+        @JavascriptInterface public boolean beginPdfExport(String filename) { return documentExport.begin(0, filename); }
+        @JavascriptInterface public boolean beginBackupExport(int id, String filename) {
+            return id > 0 && documentExport.begin(id, filename);
         }
+        @JavascriptInterface public boolean appendPdfChunk(String base64) { return documentExport.append(base64); }
+        @JavascriptInterface public void finishPdfExport() { documentExport.finish(); }
+        @JavascriptInterface public void cancelPdfExport() { documentExport.clear(); }
 
         @JavascriptInterface public void readClipboard(String requestId) {
             if (!requestId.matches("[a-fA-F0-9-]{36}")) return;

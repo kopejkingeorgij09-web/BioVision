@@ -1,15 +1,22 @@
 import { attachmentBlob } from './cloud.js';
 import { createSurface, showExistingMarks } from './ink.js';
 import { button, element } from './text.js';
+import { choose, labelled } from './ui.js';
 
-const pdfResources = document.documentElement.dataset.bundled === 'true'
-  ? new URL('./vendor/pdfjs/', location.href).href
-  : 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/';
-export const pdfBase = pdfResources + 'legacy/build/';
+import { pdfDocument } from './pdf-runtime.js';
+import { mountPdfPages, openPdf, pdfPageSizes } from './pdf-pages.js';
+import { mountNotebook } from './notebook.js';
+export { pdfBase, pdfDocument, pdfSearchPages } from './pdf-runtime.js';
+
 export const maxFile = 50 * 1024 * 1024;
 const extensions = {
   pdf: 'application/pdf', txt: 'text/plain', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+  tif: 'image/tiff', tiff: 'image/tiff', bmp: 'image/bmp',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  key: 'application/vnd.apple.keynote', odt: 'application/vnd.oasis.opendocument.text',
+  odp: 'application/vnd.oasis.opendocument.presentation', rtf: 'application/rtf',
   heic: 'image/heic', heif: 'image/heif', mp4: 'video/mp4', webm: 'video/webm',
   mov: 'video/quicktime', m4v: 'video/x-m4v',
 };
@@ -18,48 +25,12 @@ export function describeFile(file) {
   const mime = extensions[file.name.split('.').at(-1).toLowerCase()]
     ?? Object.values(extensions).find(type => type === file.type);
   if (!mime) throw new Error('Формат не поддерживается: ' + file.name);
-  if (file.size > maxFile) throw new Error('Файл больше 50 МБ: ' + file.name);
+  if (file.size > maxFile) throw new Error('Файл больше 50 МиБ: ' + file.name);
   if (!file.size) throw new Error('Пустой файл: ' + file.name);
-  return { id: crypto.randomUUID(), name: file.name, mime, size: file.size, marks: {} };
-}
-
-let pdfModule;
-export async function pdfDocument(blob) {
-  pdfModule ??= import(pdfBase + 'pdf.mjs').catch(error => {
-    pdfModule = null;
-    throw error;
-  });
-  const pdf = await pdfModule;
-  pdf.GlobalWorkerOptions.workerSrc = pdfBase + 'pdf.worker.mjs';
-  return pdf.getDocument({
-    data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false,
-    cMapUrl: pdfResources + 'cmaps/', cMapPacked: true, standardFontDataUrl: pdfResources + 'standard_fonts/',
-    wasmUrl: pdfResources + 'wasm/',
-  });
-}
-
-const indexedPdfs = new Map();
-export function pdfSearchPages(library, id) {
-  const key = library + ':' + id;
-  if (!indexedPdfs.has(key)) {
-    const pending = (async () => {
-      const task = await pdfDocument(await attachmentBlob(library, id));
-      try {
-        const pdf = await task.promise;
-        const pages = [];
-        for (let i = 1; i <= pdf.numPages; i++) {
-          const page = await pdf.getPage(i);
-          const content = await page.getTextContent();
-          pages.push(content.items.map(item => item.str ?? '').join(' ').trim());
-          page.cleanup();
-        }
-        return pages;
-      } finally { await task.destroy(); }
-    })().catch(error => { indexedPdfs.delete(key); throw error; });
-    if (indexedPdfs.size >= 24) indexedPdfs.delete(indexedPdfs.keys().next().value);
-    indexedPdfs.set(key, pending);
-  }
-  return indexedPdfs.get(key);
+  const originalOnly = !mime.startsWith('image/') && !mime.startsWith('video/') && !['text/plain', 'application/pdf'].includes(mime);
+  const storageEncoding = originalOnly || ['image/tiff', 'image/bmp'].includes(mime) ? 'base64' : undefined;
+  return { id: crypto.randomUUID(), name: file.name, mime, size: file.size, marks: {},
+    ...(storageEncoding && { storageEncoding }) };
 }
 
 export async function openMedia(root, attachment, options) {
@@ -69,18 +40,21 @@ export async function openMedia(root, attachment, options) {
   const loading = element('p', 'Загрузка вложения…', 'muted');
   view.append(controls, loading);
   controls.append(button('← К заметке', close), element('strong', attachment.name));
+  if (options.remove) controls.append(button('Удалить вложение', options.remove));
   root.append(view);
 
   let pageView;
-  let paperSignal;
+  let paperSignal, detachSurface;
   function show(content, width, key) {
     paperSignal?.abort();
+    detachSurface?.();
     paperSignal = new AbortController();
     pageView?.remove();
     const paper = element('div', undefined, 'paper mark-file' + (attachment.mime === 'application/pdf' ? ' pdf-paper' : ''));
     paper.append(content);
     view.append(paper);
     pageView = paper;
+    attachment.marks ??= {};
     const surface = createSurface(paper, attachment.marks[key] ?? { strokes: [], texts: [] }, {
       ...surfaceOptions, signal: paperSignal.signal, width,
       commit(mark, history) {
@@ -88,10 +62,10 @@ export async function openMedia(root, attachment, options) {
         onMark(attachment, history);
       },
     });
-    options.onSurface?.(surface);
+    detachSurface = options.onSurface?.(surface);
   }
 
-  signal.addEventListener('abort', () => paperSignal?.abort(), { once: true });
+  signal.addEventListener('abort', () => { paperSignal?.abort(); detachSurface?.(); }, { once: true });
   let blob;
   try {
     blob = await attachmentBlob(library, attachment.id, attachment);
@@ -107,43 +81,26 @@ export async function openMedia(root, attachment, options) {
     if (attachment.mime === 'application/pdf') {
       loading.textContent = 'Подготовка страниц PDF…';
       view.append(loading);
-      const task = await pdfDocument(blob);
-      if (signal.aborted) { await task.destroy(); return; }
-      signal.addEventListener('abort', () => void task.destroy(), { once: true });
-      const document = await task.promise;
+      if (options.insert) controls.append(button('Вставить PDF в тетрадь', options.insert));
+      const pdf = await openPdf(library, attachment, signal, blob);
+      const sizes = await pdfPageSizes(pdf, { library, id: attachment.id, signal });
       if (signal.aborted) return;
-      let page = 1, generation = 0, painting;
-      const number = element('span');
-      const prev = button('‹', () => draw(page - 1).catch(report));
-      const next = button('›', () => draw(page + 1).catch(report));
-      controls.append(prev, number, next);
-      async function draw(index) {
-        if (index < 1 || index > document.numPages || signal.aborted) return;
-        page = index;
-        options.onPage?.(page);
-        number.textContent = page + ' / ' + document.numPages;
-        prev.disabled = page === 1;
-        next.disabled = page === document.numPages;
-        const mine = ++generation;
-        painting?.cancel();
-        const content = await document.getPage(index);
-        if (signal.aborted || mine !== generation) return;
-        const canvas = element('canvas');
-        const natural = content.getViewport({ scale: 1 });
-        const pixels = Math.max(1300, Math.min(8192, Math.floor(Math.sqrt(24000000 * natural.width / natural.height)), root.clientWidth * (devicePixelRatio || 1) * 2));
-        const viewport = content.getViewport({ scale: pixels / natural.width });
-        canvas.width = Math.round(viewport.width);
-        canvas.height = Math.round(viewport.height);
-        painting = content.render({ canvas, canvasContext: canvas.getContext('2d'), viewport });
-        await painting.promise;
-        if (signal.aborted || mine !== generation) return;
-        loading.remove();
-        show(canvas, 1000, 'page-' + index);
-      }
-      function report(error) {
-        if (!signal.aborted && error.name !== 'RenderingCancelledException') message(error.message);
-      }
-      await draw(Math.min(document.numPages, Math.max(1, options.initialPage ?? 1)));
+      loading.remove();
+      view.classList.add('pdf-viewer');
+      const pages = sizes.map(([width, height], index) => ({
+        strokes: [], texts: [], ...attachment.marks?.['page-' + (index + 1)],
+        id: 'pdf-page-' + (index + 1), pdf: { fileId: attachment.id, page: index + 1, width, height },
+      }));
+      mountNotebook({
+        root, parent: view, toolbar: controls, key: library + ':pdf:' + attachment.id,
+        getData: () => ({ pages }), library, options: () => surfaceOptions, signal,
+        attach: options.onSurface, viewerPdf: pdf, initialPage: options.initialPage, onPage: options.onPage,
+        updatePage({ pdf, strokes, texts }, history) {
+          attachment.marks ??= {};
+          attachment.marks['page-' + pdf.page] = { strokes, texts };
+          onMark(attachment, history);
+        },
+      });
       return;
     }
 
@@ -177,6 +134,10 @@ export async function openMedia(root, attachment, options) {
       return;
     }
 
+    if (!attachment.mime.startsWith('video/')) {
+      view.append(element('p', 'Скачай оригинал, чтобы открыть его в редакторе документов или презентаций.', 'muted'));
+      return;
+    }
     const video = element('video');
     video.controls = true;
     video.playsInline = true;
@@ -190,7 +151,7 @@ export async function openMedia(root, attachment, options) {
     const caption = element('span');
     function fill() {
       const options = [new Option('Пометки по времени', '')];
-      for (const key of Object.keys(attachment.marks).sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)))) {
+      for (const key of Object.keys(attachment.marks ?? {}).filter(key => key.startsWith('frame-')).sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)))) {
         options.push(new Option((Number(key.slice(6)) / 1000).toFixed(2) + ' с', key));
       }
       frames.replaceChildren(...options);
@@ -211,7 +172,7 @@ export async function openMedia(root, attachment, options) {
       capture(sought);
       sought = '';
     });
-    video.addEventListener('play', () => { pageView?.remove(); paperSignal?.abort(); caption.textContent = ''; fill(); });
+    video.addEventListener('play', () => { pageView?.remove(); paperSignal?.abort(); detachSurface?.(); detachSurface = undefined; caption.textContent = ''; fill(); });
     video.addEventListener('error', () => message('Этот формат видео не воспроизводится на устройстве'));
     frames.addEventListener('change', () => {
       if (!frames.value) return;
@@ -233,32 +194,45 @@ export async function openMedia(root, attachment, options) {
 
 export const boardFileWidth = 720;
 
+const minBoardFileWidth = 64;
+const maxBoardFileWidth = 4000;
+const clampBoardFileWidth = width => Math.max(minBoardFileWidth, Math.min(maxBoardFileWidth, width));
+
 function editBoardFile(panel, tools, file, options) {
   tools.classList.add('board-image-tools');
   panel.classList.add('board-image-panel');
-  const move = button('Переместить', () => {});
-  move.className = 'board-image-move';
-  move.setAttribute('aria-label', 'Переместить изображение ' + file.name);
-  const resize = button('↘', () => {});
-  resize.className = 'board-image-resize';
-  resize.setAttribute('aria-label', 'Изменить размер изображения ' + file.name);
-  const document = file.mime === 'application/pdf';
-  const label = document ? 'PDF' : file.mime.startsWith('video/') ? 'видео' : 'изображение';
+  const label = file.mime === 'application/pdf' ? 'PDF' : file.mime.startsWith('image/') ? 'изображение' : 'вложение';
+  const actions = element('div', undefined, 'board-size-toolbar');
+  actions.setAttribute('role', 'group');
+  actions.setAttribute('aria-label', 'Размер и положение: ' + file.name);
+  const move = button('⠿', () => {}, 'board-image-move');
   move.setAttribute('aria-label', 'Переместить ' + label + ' ' + file.name);
+  move.title = 'Перетащи, чтобы переместить';
+  const resize = button('↘', () => {}, 'board-image-resize');
   resize.setAttribute('aria-label', 'Изменить размер ' + label + ' ' + file.name);
-  const size = button('Размер ↔', () => {});
-  size.className = 'board-file-size';
+  resize.title = 'Потяни за угол, чтобы изменить размер';
+  const smaller = button('−', () => stepWidth(-1));
+  smaller.setAttribute('aria-label', 'Уменьшить ширину: ' + file.name);
+  const larger = button('+', () => stepWidth(1));
+  larger.setAttribute('aria-label', 'Увеличить ширину: ' + file.name);
+  const size = element('button', undefined, 'board-file-size');
+  size.type = 'button';
   size.setAttribute('aria-label', 'Изменить размер ' + label + ' сверху');
-  tools.append(move, size, resize);
-  if (document) { tools.classList.add('board-document-tools'); panel.classList.add('board-document'); }
-  let gesture, frame = 0;
+  size.title = 'Потяни в сторону или нажми, чтобы ввести ширину';
+  actions.append(move, smaller, size, larger);
+  tools.append(actions, resize);
+  let gesture, frame = 0, widthDragged = false;
 
   function layout([x, y, width]) {
-    width = Math.max(64, Math.min(4000, width));
+    width = clampBoardFileWidth(width);
     for (const node of [panel, tools]) {
       node.style.left = x + 'px'; node.style.top = y + 'px'; node.style.width = width + 'px';
     }
     panel.style.setProperty('--image-scale', width / boardFileWidth);
+    size.textContent = Math.round(width) + ' пкс';
+    size.setAttribute('aria-description', 'Текущая ширина ' + Math.round(width) + ' пикселей');
+    smaller.disabled = width <= minBoardFileWidth;
+    larger.disabled = width >= maxBoardFileWidth;
     tools.style.height = panel.offsetHeight + 'px';
     for (const text of panel.querySelectorAll('.board-existing-text')) text.style.transform = 'scale(' + width / 1000 + ')';
     options.host.dispatchEvent(new Event('boardviewchange'));
@@ -272,7 +246,7 @@ function editBoardFile(panel, tools, file, options) {
     },
     preview: layout,
     commit(bounds) {
-      const width = Math.max(64, Math.min(4000, bounds[2]));
+      const width = clampBoardFileWidth(bounds[2]);
       file.boardPosition = { x: bounds[0], y: bounds[1] };
       file.boardWidth = width;
       layout([bounds[0], bounds[1], width]);
@@ -282,18 +256,57 @@ function editBoardFile(panel, tools, file, options) {
   layout(object.bounds());
   options.registerObject?.(object);
 
+  function changeWidth(value) {
+    const bounds = object.bounds();
+    const width = clampBoardFileWidth(value);
+    if (Math.abs(width - bounds[2]) < .01) return;
+    bounds[2] = width;
+    object.commit(bounds);
+    options.onTransform?.(file);
+  }
+
+  function stepWidth(direction) {
+    const width = object.bounds()[2];
+    changeWidth(Math.round(width) + direction * Math.max(8, Math.round(width * .1)));
+  }
+
+  size.addEventListener('click', event => {
+    if (widthDragged && event.detail > 0) { widthDragged = false; return; }
+    choose('Ширина вложения', (dialog, close) => {
+      const form = element('form');
+      const field = element('input');
+      Object.assign(field, { type: 'number', min: minBoardFileWidth, max: maxBoardFileWidth,
+        value: Math.round(object.bounds()[2]), required: true });
+      const apply = element('button', 'Применить', 'primary');
+      apply.type = 'submit';
+      const buttons = element('div', undefined, 'dialog-actions');
+      buttons.append(button('Отмена', close), apply);
+      form.append(labelled('Ширина, пкс', field), buttons);
+      dialog.append(form);
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (!field.reportValidity()) return;
+        changeWidth(field.valueAsNumber);
+        close();
+      };
+      field.select();
+    });
+  }, { signal: options.signal });
+
   function nextBounds(event) {
     const { bounds, start, mode, zoom } = gesture;
     const dx = (event.clientX - start[0]) / zoom, dy = (event.clientY - start[1]) / zoom;
     if (mode === 'move') return [bounds[0] + dx, bounds[1] + dy, bounds[2], bounds[3]];
     const aspect = bounds[3] / bounds[2];
-    const width = Math.max(64, Math.min(4000, bounds[2] + (dx + dy * aspect) / (1 + aspect * aspect)));
+    const delta = mode === 'width' ? dx : (dx + dy * aspect) / (1 + aspect * aspect);
+    const width = clampBoardFileWidth(bounds[2] + delta);
     return [bounds[0], bounds[1], width, bounds[3] * width / bounds[2]];
   }
-  for (const [handle, mode] of [[move, 'move'], [size, 'resize'], [resize, 'resize']]) {
+  for (const [handle, mode] of [[move, 'move'], [size, 'width'], [resize, 'resize']]) {
     handle.addEventListener('pointerdown', event => {
       if (gesture || (event.button !== 0 && event.pointerType !== 'pen')) return;
       event.preventDefault(); event.stopPropagation();
+      if (mode === 'width') widthDragged = false;
       handle.setPointerCapture(event.pointerId);
       options.onInteraction?.(true);
       gesture = { pointer: event.pointerId, bounds: object.bounds(), start: [event.clientX, event.clientY], mode,
@@ -308,6 +321,7 @@ function editBoardFile(panel, tools, file, options) {
       if (!gesture || gesture.pointer !== event.pointerId) return;
       cancelAnimationFrame(frame); frame = 0;
       const before = gesture.bounds, after = nextBounds(event);
+      if (mode === 'width') widthDragged = Math.abs(event.clientX - gesture.start[0]) > 3;
       gesture = null;
       if (event.type === 'pointerup' && after.some((value, i) => Math.abs(value - before[i]) > .1)) {
         object.commit(after); options.onTransform?.(file);
@@ -323,7 +337,7 @@ function editBoardFile(panel, tools, file, options) {
         event.preventDefault();
         bounds[0] += event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
         bounds[1] += event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
-      } else if (mode === 'resize' && ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp'].includes(event.key)) {
+      } else if (mode !== 'move' && ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp'].includes(event.key)) {
         event.preventDefault(); bounds[2] *= ['ArrowRight', 'ArrowUp'].includes(event.key) ? 1.05 : 1 / 1.05;
       } else return;
       object.commit(bounds); options.onTransform?.(file);
@@ -333,7 +347,7 @@ function editBoardFile(panel, tools, file, options) {
 }
 
 export function boardFilesWithPositions(files) {
-  let nextX = Math.max(70, ...files.map(file => file.boardPosition ? file.boardPosition.x + 800 : 70));
+  let nextX = files.reduce((next, file) => file.boardPosition ? Math.max(next, file.boardPosition.x + 800) : next, 70);
   return files.map(file => {
     if (file.boardPosition) return file;
     const placed = { ...file, boardPosition: { x: nextX, y: 80 } };
@@ -347,6 +361,7 @@ export async function mountBoardFile(content, controls, file, options) {
   const { x, y } = file.boardPosition;
   const panel = element('section', undefined, 'board-file');
   const tools = element('div', undefined, 'board-file-controls');
+  tools.dataset.boardAttachment = file.id;
   for (const node of [panel, tools]) {
     node.style.left = x + 'px';
     node.style.top = y + 'px';
@@ -369,81 +384,8 @@ export async function mountBoardFile(content, controls, file, options) {
       signal.addEventListener('abort', () => void task.destroy().catch(() => {}), { once: true });
       const pdf = await task.promise;
       if (signal.aborted) return;
-      const queued = new WeakMap();
-      const observer = new IntersectionObserver(entries => {
-        for (const entry of entries) {
-          const sheet = queued.get(entry.target);
-          if (!sheet) continue;
-          sheet.visible = entry.isIntersecting;
-          if (sheet.visible) void sheet.render();
-          else {
-            sheet.task?.cancel();
-            sheet.canvas?.remove();
-            sheet.canvas = null;
-          }
-        }
-      }, { root: host, rootMargin: '280px' });
-      signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-      for (let start = 1; start <= pdf.numPages && !signal.aborted; start += 12) {
-        const pages = await Promise.all(Array.from({ length: Math.min(12, pdf.numPages - start + 1) }, (_, offset) => pdf.getPage(start + offset)));
-        if (signal.aborted) return;
-        for (const [offset, page] of pages.entries()) {
-          const number = start + offset;
-          const natural = page.getViewport({ scale: 1 });
-          const height = Math.round(boardFileWidth * natural.height / natural.width);
-          const sheet = element('section', undefined, 'board-pdf-page');
-          sheet.dataset.page = number;
-          sheet.style.aspectRatio = natural.width + ' / ' + natural.height;
-          sheet.style.height = 'auto';
-          sheet.setAttribute('aria-label', 'Страница ' + number + ' из ' + pdf.numPages);
-          const tag = element('small', number + ' / ' + pdf.numPages, 'board-page-number');
-          sheet.append(tag);
-          showExistingMarks(sheet, file.marks?.['page-' + number], boardFileWidth, height);
-          panel.append(sheet);
-          const state = {
-            visible: false, canvas: null, task: null, failed: false, pixels: 0,
-            resolution() {
-              const zoom = options.boardView?.().zoom ?? 1;
-              const desired = Math.ceil((file.boardWidth ?? boardFileWidth) * zoom * (devicePixelRatio || 1));
-              return Math.max(1100, Math.min(8192, Math.floor(Math.sqrt(24000000 * natural.width / natural.height)), desired));
-            },
-            async render() {
-              const pixels = state.resolution();
-              if (state.task || state.failed || signal.aborted || (state.canvas && state.pixels >= pixels)) return;
-              const canvas = element('canvas');
-              const viewport = page.getViewport({ scale: pixels / natural.width });
-              canvas.width = Math.ceil(viewport.width);
-              canvas.height = Math.ceil(viewport.height);
-              try {
-                state.task = page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport });
-                await state.task.promise;
-                if (!signal.aborted && state.visible) {
-                  state.canvas?.remove();
-                  state.canvas = canvas; state.pixels = pixels;
-                  sheet.prepend(canvas);
-                }
-              } catch (error) {
-                if (!signal.aborted && error.name !== 'RenderingCancelledException') {
-                  state.failed = true;
-                  sheet.append(element('p', 'Не удалось показать страницу ' + number));
-                }
-              } finally {
-                state.task = null;
-                page.cleanup();
-                if (state.visible && !state.canvas && !state.failed && !signal.aborted) void state.render();
-              }
-            },
-          };
-          let refresh;
-          host.addEventListener('boardviewchange', () => {
-            clearTimeout(refresh);
-            refresh = setTimeout(() => { if (state.visible) void state.render(); }, 180);
-          }, { signal });
-          signal.addEventListener('abort', () => clearTimeout(refresh), { once: true });
-          queued.set(sheet, state);
-          observer.observe(sheet);
-        }
-      }
+      await mountPdfPages(panel, pdf, file, options);
+      if (signal.aborted) return;
       editBoardFile(panel, tools, file, options);
       return;
     }
@@ -479,6 +421,13 @@ export async function mountBoardFile(content, controls, file, options) {
       return;
     }
 
+    if (!file.mime.startsWith('video/')) {
+      const download = element('a', 'Скачать оригинал');
+      download.href = url; download.download = file.name; download.classList.add('board-original');
+      sheet.append(download);
+      editBoardFile(panel, tools, file, options);
+      return;
+    }
     const video = element('video');
     video.playsInline = true;
     video.preload = 'metadata';
@@ -552,7 +501,7 @@ export async function mountBoardFile(content, controls, file, options) {
     };
     tools.append(play, time, button('Пометить кадр', () => capture('frame-' + Math.round(video.currentTime * 1000))), frames);
     frameOptions();
-    signal.addEventListener('abort', () => { closeFrame(); video.pause(); }, { once: true });
+    signal.addEventListener('abort', () => { closeFrame(); video.pause(); video.removeAttribute('src'); video.load(); }, { once: true });
   } catch (error) {
     if (!signal.aborted) panel.append(element('p', 'Не удалось открыть файл. ' + error.message));
   }

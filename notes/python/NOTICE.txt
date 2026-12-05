@@ -1,0 +1,4 @@
+The bundled interpreter is Pyodide 0.28.3 (https://github.com/pyodide/pyodide/tree/0.28.3)
+with CPython 3.13.2 (https://github.com/python/cpython/tree/v3.13.2).
+Their licenses are supplied alongside this notice. The wheels are redistributed
+unchanged; their package metadata and included license files are inside each wheel.

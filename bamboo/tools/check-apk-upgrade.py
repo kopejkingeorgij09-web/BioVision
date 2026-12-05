@@ -1,40 +1,28 @@
-"""Exercise the distributed, signed APKs on the CI emulator when a release is staged."""
+"""One-off live settings updater smoke for the isolated GitHub Actions QA branch."""
 import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import subprocess
-from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-releases = root / "releases/zov-lesa"
-feed = json.loads((releases / "manifest.json").read_text())["android"]
-version = re.search(r"versionName '([^']+)'", (root / "bamboo/android/app/build.gradle").read_text())[1]
-if feed["version"] != version:
-    print("Signed package for this source version is still being built.")
-    raise SystemExit(0)
+assert os.environ.get("GITHUB_ACTIONS") == "true"
+assert os.environ.get("GITHUB_REF") == "refs/heads/qa/zov-android-settings-1-5-34-20261205"
+old = root / "releases/zov-lesa/Zov-Lesa-Android-1.5.33.apk"
+assert hashlib.sha256(old.read_bytes()).hexdigest() == "03e01abf72c9cb20c5fcc08480c2b79c1f64499900245c571616571864a78b90"
+url = "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/manifest.json"
+feed = json.loads(subprocess.check_output(["curl", "-fsSL", "--retry", "2", "-H", "Cache-Control: no-cache", url], text=True))["android"]
+assert (feed["version"], feed["build"]) == ("1.5.34", 42), feed
 
-package = "org.biovision.zovlesa"
-target = releases / feed["url"].rsplit("/", 1)[1]
-assert target.name == f"Zov-Lesa-Android-{version}.apk"
-assert target.stat().st_size == feed["size"]
-assert hashlib.sha256(target.read_bytes()).hexdigest() == feed["sha256"]
-def numbers(path):
-    return tuple(map(int, path.stem.removeprefix("Zov-Lesa-Android-").split(".")))
+devices = subprocess.check_output(["adb", "devices"], text=True)
+serials = re.findall(r"^(emulator-\d+)\s+device\s*$", devices, re.MULTILINE)
+assert len(serials) == 1, devices
+adb = ["adb", "-s", serials[0]]
+assert subprocess.check_output([*adb, "shell", "getprop", "ro.kernel.qemu"], text=True).strip() == "1"
+# The standard workflow already completed the debug smoke on this disposable emulator.
+# Clear both of its disposable APKs so the old signed app starts with a fresh profile.
+for package in ["org.biovision.zovlesa.test", "org.biovision.zovlesa"]:
+    assert "Success" in subprocess.check_output([*adb, "uninstall", package], text=True)
 
-previous = sorted(
-    (p for p in releases.glob("Zov-Lesa-Android-*.apk") if numbers(p) < numbers(target)),
-    key=numbers,
-)[-2:]
-assert previous, "No earlier signed package to upgrade"
-def adb(*args):
-    return subprocess.check_output(["adb", *map(str, args)], text=True)
-
-for old in previous:
-    adb("uninstall", package)  # Disposable emulator only; the upgrade below retains app data.
-    assert "Success" in adb("install", old)
-    assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", package + "/.MainActivity")
-    assert "Success" in adb("install", "-r", target)
-    info = adb("shell", "dumpsys", "package", package)
-    assert f"versionName={version}" in info and f"versionCode={feed['build']} " in info
-    assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", package + "/.MainActivity")
-    print(f"Verified in-place upgrade from {old.name} to {target.name}")
+subprocess.run(["bash", ".github/qa/android-live-updater-smoke.sh"], cwd=root, check=True)

@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "android": {
-    "version": "1.5.33",
-    "build": 41,
-    "url": "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/Zov-Lesa-Android-1.5.33.apk",
-    "sha256": "03e01abf72c9cb20c5fcc08480c2b79c1f64499900245c571616571864a78b90",
-    "size": 20383488
+    "version": "1.5.34",
+    "build": 42,
+    "url": "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/Zov-Lesa-Android-1.5.34.apk",
+    "sha256": "c1ba672cf80c4dabddf033589befd0bcbd3d278a454131e489a2e84c82797526",
+    "size": 20354136
   },
   "macos": {
-    "version": "1.1.32",
-    "build": 38,
-    "url": "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/Zov-Lesa-macOS-1.1.32.zip",
-    "sha256": "1753f05fe84307b8dd574da6ad3f3826fbabee9a4be209c357397c22935b34a4",
-    "size": 19326563
+    "version": "1.1.33",
+    "build": 39,
+    "url": "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/Zov-Lesa-macOS-1.1.33.zip",
+    "sha256": "3fca9eb3dffc06ae68ce6904f624e8ff4a9d4b56d619ac536d87976ed522eb7f",
+    "size": 19305630
   }
 }

@@ -492,6 +492,69 @@ function linkedPlanner() {
   return {B,page};
 }
 
+function sportPlanner(){
+  const {B,page}=linkedPlanner();
+  B.historyToast = (_,action) => B.historyStep(action);
+  vm.runInContext(fs.readFileSync('bamboo/js/sport.js','utf8'),page);
+  return B;
+}
+
+test('training month ignores old gym schedules, preserves actuals and colors only explicit missed plans red', () => {
+  const B=sportPlanner(), today=B.today(), past=B.add(today,-2), other=B.add(today,-1), future=B.add(today,1);
+  const legacy={id:'legacy',date:other,type:'gym',note:'Старая запись',ex:[{name:'Приседания',sets:[{r:8,w:40}]}]};
+  B.put('e_gym',{id:'gym',title:'Зал',activity:'gym',type:'task',start:past,end:B.add(past,1),repeat:{freq:'daily',every:1}});
+  B.put('w_legacy',legacy);
+  const cell = day => B.views.sport.render(today.slice(0,7)).match(new RegExp('<button[^>]+data-d="'+day+'"[^>]*>'))?.[0];
+  assert.doesNotMatch(cell(past),/data-sport-state/);
+  assert.doesNotMatch(cell(today),/data-sport-state/);
+  assert.doesNotMatch(cell(future),/data-sport-state/);
+  assert.match(cell(other),/data-sport-state="done"/);
+  assert.match(B.views.sport.render(other),/Старая запись|Приседания/);
+  assert.doesNotMatch(B.views.sport.render(other),/data-act="sportPlanDay"/);
+  const plan=day=>B.acts.sportPlanDay({dataset:{d:day}});
+  plan(past); plan(today); plan(future); plan(other);
+  assert.equal(B.calData.events().filter(event=>event.sportPlan).length,3);
+  assert.match(cell(past),/data-sport-state="missed"/);
+  assert.match(cell(today),/data-sport-state="planned"/);
+  assert.match(cell(future),/data-sport-state="planned"/);
+  assert.doesNotMatch(B.views.sport.render(future),/data-in="sportEntry"|data-act="sportMarkDone"/);
+  const pending=B.calData.events().find(event=>event.sportPlan && event.start===future);
+  B.acts.sportCancelPlan({dataset:{d:future,id:pending.id}});
+  assert.doesNotMatch(cell(future),/data-sport-state/);
+  assert.deepEqual(B.get('w_legacy'),legacy);
+});
+
+test('explicit training uses the shared calendar workout key and moving its plan preserves the original actual', () => {
+  const B=sportPlanner(), C=B.calData, today=B.today(), tomorrow=B.add(today,1);
+  B.acts.sportPlanDay({dataset:{d:today}});
+  const plan=C.events()[0], item={...plan,on:today}, id='cal_'+plan.id+'_'+today;
+  assert.equal(plan.type,'task');
+  assert.equal(B.calendarView.plannerEventDays(today,today,()=>true).get(today)[0].id,plan.id);
+  B.acts.sportMarkDone({dataset:{d:today}});
+  assert.equal(B.workouts().length,1);
+  assert.equal(C.done(item),true);
+  assert.equal(B.get('w_'+id).calendarId,plan.id);
+  B.inputs.sportNoteOld({dataset:{id},value:'Бег и растяжка'});
+  B.acts.sportCancelPlan({dataset:{d:today,id:plan.id}});
+  assert.equal(B.get('e_'+plan.id),plan);
+  assert.doesNotMatch(B.views.sport.render(today),/data-act="sportCancelPlan"|data-act="sportShowMove"/);
+
+  B.calendarView.movePlannerEvent({...item,k:'event'},today,tomorrow);
+  const moved={...B.get('e_'+plan.id),on:tomorrow};
+  assert.equal(moved.start,tomorrow);
+  assert.equal(C.toggle(moved),false);
+  assert.equal(C.done(moved),false);
+  assert.equal(B.workouts().length,1);
+  assert.equal(B.get('w_'+id).date,today);
+  assert.equal(B.get('w_'+id).note,'Бег и растяжка');
+
+  const split = {...plan,id:'same-day-occurrence',on:today};
+  C.moveCompletions(plan,split,today,0,true);
+  assert.equal(B.workouts().length,1);
+  assert.equal(C.workout(split).date,today);
+  assert.equal(C.workout(split).note,'Бег и растяжка');
+});
+
 test('calendar week and expanded month keep ordinary events and add checkboxes only to tasks', () => {
   const {B}=linkedPlanner(), day=B.today();
   const slot={start:day+'T12:00',end:day+'T12:30'};

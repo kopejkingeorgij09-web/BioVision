@@ -124,21 +124,27 @@ public final class NativeChecks extends Instrumentation {
     }
 
     private void checkWorkoutBack(Activity activity) throws Exception {
-        String day="2027-01-15";
-        js("location.hash='#/sport/2027-01';B.render(true);"
+        String day = new JSONArray(js("[B.add(B.today(),-2)]")).getString(0);
+        js("location.hash='#/sport/"+day.substring(0,7)+"';B.render(true);"
                 +"B.$('.sport-date[data-d=\""+day+"\"]').click()");
         String field="textarea[data-in=sportEntry]";
         for(int i=0;i<40 && !"true".equals(js("!!B.$('"+field+"')"));i++)Thread.sleep(100);
+        check("true".equals(js("(()=>{const add=B.$('[data-act=sportPlanDay]');if(!add)return false;"
+                +"add.click();B.render(true);"
+                +"window.nativeWorkoutId=B.calData.events().find(e=>e.sportPlan&&e.start==='"+day+"')?.id;"
+                +"return !!nativeWorkoutId&&!!B.$('.sport-date[data-sport-state=missed][data-d=\""+day+"\"]')"
+                +"&&!B.workouts().some(w=>w.date==='"+day+"');})()")),"A past plan should appear as missed without adding a workout record");
         check("true".equals(js("(()=>{const field=B.$('"+field+"');if(!field)return false;"
                 +"field.value='Native workout';field.dispatchEvent(new Event('input',{bubbles:true}));return true;})()")),
                 "Workout day did not open");
         runOnMainSync(activity::onBackPressed);
         for(int i=0;i<40 && !"true".equals(js("!B.$('.sport-editor')"));i++)Thread.sleep(100);
-        check("true".equals(js("!!B.$('.sport-date.has-workout[data-d=\""+day+"\"]') && !B.$('.sport-editor')"
-                +" && B.workouts().some(w=>w.date==='"+day+"' && w.note==='Native workout')")),
+        check("true".equals(js("!!B.$('.sport-date[data-sport-state=done][data-d=\""+day+"\"]') && !B.$('.sport-editor')"
+                +" && B.workouts().filter(w=>w.date==='"+day+"').length===1"
+                +" && B.workouts().some(w=>w.date==='"+day+"' && w.calendarId===nativeWorkoutId && w.note==='Native workout')")),
                 "Android Back must retain the workout and return to its month");
         js("B.workouts().filter(w=>w.date==='"+day+"' && w.note==='Native workout').forEach(w=>B.put('w_'+w.id,null));"
-                +"location.hash='#/today';true");
+                +"B.put('e_'+nativeWorkoutId,null);delete window.nativeWorkoutId;location.hash='#/today';true");
     }
 
     private void checkFocusAlarms(Context context) throws Exception {

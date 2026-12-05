@@ -101,8 +101,8 @@ export function createSurface(host, content, options) {
     for (const layer of options.worldLayers ?? []) layer.style.transform = 'translate(' + left + 'px,' + top + 'px) scale(' + scale + ')';
     typing.style.transform = `translate(${left}px, ${top}px) scale(${scale})`;
     host.style.setProperty('--paper-scale', scale);
-    host.style.setProperty('--grid-x', left + 'px');
-    host.style.setProperty('--grid-y', top + 'px');
+    host.style.setProperty('--paper-x', left + 'px');
+    host.style.setProperty('--paper-y', top + 'px');
     if (board) {
       const margin = 180;
       strokeLayer.show([(-left - margin) / scale, (-top - margin) / scale,
@@ -798,16 +798,18 @@ export function createSurface(host, content, options) {
     event.preventDefault();
     if (event.pointerType !== 'touch' && event.button === 2) offerPaste(event.clientX, event.clientY);
   });
-  if (board) surface.addEventListener('wheel', event => {
+  if (board) host.addEventListener('wheel', event => {
+    const zooming = event.ctrlKey || event.metaKey;
+    if (!zooming && !surface.contains(event.target)) return;
     event.preventDefault();
     if (interactionLocked) return;
-    if (event.ctrlKey || event.metaKey) zoom(event.clientX, event.clientY, view.zoom * Math.exp(-event.deltaY * 0.006));
+    if (zooming) zoom(event.clientX, event.clientY, view.zoom * Math.exp(-event.deltaY * 0.006));
     else {
       view.x -= event.deltaX;
       view.y -= event.deltaY;
       scheduleFrame('view');
     }
-  }, { passive: false });
+  }, { capture: true, passive: false, signal });
   const resize = new ResizeObserver(() => scheduleFrame('view'));
   resize.observe(host);
   host.closest('#content')?.addEventListener('scroll', positionSelection, { passive: true, signal });

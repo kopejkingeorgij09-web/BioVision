@@ -1,6 +1,6 @@
 const scope = new URL(self.registration.scope);
 const shellPrefix = 'polya-shell:' + scope.pathname + ':';
-const shell = shellPrefix + '1.1.0-30';
+const shell = shellPrefix + '1.1.2-19';
 const assets = 'biovision-notes-assets-v1';
 const modules = [
   'account', 'app', 'backup', 'board', 'board-map', 'catalog', 'course-progress', 'course-update', 'clipboard', 'cloud', 'config',
@@ -8,7 +8,7 @@ const modules = [
   'merge', 'note-search', 'notebook', 'offline-library', 'pdf-export', 'pdf-pages', 'pdf-runtime',
   'pen-button', 'phagi', 'phagi-policy', 'reading-place', 'search-dialog', 'sync-center', 'text', 'text-format',
   'python-code', 'python-editor', 'python-files', 'python-kernel', 'python-notebook', 'python-output', 'python-stepik', 'python-turtle', 'python-workspace', 'jupyter-kernel',
-  'transfer', 'ui', 'utilities', 'viewports', 'write-queue',
+  'transfer', 'ui', 'update', 'utilities', 'viewports', 'write-queue',
 ];
 const shellFiles = [
   './python-editor.css', './python/worker.js', './python/frame.html', './python/turtle/frame.html', './python/packages.json',

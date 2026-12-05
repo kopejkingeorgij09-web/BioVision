@@ -20,7 +20,8 @@ import { $, choose, labelled, message, report, select } from './ui.js';
 import { clipboardFiles, readClipboardFiles } from './clipboard.js';
 import { boardFilesWithPositions, boardFileWidth, describeFile, openMedia } from './media.js';
 import { button, element, markdown, noteReferences, textEditor } from './text.js';
-import { cloudConfig, studentEdition } from './config.js';
+import { studentEdition } from './config.js';
+import { nativeUpdates } from './update.js';
 import { createPenButton, defaultPenButton } from './pen-button.js';
 import { createUtilities } from './utilities.js';
 import { exportAttachmentPdf, exportNotesPdf, savePdf } from './pdf-export.js';
@@ -41,8 +42,7 @@ const blank = () => ({ id: crypto.randomUUID(), strokes: [], texts: [] });
 const attachmentSnapshot = file => ({ ...file, marks: { ...file.marks }, ...(file.boardPosition ? { boardPosition: { ...file.boardPosition } } : {}) });
 const preferenceKey = 'biovision-notes-pen';
 const themes = { system: 'Как в системе', white: 'Белая', gray: 'Серая', warm: 'Тёплая белая', violet: 'Тёмно-фиолетовая', green: 'Тёмно-зелёная', black: 'Чёрная' };
-const appVersion = { name: '1.1.0', code: 15 };
-const releaseBase = cloudConfig.url + '/storage/v1/object/public/notes-releases/';
+const appVersion = { name: '1.1.2', code: 19 };
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
 let existingPrefs = {};
 try { existingPrefs = JSON.parse(localStorage.getItem(preferenceKey)) || {}; } catch { /* Use defaults for unreadable preferences. */ }
@@ -1561,37 +1561,93 @@ $('title').onchange = () => {
   else $('title').value = current.data.title;
 };
 $('title').onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) event.target.blur(); };
-async function insertFiles(files, target = current?.id, owner = scope, mindNodeId = activeMindNode()) {
+
+function boardInsertion(data, surface, dropPoint) {
+  const { x, y, zoom, width, height } = surface.camera();
+  const boardWidth = Math.max(128, Math.min(boardFileWidth, width - 48 / zoom));
+  let left = x - boardWidth / 2;
+  let top = y - Math.min(100, height / 3);
+  if (dropPoint) {
+    const rect = surface.host.getBoundingClientRect();
+    left = x - width / 2 + (dropPoint.clientX - rect.left) * width / rect.width;
+    top = y - height / 2 + (dropPoint.clientY - rect.top) * height / rect.height;
+  }
+  const gap = 28;
+  const nodeIds = new Set((data.mindNodes ?? []).map(node => node.id));
+  const attachments = data.attachments ?? [];
+  const boardFiles = boardFilesWithPositions(attachments.filter(file => !nodeIds.has(file.mindNodeId)));
+  const positioned = new Map(boardFiles.map(file => [file.id, file]));
+  const panels = new Map([...surface.host.querySelectorAll('.board-file')].map(panel => [panel.dataset.attachment, panel]));
+  const spans = boardFiles.filter(file => {
+    const panel = panels.get(file.id);
+    // Blobs and their markup mount asynchronously. Reserve the width of a
+    // pending file as well, even when two paste commands arrive together.
+    return !panel?.querySelector('img')?.naturalWidth || panel.offsetTop + panel.offsetHeight + gap > top;
+  }).map(file => [file.boardPosition.x, file.boardPosition.x + (file.boardWidth ?? boardFileWidth)]);
+  spans.sort((a, b) => a[0] - b[0]);
+  let index = 0;
+  return {
+    // Keep inferred positions of legacy attachments when adding a positioned file.
+    attachments: attachments.map(file => positioned.get(file.id) ?? file),
+    place(file) {
+      while (index < spans.length && spans[index][0] < left + boardWidth + gap) {
+        left = Math.max(left, spans[index++][1] + gap);
+      }
+      file.boardWidth = boardWidth;
+      file.boardPosition = { x: left, y: top };
+      left += boardWidth + gap;
+    },
+  };
+}
+
+function revealBoardInsertion(file, preserveDropPosition) {
+  if (!file?.boardPosition || boardFileId !== file.id) return;
+  const surface = surfaces.find(surface => surface.host.classList.contains('board'));
+  if (!surface) return;
+  const { x, y, zoom, width, height } = surface.camera();
+  const { x: fileX, y: fileY } = file.boardPosition;
+  const left = Math.min(fileX, x - width / 2);
+  const right = fileX + file.boardWidth;
+  const visibleRight = preserveDropPosition ? fileX : right;
+  if (left === x - width / 2 && visibleRight <= x + width / 2 &&
+      fileY >= y - height / 2 && fileY <= y + height / 2) return;
+  // Keep the earlier part of the board in view when the new file is just
+  // beyond its right edge. For a distant tile, use the usual attachment focus.
+  const scale = Math.min(zoom, (width * zoom - 44) / (right - left));
+  if (scale >= Math.max(.15, zoom * .4) && Math.abs(y - fileY) < height / 2) {
+    surface.jump((left + right) / 2, y, scale);
+  } else focusBoardFile = true;
+}
+
+async function insertFiles(files, target = current?.id, owner = scope, mindNodeId = activeMindNode(), dropPoint) {
   if (!target || current?.id !== target || scope !== owner || current.data.kind === 'folder') return;
   const board = current.data.kind === 'board';
   if (mindNodeId && !current.data.mindNodes?.some(node => node.id === mindNodeId)) return;
   const surface = board ? surfaces.find(surface => surface.host.classList.contains('board')) : undefined;
-  const view = surface?.view(), meta = [], stored = [], errors = [];
+  const insertion = surface && !mindNodeId ? boardInsertion(current.data, surface, dropPoint) : undefined;
+  const meta = [], stored = [], errors = [];
   for (const file of files) {
     try {
       const item = describeFile(file);
       if (mindNodeId) item.mindNodeId = mindNodeId;
-      else if (view) {
-        const offset = meta.length * 38;
-        item.boardWidth = Math.max(128, Math.min(boardFileWidth, (surface.host.clientWidth - 48) / view.zoom));
-        item.boardPosition = {
-          x: (surface.host.clientWidth / 2 - view.x) / view.zoom - item.boardWidth / 2 + offset,
-          y: (surface.host.clientHeight / 2 - view.y) / view.zoom - 100 + offset,
-        };
-        boardFileId = item.id;
-      }
+      else insertion?.place(item);
       meta.push(item);
       stored.push({ library: owner, id: item.id, blob: file.slice(0, file.size, item.mime), remote: false });
     } catch (error) { errors.push(error.message); }
   }
   if (meta.length) {
-    const attachments = [...(current.data.attachments ?? []), ...meta];
+    const attachments = [...(insertion?.attachments ?? current.data.attachments ?? []), ...meta];
     const expand = mindNodeId && meta.some(file => file.mime.startsWith('image/') || file.mime.startsWith('video/') || file.mime === 'application/pdf');
     const data = expand ? { ...current.data, mindNodes: current.data.mindNodes.map(node =>
       node.id === mindNodeId && node.height === 166 ? { ...node, height: 280 } : node) } : current.data;
+    const selected = dropPoint ? meta[0] : meta.at(-1);
+    if (insertion) boardFileId = selected.id;
     try {
       await mutate({ ...data, attachments }, true, stored);
-      if (current?.id === target && scope === owner) render();
+      if (current?.id === target && scope === owner) {
+        revealBoardInsertion(selected, Boolean(dropPoint));
+        render();
+      }
     } catch (error) { report(error); return; }
   }
   if (errors.length && current?.id === target && scope === owner) message(errors.join(' · '));
@@ -1625,15 +1681,60 @@ $('file-picker').onchange = event => {
   else void insertFiles(files, current?.id, scope, null);
 };
 $('file-picker').addEventListener('cancel', () => { fileSelection = null; });
+
+let fileDropHighlight;
+function markFileDrop(target) {
+  if (target === fileDropHighlight) return;
+  fileDropHighlight?.classList.remove('file-drop-target');
+  fileDropHighlight = target;
+  fileDropHighlight?.classList.add('file-drop-target');
+}
+
+function isFileDrag(data) {
+  return Array.from(data?.types ?? []).includes('Files') || Array.from(data?.items ?? []).some(item => item.kind === 'file');
+}
+
+function fileDropTarget(target) {
+  if (!current || loadingLibrary || current.data.kind === 'folder' || $('dialog').open || !target.closest?.('#content')) return;
+  return target.closest('.mind-node[data-mind-node]') ?? $('content');
+}
+
+for (const name of ['dragenter', 'dragover']) window.addEventListener(name, event => {
+  if (!isFileDrag(event.dataTransfer)) return;
+  event.preventDefault();
+  const target = fileDropTarget(event.target);
+  event.dataTransfer.dropEffect = target ? 'copy' : 'none';
+  markFileDrop(target);
+}, { capture: true });
+window.addEventListener('dragleave', event => { if (!event.relatedTarget) markFileDrop(); }, { capture: true });
+window.addEventListener('dragend', () => markFileDrop(), { capture: true });
+window.addEventListener('drop', event => {
+  markFileDrop();
+  const files = clipboardFiles(event.dataTransfer);
+  if (!files.length && !isFileDrag(event.dataTransfer)) return;
+  event.preventDefault();
+  const target = fileDropTarget(event.target);
+  if (!target) {
+    message('Открой заметку и перетащи файлы в область редактирования.');
+    return;
+  }
+  if (!files.length) { message('Не удалось получить файлы для вложения.'); return; }
+  const mindNodeId = target.dataset.mindNode ?? null;
+  if (mindNodeId) mindSelection = { note: current.id, owner: scope, id: mindNodeId };
+  const point = event.target.closest('.board') ? { clientX: event.clientX, clientY: event.clientY } : undefined;
+  void insertFiles(files, current.id, scope, mindNodeId, point);
+}, { capture: true });
+
 $('content').addEventListener('contextmenu', event => {
   if (!current || $('dialog').open) return;
   const { clientX: x, clientY: y } = event;
   let hit = event.target.closest('[data-attachment]');
   if (!hit && event.target.closest('.board > .ink')) {
-    hit = [...$('content').querySelectorAll('.board-file')].reverse().find(panel => {
+    const panels = [...$('content').querySelectorAll('.board-file')].reverse().filter(panel => {
       const rect = panel.getBoundingClientRect();
       return x >= rect.left && y >= rect.top && x <= rect.right && y <= rect.bottom;
     });
+    hit = panels.find(panel => panel.classList.contains('board-file-active')) ?? panels[0];
   }
   const file = hit && current.data.attachments?.find(entry => entry.id === hit.dataset.attachment);
   if (!file) return;
@@ -1743,30 +1844,6 @@ window.addEventListener('keydown', event => {
   }
 });
 
-async function checkUpdates(status, check) {
-  check.disabled = true;
-  status.textContent = 'Проверяю обновления…';
-  try {
-    const response = await fetch(releaseBase + 'latest.json', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
-    if (!response.ok) throw new Error('Манифест обновлений недоступен');
-    const release = await response.json();
-    if (!Number.isSafeInteger(release.code) || !/^\d+\.\d+\.\d+$/.test(release.version)) throw new Error('Неверный манифест');
-    if (release.code <= appVersion.code) {
-      status.textContent = 'Установлена актуальная версия ' + appVersion.name;
-      return;
-    }
-    const android = Boolean(window.NotesAndroid);
-    const filename = android ? 'Polya-Android.apk' : 'Polya-macOS.zip';
-    const link = element('a', 'Скачать ' + release.version);
-    link.href = releaseBase + 'v' + release.version + '/' + filename;
-    status.replaceChildren(link, element('p', android
-      ? 'Открой скачанный APK и подтверди обновление.'
-      : 'Распакуй архив. Заверши «Поля» через ⌘Q, замени приложение в «Программах» и открой новую копию.'));
-  } catch {
-    status.textContent = 'Не удалось проверить обновления. Попробуй ещё раз.';
-  } finally { check.disabled = false; }
-}
-
 function penButtonSettings() {
   choose('Кнопка S Pen', (dialog, close) => {
     const draft = buttonSettings();
@@ -1818,7 +1895,16 @@ function penButtonSettings() {
   });
 }
 
-$('settings').onclick = () => choose('Настройки', (dialog, close) => {
+const showUpdates = nativeUpdates({ version: appVersion, student: studentEdition, message,
+  async prepare() {
+    document.activeElement?.blur();
+    rememberCoursePosition();
+    await writer.flush();
+    return true;
+  },
+});
+
+$('settings').onclick = () => choose('Настройки', (dialog, close, signal) => {
   const theme = select(themes, prefs.theme, 'Тема');
   theme.onchange = () => { prefs.theme = theme.value; applyTheme(); remember(); };
   const shapes = select({ on: 'Включено', off: 'Выключено' }, prefs.holdShapes ? 'on' : 'off', 'Фигуры при удержании');
@@ -1843,19 +1929,7 @@ $('settings').onclick = () => choose('Настройки', (dialog, close) => {
   if (studentEdition) dialog.append(button('Импорт .polya', transfer.importFolder));
   dialog.append(button('Между устройствами', syncCenter));
   dialog.append(button('Резервная копия', () => transfer.transfers()), button('Инструменты', () => { close(); utilities.open(); }));
-  if (studentEdition && window.NotesAndroid) {
-    const defaultVersion = appVersion.name;
-    const version = window.NotesAndroid.appVersion?.() || defaultVersion;
-    dialog.append(element('div', 'Версия ' + version, 'muted'),
-      button('Как установить обновление', () => choose('Обновление приложения', (instructions, finish) => {
-        instructions.append(element('p', 'Открой новый APK для этой версии «Полей» в приложении «Файлы» и выбери «Обновить». Текущая библиотека сохранится.'),
-          button('Закрыть', finish));
-      })));
-  } else if (window.NotesAndroid || window.NotesMac) {
-    const status = element('div', 'Версия ' + appVersion.name, 'muted');
-    const check = button('Проверить обновления', () => void checkUpdates(status, check));
-    dialog.append(status, check);
-  }
+  showUpdates?.(dialog, signal);
   dialog.append(button('Закрыть', close));
 });
 darkMode.addEventListener('change', applyTheme);

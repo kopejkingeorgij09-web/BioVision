@@ -18,7 +18,7 @@ for (const version of versions) {
     version.setProductVersion(1,1,1,18,language.lang);
     version.setStringValues(language,{
       FileDescription:'Поля · Ученик', ProductName:'Поля · Ученик', InternalName:'PolyaStudent',
-      OriginalFilename:'PolyaStudent.exe', CompanyName:'Поля', ProductVersion:'1.1.1', FileVersion:'1.1.1.18'
+      OriginalFilename:'PolyaStudent.exe', CompanyName:'Поля', ProductVersion:'1.1.2', FileVersion:'1.1.2.19'
     });
   }
   version.outputToResourceEntries(res.entries);

@@ -207,7 +207,7 @@ button.subtle-button[aria-pressed=true] { background: var(--selected); color: va
 .paper.grid { background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); }
 .paper.dots { background-image: radial-gradient(circle at 1px 1px, var(--grid) 1px, transparent 1.5px); }
 .paper.lines { background-image: linear-gradient(var(--grid) 1px, transparent 1px); }
-.paper.grid, .paper.dots, .paper.lines { --spacing: calc(var(--grid-size, 24px) * var(--paper-scale, 1)); background-size: var(--spacing) var(--spacing); background-position: var(--grid-x, 0) var(--grid-y, 0); }
+.paper.grid, .paper.dots, .paper.lines { --spacing: calc(var(--grid-size, 24px) * var(--paper-scale, 1)); background-size: var(--spacing) var(--spacing); background-position: var(--paper-x, 0) var(--paper-y, 0); }
 .ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
 .ink-text { position: absolute; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; }
 .ink-text-box { position: absolute; pointer-events: auto; }
@@ -269,8 +269,10 @@ dialog input { padding: 8px; width: 100%; border: 1px solid var(--line); border-
 .board-world { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; pointer-events: none; }
 .board .ink { z-index: 1; }
 .board .ink-text { z-index: 2; }
-.board-world-controls { z-index: 3; }
-.board-file, .board-file-controls { position: absolute; }
+.board-world-controls, .board-screen-controls { z-index: 3; }
+.board-screen-controls { position: absolute; inset: 0; pointer-events: none; }
+.board-file, .board-file-controls, .board-video-annotations { position: absolute; }
+.board [data-board-attachment].board-file-active { z-index: 1; }
 .board-file-title { min-height: 36px; padding: 7px 10px; font-weight: 650; background: var(--panel); border-radius: 7px; margin-bottom: 10px; }
 .board-file-sheet, .board-pdf-page { position: relative; overflow: hidden; margin: 0 0 22px; border-radius: 3px; background: var(--paper); box-shadow: 0 2px 10px #17102428; }
 .board-pdf-page { background: #fff; color: #272727; }
@@ -281,13 +283,29 @@ dialog input { padding: 8px; width: 100%; border: 1px solid var(--line); border-
 .board-existing-ink { position: absolute; inset: 0; width: 100%; height: 100%; }
 .board-existing-text { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .board-existing-text > .ink-existing-field { position: absolute; white-space: pre-wrap; padding: 5px 8px; }
-.board-file-controls { display: flex; justify-content: flex-end; align-items: center; gap: 5px; }
-.board-file-controls :is(button,input) { pointer-events: auto; }
+.board-file-controls {
+  --file-screen-x: calc(var(--paper-x) + var(--file-x) * var(--paper-scale));
+  --file-screen-y: calc(var(--paper-y) + var(--file-y) * var(--paper-scale));
+  left: var(--file-screen-x);
+  top: var(--file-screen-y);
+  width: calc(var(--file-width) * var(--paper-scale));
+  height: calc(var(--file-height, 0px) * var(--paper-scale));
+}
+.board-file-controls :is(button, input, select) { pointer-events: auto; }
 .board-file-nav { position: absolute; z-index: 4; display: flex; gap: 5px; top: 8px; left: 10px; right: 10px; overflow: auto; pointer-events: none; }
 .board-file-nav button { flex: none; max-width: min(290px, 60vw); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .84rem; padding: .3rem .5rem; pointer-events: auto; }
 .board-file-nav button[aria-pressed="true"] { background: var(--selected); color: var(--accent); }
 .board-pdf-page { --ink: #26232f; }
-.board-file-controls select { pointer-events: auto; }
+.board-video-controls {
+  position: absolute;
+  top: max(calc(var(--video-top, 0px) * var(--paper-scale) + 6px), calc(46px - var(--file-screen-y)));
+  left: max(6px, calc(6px - var(--file-screen-x)));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  width: max-content; max-width: min(max(220px, 100% - 12px), 85vw);
+}
+.board-video-controls[hidden] { display: none; }
+.board-video-controls input { width: 130px; max-width: 100%; }
+.board-video-controls select { min-width: 0; max-width: min(190px, 100%); }
 .board-video-frame { position: absolute; left: 0; right: 0; pointer-events: auto; }
 .board-video-frame canvas { display: block; width: 100%; }
 
@@ -297,9 +315,6 @@ dialog :is(select, input) { min-width: 0; max-width: 100%; }
 #tools { gap: 5px; overflow: auto hidden; padding-block: 6px; scroll-padding-inline: 12px; }
 #extra-tools > :is(button, label, select) { flex: none; max-width: 100%; }
 #extra-tools input[type="color"] { width: 42px; height: 36px; padding: 2px; }
-.board-file-controls { flex-wrap: wrap; }
-.board-file-controls input[type="range"] { width: min(24%, 145px); }
-.board-file-controls select { min-width: 0; max-width: 190px; }
 @media (pointer: coarse) {
   :is(.editor-header, #tools, #extra-tools, .library-path, .library-card, .selection-actions) button,
   :is(#tools, #extra-tools) select { min-height: 44px; }
@@ -401,13 +416,11 @@ dialog :is(select, input) { min-width: 0; max-width: 100%; }
 .selection-tools { position: absolute; z-index: 4; display: flex; gap: 4px; pointer-events: auto; }
 .selection-tools button { width: 38px; height: 36px; padding: 0; font-size: 20px; }
 .selection-handle { cursor: nwse-resize; pointer-events: auto; }
-.board-image-tools { display: block; pointer-events: none; }
 .board-image-tools:not(.board-file-active) :is(.board-size-toolbar, .board-image-resize) { visibility: hidden; }
 .board-size-toolbar {
-  position: absolute; left: 0; bottom: 100%; margin-bottom: calc(5px / var(--paper-scale, 1));
+  position: absolute; left: 0; bottom: 100%; margin-bottom: 5px;
   display: inline-flex; align-items: center; gap: 2px; padding: 2px;
   border: 1px solid var(--line); border-radius: 9px; background: var(--raised); box-shadow: 0 2px 8px #16112518;
-  transform: scale(calc(1 / var(--paper-scale, 1))); transform-origin: bottom left;
 }
 .board-size-toolbar button {
   min-width: 32px; height: 30px; padding: 0 5px; border: 1px solid transparent;
@@ -422,7 +435,7 @@ dialog :is(select, input) { min-width: 0; max-width: 100%; }
 .board-image-resize {
   position: absolute; right: 0; bottom: 0; width: 34px; min-height: 34px; padding: 0; cursor: nwse-resize;
   color: var(--accent); background: var(--raised); border-color: var(--accent);
-  transform: translate(35%, 35%) scale(calc(1 / var(--paper-scale, 1))); transform-origin: bottom right;
+  transform: translate(35%, 35%);
 }
 @media (pointer: coarse) {
   .board-size-toolbar button { min-width: 40px; height: 38px; }
@@ -563,6 +576,7 @@ dialog .library-actions:empty { display: none; }
 .mind-node[data-shape="rect"] { border-radius: 3px; }
 .mind-node[data-shape="oval"] { border-radius: 50%; padding-inline: 1.1rem; }
 .mind-node.mind-selected { outline: 2px solid var(--accent); outline-offset: 3px; z-index: 1; }
+#content.file-drop-target, .mind-node.file-drop-target { outline: 2px solid var(--accent); outline-offset: -3px; }
 .mind-node-tools { display: flex; justify-content: center; gap: .25rem; }
 .mind-node-tools button, .mind-resize { color: inherit; border-color: var(--mind-stroke); background: transparent; padding: 2px 6px; white-space: nowrap; }
 .mind-node-tools button:first-child { touch-action: none; cursor: grab; }

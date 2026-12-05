@@ -24,6 +24,6 @@ mv "$payload/electron_wer.dll" "$payload/PolyaStudent_wer.dll"
 mkdir -p "$payload/resources/app"
 cp "$src/app/main.cjs" "$src/app/preload.cjs" "$src/app/package.json" "$payload/resources/app/"
 bash "$shared/scripts/bundle-web.sh" "$payload/resources/app/Web" --student
-setup="$out/Polya-Student-Windows-x64-1.1.1.exe"
-"${MAKENSIS:-makensis}" -WX -V3 "-DAPP_DIR=$payload" "-DOUT_FILE=$setup" -DAPP_VERSION=1.1.1 "$src/installer.nsi"
+setup="$out/Polya-Student-Windows-x64-1.1.2.exe"
+"${MAKENSIS:-makensis}" -WX -V3 "-DAPP_DIR=$payload" "-DOUT_FILE=$setup" -DAPP_VERSION=1.1.2 "$src/installer.nsi"
 shasum -a 256 "$setup"

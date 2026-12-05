@@ -2,8 +2,84 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
+
+async function checkFileDrop(context) {
+  const page = await context.newPage();
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'polya-file-drop-'));
+  try {
+    await page.goto('http://localhost:3333/notes/');
+    await page.locator('#content .library-view').waitFor();
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement('canvas'); canvas.width = 40; canvas.height = 30;
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    const files = ['Из файлов 1.png', 'Из файлов 2.png'].map(name => path.join(directory, name));
+    await Promise.all(files.map(file => fs.writeFile(file, Buffer.from(png, 'base64'))));
+    const client = await context.newCDPSession(page);
+    const drag = (type, x, y, dropped = files) => client.send('Input.dispatchDragEvent', {
+      type, x, y, data: { items: [], files: dropped, dragOperationsMask: 1 },
+    });
+    const content = await page.locator('#content').boundingBox();
+    await drag('dragEnter', content.x + 80, content.y + 100);
+    await drag('dragOver', content.x + 80, content.y + 100);
+    assert.equal(await page.locator('.file-drop-target').count(), 0);
+    await drag('drop', content.x + 80, content.y + 100);
+    assert.equal(page.url(), 'http://localhost:3333/notes/');
+    await page.locator('#content .library-view').waitFor();
+
+    await page.locator('#new-item').click();
+    await page.getByLabel('Тип', { exact: true }).selectOption('board');
+    await page.getByPlaceholder('Название', { exact: true }).fill('Проверка перетаскивания');
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    const board = page.locator('.board');
+    await board.waitFor();
+    const rect = await board.boundingBox();
+    await page.locator('.board > .ink').evaluate((ink, { x, y }) => ink.dispatchEvent(new WheelEvent('wheel', {
+      clientX: x, clientY: y, ctrlKey: true, deltaY: -120, cancelable: true,
+    })), { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
+    await page.waitForFunction(() => Number(document.querySelector('.board').style.getPropertyValue('--paper-scale')) > 2);
+    const x = Math.round(rect.x + 120), y = Math.round(rect.y + 175);
+    const camera = () => board.evaluate(node => ({
+      x: node.style.getPropertyValue('--paper-x'), y: node.style.getPropertyValue('--paper-y'),
+      scale: node.style.getPropertyValue('--paper-scale'),
+    }));
+    const initialCamera = await camera();
+    await drag('dragEnter', x, y);
+    await drag('dragOver', x, y);
+    await page.locator('#content.file-drop-target').waitFor();
+    await drag('drop', x, y);
+    await page.getByRole('img', { name: 'Из файлов 2.png' }).waitFor();
+    assert.equal(await page.locator('.file-drop-target').count(), 0);
+    const placement = await page.locator('.board-file').evaluateAll(panels => panels.map(panel => {
+      const box = panel.getBoundingClientRect();
+      return { x: box.x, y: box.y, right: box.right };
+    }));
+    assert.ok(Math.abs(placement[0].x - x) < 1 && Math.abs(placement[0].y - y) < 1,
+      JSON.stringify({ x, y, rect, initialCamera, currentCamera: await camera(), placement }));
+    assert.ok(placement[1].x > placement[0].right);
+    await page.reload();
+    await page.getByRole('img', { name: 'Из файлов 2.png' }).waitFor();
+
+    await page.getByRole('button', { name: '＋ Блок карты', exact: true }).click();
+    const node = page.locator('.mind-node');
+    const nodeBox = await node.boundingBox();
+    const nodeX = nodeBox.x + nodeBox.width / 2, nodeY = nodeBox.y + 60;
+    await drag('dragEnter', nodeX, nodeY, files.slice(0, 1));
+    await drag('dragOver', nodeX, nodeY, files.slice(0, 1));
+    await page.locator('.mind-node.file-drop-target').waitFor();
+    await drag('drop', nodeX, nodeY, files.slice(0, 1));
+    await node.getByRole('button', { name: 'Из файлов 1.png' }).waitFor();
+    assert.equal(await page.locator('.board-file').count(), 2);
+    console.log('PASS external desktop file drag, multi-file board placement at zoom, persistence, mind-map targeting and safe rejection outside notes');
+  } finally {
+    await page.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.POLYA_CHROMIUM, headless: true, args: ['--no-sandbox'] });
   try {
@@ -26,6 +102,7 @@ const root = path.resolve(__dirname, '../..');
         await route.fulfill({ body: await fs.readFile(file), contentType });
       } catch { await route.fulfill({ status: 404, body: 'Not found' }); }
     });
+    await checkFileDrop(context);
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => { errors.push(error.message); console.error('PAGE ERROR:', error.message); });
@@ -62,11 +139,59 @@ const root = path.resolve(__dirname, '../..');
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       read: async () => [{ types: ['image/png'], getType: async () => window.testImage }],
     } }));
-    // Reload cleared the test-only image; recreate it from the existing image.
-    await page.evaluate(async () => { window.testImage = await (await fetch(document.querySelector('.board-file img').src)).blob(); });
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas'); canvas.width = 400; canvas.height = 240;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#e85e44'; context.fillRect(0, 0, canvas.width, canvas.height);
+      window.testImage = await new Promise(resolve => canvas.toBlob(resolve));
+    });
     await page.getByRole('button', { name: 'Вставить', exact: true }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.board-file img').length === 2);
-    console.log('PASS Paste button imports image from Clipboard API');
+    async function checkTwoImages() {
+      await page.waitForFunction(() => {
+        const images = [...document.querySelectorAll('.board-file img')];
+        return images.length === 2 && images.every(image => image.complete && image.naturalWidth);
+      });
+      const result = await page.locator('.board-file img').evaluateAll(images => {
+        const sample = document.createElement('canvas').getContext('2d');
+        const bounds = document.querySelector('.board').getBoundingClientRect();
+        return images.map(image => {
+          sample.drawImage(image, 0, 0);
+          const box = image.getBoundingClientRect();
+          return { left: box.left, right: box.right, inView: box.left >= bounds.left - 1 && box.right <= bounds.right + 1,
+            pixel: [...sample.getImageData(0, 0, 1, 1).data] };
+        });
+      });
+      assert.deepEqual(result.map(image => image.pixel), [[190, 232, 213, 255], [232, 94, 68, 255]]);
+      assert.ok(result[0].right < result[1].left, 'the new same-size paste must leave the previous image uncovered');
+      assert.ok(result.every(image => image.inView), 'a nearby paste keeps both images on screen');
+    }
+    await checkTwoImages();
+    await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+    await page.getByRole('img', { name: 'Скриншот.png' }).waitFor();
+    assert.equal(await page.locator('.board-file img').count(), 1);
+    await page.getByRole('button', { name: 'Повторить', exact: true }).click();
+    await checkTwoImages();
+    await page.reload();
+    await checkTwoImages();
+    console.log('PASS consecutive clipboard images preserve the original pixels and position through undo, redo and reload');
+
+    await page.evaluate(async () => {
+      const blob = await (await fetch(document.querySelector('.board-file img').src)).blob();
+      for (const name of ['Быстрая вставка 1.png', 'Быстрая вставка 2.png']) {
+        const data = new DataTransfer(); data.items.add(new File([blob], name, { type: blob.type }));
+        window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
+      }
+    });
+    await page.getByRole('img', { name: 'Быстрая вставка 2.png' }).waitFor();
+    const placement = await page.locator('.board-file').evaluateAll(panels => panels.map(panel => [
+      parseFloat(panel.style.left), parseFloat(panel.style.width),
+    ]));
+    assert.equal(placement.length, 4);
+    assert.ok(placement.every(([left], index) => !index || left > placement[index - 1][0] + placement[index - 1][1]));
+    await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+    await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+    assert.equal(await page.locator('.board-file').count(), 2);
+    console.log('PASS rapid paste commands reserve separate positions before the images load');
 
     await page.getByRole('button', { name: 'Уместить', exact: true }).click();
     await page.locator('.board-image-move').last().waitFor();
@@ -340,6 +465,69 @@ const root = path.resolve(__dirname, '../..');
     assert.deepEqual(imported, { own: true, foreign: false, preserved: 'local-ink-foreign', ownInk: 'local-ink-own', attachments: 1, deleted: true, rejected: true });
     console.log('PASS Georgiy-only import, reversible hiding, IndexedDB ink and tombstone preservation, missing-owner rejection');
     await syncPage.close();
+
+    await page.locator('#new-item').click();
+    await page.getByLabel('Тип', { exact: true }).selectOption('board');
+    await page.getByPlaceholder('Название', { exact: true }).fill('Масштаб видео');
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await page.evaluate(async () => {
+      const source = document.createElement('canvas');
+      source.width = 320; source.height = 180;
+      const ctx = source.getContext('2d');
+      const stream = source.captureStream(15);
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const chunks = [];
+      recorder.ondataavailable = ({ data }) => chunks.push(data);
+      const done = new Promise(resolve => { recorder.onstop = resolve; });
+      recorder.start();
+      ctx.fillStyle = '#345f6a'; ctx.fillRect(0, 0, 320, 180);
+      await new Promise(resolve => setTimeout(resolve, 120));
+      ctx.fillStyle = '#84d8ad'; ctx.fillRect(36, 36, 248, 108);
+      await new Promise(resolve => setTimeout(resolve, 120));
+      recorder.stop();
+      await done;
+      for (const track of stream.getTracks()) track.stop();
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File(chunks, 'Zoom.webm', { type: 'video/webm' }));
+      window.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+    });
+    await page.getByRole('button', { name: '▣ Zoom.webm', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.board-file video')?.videoWidth === 320);
+    const playback = page.getByRole('button', { name: 'Воспроизвести', exact: true });
+    const videoLayout = () => playback.evaluate(button => {
+      const board = button.closest('.board');
+      const controls = button.closest('.board-video-controls');
+      const video = board.querySelector('video');
+      const action = button.getBoundingClientRect(), group = controls.getBoundingClientRect();
+      const source = video.getBoundingClientRect(), viewport = board.getBoundingClientRect();
+      let transforms = 0;
+      for (let node = button; node && node !== board; node = node.parentElement) {
+        if (getComputedStyle(node).transform !== 'none') transforms++;
+      }
+      return { width: action.width, height: action.height, x: group.left - Math.max(source.left, viewport.left),
+        y: group.top - Math.max(source.top, viewport.top + 40), zoom: source.width / video.offsetWidth, transforms,
+        clickable: button.contains(document.elementFromPoint(action.left + 4, action.top + 4)) };
+    });
+    const normal = await videoLayout();
+    for (const [deltaY, expectedZoom] of [[-1300, 6], [1300, .15]]) {
+      await playback.evaluate((button, deltaY) => {
+        const { left, top } = button.getBoundingClientRect();
+        button.dispatchEvent(new WheelEvent('wheel', {
+          deltaY, ctrlKey: true, clientX: left + button.offsetWidth / 2, clientY: top + 4, cancelable: true,
+        }));
+      }, deltaY);
+      await page.waitForFunction(expected => Number(document.querySelector('.board').style.getPropertyValue('--paper-scale')) === expected, expectedZoom);
+      const zoomed = await videoLayout();
+      assert.equal(zoomed.transforms, 0);
+      assert.equal(zoomed.width, normal.width);
+      assert.equal(zoomed.height, normal.height);
+      assert.ok(Math.abs(zoomed.zoom - expectedZoom) < .02);
+      assert.ok(Math.abs(zoomed.x - normal.x) < 1);
+      assert.ok(Math.abs(zoomed.y - normal.y) < 1);
+      assert.equal(zoomed.clickable, true);
+      if (expectedZoom === 6) await page.screenshot({ path: '/tmp/polya-video-zoom.png' });
+    }
+    console.log('PASS on-board video controls stay attached and render at native resolution from 15% to 600% zoom');
 
     assert.deepEqual(errors, []);
     const perf = await context.newPage();

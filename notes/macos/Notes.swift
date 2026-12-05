@@ -84,6 +84,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 @main
 enum Polya {
     static func main() {
+        if let result = NotesUpdater.applyPendingUpdate(Array(CommandLine.arguments.dropFirst())) { exit(result) }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let delegate = NotesApp()

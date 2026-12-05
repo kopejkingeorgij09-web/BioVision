@@ -1,9 +1,12 @@
 'use strict';
 const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } = require('electron');
-const { randomUUID } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { createHash, createPublicKey, randomUUID, verify } = require('node:crypto');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
-const { Readable } = require('node:stream');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
 const origin = 'polya-student://library';
 const webRoot = path.join(__dirname, 'Web');
@@ -32,6 +35,7 @@ const policy = [
   "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'none'"
 ].join('; ');
 let win, active, ready = false, draining = false;
+let updating = false;
 const waiting = [];
 
 function libraryUrl(input) {
@@ -61,6 +65,101 @@ function trusted(event) {
   return win && !win.isDestroyed() && event.sender === win.webContents &&
     event.senderFrame && !event.senderFrame.parent && !!topPage(event.senderFrame.url);
 }
+
+const maxInstallerSize = 256 * 1024 * 1024;
+const releaseInstaller = /^https:\/\/github\.com\/kopejkingeorgij09-web\/BioVision\/releases\/download\/polya-v(\d{1,8}\.\d{1,8}\.\d{1,8})\/Polya-Student-Windows-x64-\1\.exe$/;
+const updateSigningKey = createPublicKey({
+  type: 'spki', format: 'der', key: Buffer.concat([
+    Buffer.from('302a300506032b6570032100', 'hex'),
+    Buffer.from('fLmYUbwpQ61E6efTYqOj4a88/oQsV/HpuLXVBIzoy8Q=', 'base64'),
+  ]),
+});
+
+function verifiedRelease(raw, expectedHash, build, encodedSignature) {
+  const match = typeof raw === 'string' && releaseInstaller.exec(raw);
+  if (!match || match[0] !== raw || typeof expectedHash !== 'string' || !/^[a-f0-9]{64}$/.test(expectedHash) ||
+      expectedHash.length !== 64 || !Number.isSafeInteger(build) || build < 1 ||
+      typeof encodedSignature !== 'string' || encodedSignature.length !== 88) return null;
+  const release = match[1].split('.').map(Number);
+  const current = app.getVersion().split('.').map(Number);
+  const firstDifference = release.findIndex((part, index) => part !== current[index]);
+  if (firstDifference === -1 || release[firstDifference] <= current[firstDifference]) return null;
+  const signature = Buffer.from(encodedSignature, 'base64');
+  const payload = Buffer.from(`polya-update-v1\nstudentWindows\n${match[1]}\n${build}\n${expectedHash}\n`);
+  return signature.length === 64 && verify(null, payload, updateSigningKey, signature) ? raw : null;
+}
+
+async function downloadInstaller(url, expectedHash, file) {
+  const signal = AbortSignal.timeout(10 * 60 * 1000);
+  const options = { redirect: 'manual', signal };
+  let response = await fetch(url, options);
+  if ([301, 302, 303, 307, 308].includes(response.status)) {
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    const asset = location && new URL(location, url);
+    if (!asset || asset.origin !== 'https://release-assets.githubusercontent.com' || asset.username || asset.password) {
+      throw new Error('Ссылка на установщик ведёт за пределы хранилища GitHub.');
+    }
+    response = await fetch(asset, options);
+  }
+  const advertised = Number(response.headers.get('content-length'));
+  if (response.status !== 200 || !response.body || advertised > maxInstallerSize) {
+    await response.body?.cancel();
+    throw new Error('Не удалось скачать установщик.');
+  }
+  const digest = createHash('sha256');
+  let bytes = 0;
+  const verify = new Transform({
+    transform(chunk, _encoding, callback) {
+      bytes += chunk.length;
+      if (bytes > maxInstallerSize) return callback(new Error('Файл установки слишком большой.'));
+      digest.update(chunk);
+      callback(null, chunk);
+    },
+  });
+  await pipeline(Readable.fromWeb(response.body), verify, fs.createWriteStream(file, { flags: 'wx', mode: 0o600 }), { signal });
+  if (!bytes || digest.digest('hex') !== expectedHash) throw new Error('Проверка контрольной суммы установщика не прошла.');
+}
+
+async function installUpdate(event, url, expectedHash, build, signature) {
+  if (!trusted(event) || updating || process.platform !== 'win32') return false;
+  function status(phase, message) {
+    if (!event.sender.isDestroyed() && topPage(event.sender.getURL())) event.sender.send('polya-update-status', phase, message);
+  }
+  const source = verifiedRelease(url, expectedHash, build, signature);
+  if (!source) {
+    status('error', 'Не удалось проверить источник обновления.');
+    return false;
+  }
+  const installed = path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Programs', 'PolyaStudent', 'PolyaStudent.exe');
+  if (path.resolve(process.execPath).toLowerCase() !== path.resolve(installed).toLowerCase()) {
+    status('error', 'Обновление доступно для «Полей», установленных через официальный установщик.');
+    return false;
+  }
+  updating = true;
+  let staging;
+  try {
+    status('downloading', 'Скачиваю и проверяю обновление…');
+    staging = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'PolyaUpdate-'));
+    const installer = path.join(staging, path.posix.basename(new URL(source).pathname));
+    await downloadInstaller(source, expectedHash, installer);
+    if (!trusted(event) || !await event.sender.executeJavaScript('window.notesPrepareUpdate?.()')) {
+      throw new Error('Не удалось сохранить заметки перед обновлением.');
+    }
+    const child = spawn(installer, ['/UPDATEPID=' + process.pid], { detached: true, stdio: 'ignore' });
+    await once(child, 'spawn');
+    child.unref();
+    status('installing', 'Закрываю «Поля» для запуска установщика…');
+    setImmediate(() => app.quit());
+    return true;
+  } catch (error) {
+    if (staging) await fs.promises.rm(staging, { recursive: true, force: true }).catch(() => {});
+    status('error', error.message || 'Не удалось запустить обновление.');
+    updating = false;
+    return false;
+  }
+}
+
 function enqueue(args, cwd = process.cwd()) {
   for (const arg of args) {
     if (typeof arg !== 'string' || arg.startsWith('-') || path.extname(arg).toLowerCase() !== '.polya' ||
@@ -152,6 +251,7 @@ if (!app.requestSingleInstanceLock()) {
     if (trusted(e) && active) return { url:origin + '/__open/' + active.token, name:active.name };
     return null;
   });
+  ipcMain.handle('polya-install-update', installUpdate);
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     const sess = session.defaultSession;

@@ -1,5 +1,5 @@
 ; Build on macOS with NSIS 3 and Python 3 (used only to enumerate the input during packaging).
-; makensis -DAPP_DIR=/absolute/stage -DOUT_FILE=/absolute/setup.exe -DAPP_VERSION=1.1.1 installer.nsi
+; makensis -DAPP_DIR=/absolute/stage -DOUT_FILE=/absolute/setup.exe -DAPP_VERSION=1.1.2 installer.nsi
 Unicode True
 RequestExecutionLevel user
 ManifestDPIAware true
@@ -14,7 +14,7 @@ ManifestDPIAware true
  !error "Pass -DOUT_FILE=/absolute/path/to/setup.exe"
 !endif
 !ifndef APP_VERSION
- !define APP_VERSION "1.1.1"
+ !define APP_VERSION "1.1.2"
 !endif
 !define PRODUCT "Поля · Ученик"
 !define ROOT "$LOCALAPPDATA\Programs\PolyaStudent"
@@ -158,6 +158,24 @@ Function RecordFile
  done:
 FunctionEnd
 
+Function WaitForPreviousApp
+ ; In-app updates keep the existing process alive until the verified installer starts.
+ ${GetParameters} $0
+ ClearErrors
+ ${GetOptions} $0 "/UPDATEPID=" $1
+ IfErrors done
+ IntCmpU $1 0 done done wait
+ wait:
+ System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i r1) p.r2'
+ StrCmp $2 0 done
+ System::Call 'kernel32::WaitForSingleObject(p r2, i 30000) i.r0'
+ System::Call 'kernel32::CloseHandle(p r2)'
+ StrCmp $0 0 done
+ StrCpy $Trouble "Не удалось дождаться закрытия «Полей». Закройте приложение и повторите установку."
+ Call Fail
+ done:
+FunctionEnd
+
 Function un.RemoveOwnedFile
  Call un.MatchFile
  StrCmp $Hash "" done
@@ -180,6 +198,7 @@ Function .onInit
  SetRegView 64
  StrCpy $INSTDIR "${ROOT}"
  Call LockSetup
+ Call WaitForPreviousApp
 FunctionEnd
 
 Function un.onInit

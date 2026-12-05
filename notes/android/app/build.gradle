@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application' version '8.9.2'
 }
 
-def polyaVersionCode = 15
+def polyaVersionCode = 19
 
 android {
     namespace 'org.biovision.notes'
@@ -12,7 +12,7 @@ android {
         minSdk 26
         targetSdk 35
         versionCode polyaVersionCode
-        versionName '1.1.0'
+        versionName '1.1.2'
         manifestPlaceholders = [appLabel: 'Поля']
     }
     buildFeatures { buildConfig true }
@@ -47,8 +47,8 @@ android {
 androidComponents {
     onVariants(selector().withBuildType('student')) { variant ->
         for (output in variant.outputs) {
-            output.versionCode.set(providers.gradleProperty('studentVersionCode').map { Integer.parseInt(it) }.orElse(18))
-            output.versionName.set('1.1.1-student')
+            output.versionCode.set(providers.gradleProperty('studentVersionCode').map { Integer.parseInt(it) }.orElse(polyaVersionCode))
+            output.versionName.set('1.1.2-student')
         }
     }
 }
@@ -74,6 +74,7 @@ tasks.configureEach {
     if (name in ['preDebugBuild', 'preReleaseBuild', 'prePreviewBuild']) dependsOn(bundleNotesWeb)
 }
 dependencies {
+    implementation 'androidx.core:core:1.9.0'
     implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'com.google.mlkit:digital-ink-recognition:19.0.0'
 }

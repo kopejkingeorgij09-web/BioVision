@@ -58,6 +58,7 @@ public final class MainActivity extends Activity {
     private static final int PICK_FILES = 11;
     private DocumentExport documentExport;
     private IncomingArchive incomingArchive;
+    private AppUpdate appUpdate;
 
     private static final long MAX_CLIP_FILE = 50L * 1024 * 1024;
     private final ExecutorService clipboardWorker = Executors.newSingleThreadExecutor();
@@ -91,6 +92,12 @@ public final class MainActivity extends Activity {
             .build();
         web = new PenWebView();
         incomingArchive = new IncomingArchive(this, web, HOST);
+        appUpdate = new AppUpdate(this, (phase, message) -> {
+            if (!isFinishing() && !isDestroyed()) {
+                web.evaluateJavascript("window.notesUpdateStatus?.(" + JSONObject.quote(phase)
+                    + "," + JSONObject.quote(message) + ");", null);
+            }
+        });
         if (Build.VERSION.SDK_INT >= 33) web.setAutoHandwritingEnabled(false);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -188,6 +195,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == AppUpdate.INSTALL_PERMISSION) {
+            appUpdate.onPermissionResult();
+            return;
+        }
+        if (code == AppUpdate.INSTALL_PACKAGE) {
+            appUpdate.onInstallResult(result);
+            return;
+        }
         if (code == DocumentExport.PICK_DESTINATION) {
             documentExport.saveTo(result == RESULT_OK && data != null ? data.getData() : null);
             return;
@@ -237,6 +252,7 @@ public final class MainActivity extends Activity {
         pendingFiles = null;
         documentExport.clear();
         incomingArchive.close();
+        appUpdate.close();
         clipboardClosed = true;
         clipboardWorker.shutdownNow();
         for (ClipboardFile entry : clipboardFiles.values()) entry.file.delete();
@@ -380,6 +396,15 @@ public final class MainActivity extends Activity {
 
     private final class InkBridge {
         @JavascriptInterface public String appVersion() { return BuildConfig.VERSION_NAME; }
+        @JavascriptInterface public void installUpdate(String url, String sha256, int versionCode) {
+            runOnUiThread(() -> {
+                String page = web.getUrl();
+                if (!isFinishing() && !isDestroyed() && page != null
+                        && page.startsWith("https://" + HOST + "/assets/www/")) {
+                    appUpdate.start(url, sha256, versionCode);
+                }
+            });
+        }
         @JavascriptInterface public void incomingArchiveReady() {
             runOnUiThread(() -> incomingArchive.pageReady());
         }

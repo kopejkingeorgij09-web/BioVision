@@ -5,6 +5,7 @@ final class NotesWebView: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownlo
     let view: WKWebView
     var navigationFailed: ((Error) -> Void)?
     var courseFile: URL?
+    private let updater = NotesUpdater()
     private let clipboard: NSPasteboard
     private var clipboardSelection: (id: String, files: [URL])?
     private let clipboardDirectory = FileManager.default.temporaryDirectory
@@ -23,6 +24,7 @@ final class NotesWebView: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownlo
         view.uiDelegate = self
         view.navigationDelegate = self
         configuration.userContentController.add(self, name: "notesFullscreen")
+        configuration.userContentController.add(self, name: "notesInstallUpdate")
         configuration.userContentController.add(self, name: "notesClipboardRead")
         configuration.userContentController.add(self, name: "notesClipboardText")
     }
@@ -59,6 +61,15 @@ final class NotesWebView: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownlo
             if let enabled = message.body as? Bool, enabled != window.styleMask.contains(.fullScreen) {
                 window.toggleFullScreen(nil)
             }
+        case "notesInstallUpdate":
+            guard window.isKeyWindow, JSONSerialization.isValidJSONObject(message.body) else { return }
+            updater.install(message.body, status: { [weak self] phase, text in
+                self?.view.callAsyncJavaScript("window.notesUpdateStatus?.(phase, text)", arguments: ["phase": phase, "text": text], in: nil, in: .page) { _ in }
+            }, prepare: { [weak self] in
+                guard let self else { throw NotesUpdater.failure("Редактор был закрыт.") }
+                let result = try await view.callAsyncJavaScript("return await window.notesPrepareUpdate()", arguments: [:], in: nil, contentWorld: .page)
+                guard result as? Bool == true else { throw NotesUpdater.failure("Не удалось сохранить заметки перед перезапуском.") }
+            })
         case "notesClipboardText":
             guard window.isKeyWindow else { return }
             NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)

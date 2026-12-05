@@ -198,7 +198,7 @@ const minBoardFileWidth = 64;
 const maxBoardFileWidth = 4000;
 const clampBoardFileWidth = width => Math.max(minBoardFileWidth, Math.min(maxBoardFileWidth, width));
 
-function editBoardFile(panel, tools, file, options) {
+function editBoardFile(panel, tools, file, options, place) {
   tools.classList.add('board-image-tools');
   panel.classList.add('board-image-panel');
   const label = file.mime === 'application/pdf' ? 'PDF' : file.mime.startsWith('image/') ? 'изображение' : 'вложение';
@@ -225,15 +225,12 @@ function editBoardFile(panel, tools, file, options) {
 
   function layout([x, y, width]) {
     width = clampBoardFileWidth(width);
-    for (const node of [panel, tools]) {
-      node.style.left = x + 'px'; node.style.top = y + 'px'; node.style.width = width + 'px';
-    }
+    place(x, y, width);
     panel.style.setProperty('--image-scale', width / boardFileWidth);
     size.textContent = Math.round(width) + ' пкс';
     size.setAttribute('aria-description', 'Текущая ширина ' + Math.round(width) + ' пикселей');
     smaller.disabled = width <= minBoardFileWidth;
     larger.disabled = width >= maxBoardFileWidth;
-    tools.style.height = panel.offsetHeight + 'px';
     for (const text of panel.querySelectorAll('.board-existing-text')) text.style.transform = 'scale(' + width / 1000 + ')';
     options.host.dispatchEvent(new Event('boardviewchange'));
   }
@@ -356,23 +353,38 @@ export function boardFilesWithPositions(files) {
   });
 }
 
-export async function mountBoardFile(content, controls, file, options) {
+export async function mountBoardFile(content, overlays, controls, file, options) {
   const { signal, library, host, surfaceOptions, onMark, onSurface } = options;
   const { x, y } = file.boardPosition;
   const panel = element('section', undefined, 'board-file');
   const tools = element('div', undefined, 'board-file-controls');
+  panel.dataset.boardAttachment = file.id;
   tools.dataset.boardAttachment = file.id;
-  for (const node of [panel, tools]) {
-    node.style.left = x + 'px';
-    node.style.top = y + 'px';
-    node.style.width = (file.boardWidth ?? boardFileWidth) + 'px';
+  let annotations, sheet, frame;
+  function place(left, top, width) {
+    const box = { left: left + 'px', top: top + 'px', width: width + 'px' };
+    Object.assign(panel.style, box);
+    if (annotations) Object.assign(annotations.style, box);
+    tools.style.setProperty('--file-x', box.left);
+    tools.style.setProperty('--file-y', box.top);
+    tools.style.setProperty('--file-width', box.width);
   }
+  place(x, y, file.boardWidth ?? boardFileWidth);
   panel.dataset.attachment = file.id;
   const title = element('div', file.name, 'board-file-title');
   const status = element('p', 'Загрузка…', 'muted');
   panel.append(title, status);
   content.append(panel);
   controls.append(tools);
+  const resize = new ResizeObserver(() => {
+    tools.style.setProperty('--file-height', panel.offsetHeight + 'px');
+    if (annotations) {
+      tools.style.setProperty('--video-top', sheet.offsetTop + 'px');
+      if (frame) frame.style.top = sheet.offsetTop + 'px';
+    }
+  });
+  resize.observe(panel);
+  signal.addEventListener('abort', () => resize.disconnect(), { once: true });
   try {
     const blob = await attachmentBlob(library, file.id, file);
     if (signal.aborted) return;
@@ -386,7 +398,7 @@ export async function mountBoardFile(content, controls, file, options) {
       if (signal.aborted) return;
       await mountPdfPages(panel, pdf, file, options);
       if (signal.aborted) return;
-      editBoardFile(panel, tools, file, options);
+      editBoardFile(panel, tools, file, options, place);
       return;
     }
 
@@ -395,18 +407,18 @@ export async function mountBoardFile(content, controls, file, options) {
       if (signal.aborted) return;
       const lines = text.split(/\r?\n/).flatMap(line => line.match(/.{1,140}/gu) ?? ['']);
       for (let i = 0; i < lines.length; i += 42) {
-        const sheet = element('section', undefined, 'board-file-sheet');
-        sheet.append(element('pre', lines.slice(i, i + 42).join('\n')));
-        panel.append(sheet);
-        showExistingMarks(sheet, file.marks?.['text-' + i / 42], boardFileWidth, sheet.offsetHeight);
+        const page = element('section', undefined, 'board-file-sheet');
+        page.append(element('pre', lines.slice(i, i + 42).join('\n')));
+        panel.append(page);
+        showExistingMarks(page, file.marks?.['text-' + i / 42], boardFileWidth, page.offsetHeight);
       }
-      editBoardFile(panel, tools, file, options);
+      editBoardFile(panel, tools, file, options, place);
       return;
     }
 
     const url = URL.createObjectURL(blob);
     signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true });
-    const sheet = element('section', undefined, 'board-file-sheet');
+    sheet = element('section', undefined, 'board-file-sheet');
     panel.append(sheet);
     if (file.mime.startsWith('image/')) {
       const image = element('img');
@@ -416,7 +428,7 @@ export async function mountBoardFile(content, controls, file, options) {
       await image.decode();
       if (!signal.aborted) {
         showExistingMarks(sheet, file.marks?.image, file.boardWidth ?? boardFileWidth, sheet.offsetHeight);
-        editBoardFile(panel, tools, file, options);
+        editBoardFile(panel, tools, file, options, place);
       }
       return;
     }
@@ -425,7 +437,7 @@ export async function mountBoardFile(content, controls, file, options) {
       const download = element('a', 'Скачать оригинал');
       download.href = url; download.download = file.name; download.classList.add('board-original');
       sheet.append(download);
-      editBoardFile(panel, tools, file, options);
+      editBoardFile(panel, tools, file, options, place);
       return;
     }
     const video = element('video');
@@ -433,7 +445,12 @@ export async function mountBoardFile(content, controls, file, options) {
     video.preload = 'metadata';
     video.src = url;
     sheet.append(video);
-    video.addEventListener('loadedmetadata', () => { if (!signal.aborted) editBoardFile(panel, tools, file, options); }, { once: true });
+    annotations = element('div', undefined, 'board-video-annotations');
+    annotations.dataset.boardAttachment = file.id;
+    Object.assign(annotations.style, { left: panel.style.left, top: panel.style.top, width: panel.style.width });
+    annotations.classList.toggle('board-file-active', panel.classList.contains('board-file-active'));
+    overlays.append(annotations);
+    video.addEventListener('loadedmetadata', () => { if (!signal.aborted) editBoardFile(panel, tools, file, options, place); }, { once: true });
     const play = button('Воспроизвести', () => video.paused ? video.play().catch(() => {}) : video.pause());
     const time = element('input');
     time.type = 'range';
@@ -445,7 +462,7 @@ export async function mountBoardFile(content, controls, file, options) {
     video.addEventListener('loadedmetadata', () => {
       if (Number.isFinite(video.duration)) { time.max = video.duration; time.disabled = false; }
     });
-    let frame, frameSignal, unregister, seek;
+    let frameSignal, unregister, seek;
     const frames = element('select');
     frames.setAttribute('aria-label', 'Пометки к кадрам');
     function frameOptions() {
@@ -474,7 +491,7 @@ export async function mountBoardFile(content, controls, file, options) {
       canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
       canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
       frame.append(canvas);
-      tools.append(frame);
+      annotations.append(frame);
       const surface = createSurface(frame, structuredClone(file.marks?.[key] ?? { strokes: [], texts: [] }), {
         ...surfaceOptions, signal: frameSignal.signal, width: 1000,
         commit(mark, history) {
@@ -499,9 +516,17 @@ export async function mountBoardFile(content, controls, file, options) {
       if (Math.abs(video.currentTime - seconds) < 0.002) capture(frames.value);
       else { seek = frames.value; video.currentTime = seconds; }
     };
-    tools.append(play, time, button('Пометить кадр', () => capture('frame-' + Math.round(video.currentTime * 1000))), frames);
+    const playback = element('div', undefined, 'board-video-controls');
+    playback.setAttribute('role', 'group');
+    playback.setAttribute('aria-label', 'Видео: ' + file.name);
+    playback.append(play, time, button('Пометить кадр', () => capture('frame-' + Math.round(video.currentTime * 1000))), frames);
+    tools.append(playback);
+    const visibility = new IntersectionObserver(([entry]) => { playback.hidden = !entry.isIntersecting; }, { root: host });
+    visibility.observe(sheet);
     frameOptions();
-    signal.addEventListener('abort', () => { closeFrame(); video.pause(); video.removeAttribute('src'); video.load(); }, { once: true });
+    signal.addEventListener('abort', () => {
+      visibility.disconnect(); closeFrame(); video.pause(); video.removeAttribute('src'); video.load();
+    }, { once: true });
   } catch (error) {
     if (!signal.aborted) panel.append(element('p', 'Не удалось открыть файл. ' + error.message));
   }

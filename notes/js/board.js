@@ -14,7 +14,8 @@ export function mountBoard({ root, bar, scope, noteId, getData, commonSurface, s
   paper.dataset.pageId = page.id;
   paper.dataset.note = noteId;
   const layers = [element('div', undefined, 'board-world'), element('div', undefined, 'board-world board-world-controls')];
-  paper.append(...layers);
+  const fileControls = element('div', undefined, 'board-screen-controls');
+  paper.append(...layers, fileControls);
   root.append(paper);
   const objects = new Map();
   const camera = boardViewport(scope, noteId, signal);
@@ -48,12 +49,12 @@ export function mountBoard({ root, bar, scope, noteId, getData, commonSurface, s
   nav.setAttribute('aria-label', 'Файлы на доске');
   function selectFile(id) {
     for (const chip of nav.children) chip.setAttribute('aria-pressed', String(chip.dataset.file === id));
-    for (const control of layers[1].querySelectorAll('[data-board-attachment]')) {
+    for (const control of paper.querySelectorAll('[data-board-attachment]')) {
       control.classList.toggle('board-file-active', control.dataset.boardAttachment === id);
     }
   }
   for (const file of files) {
-    void mountBoardFile(...layers, structuredClone(file), {
+    void mountBoardFile(...layers, fileControls, structuredClone(file), {
       signal, library: scope, host: paper, surfaceOptions: commonSurface(), boardView: surface.view,
       onInteraction: surface.setInteractionLocked, registerObject: object => objects.set(object.id, object),
       onTransform(updated) { changeFile(updated); surface.refreshSelection(); map?.update(); },

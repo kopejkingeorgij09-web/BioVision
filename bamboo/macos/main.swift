@@ -260,8 +260,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         attempts+=1
         web.evaluateJavaScript("!!window.B?.alberts?.book && !!B.get('h_read') && B.shad.plan.length > 0 && B.shad.plan.every(p => Number.isInteger(p.n) && p.w.date && p.h.date)"){value,error in
             if value as? Bool != true {if self.attempts<80{DispatchQueue.main.asyncAfter(deadline:.now()+0.25){self.testUI()}}else{fputs("FAIL: bundled Mac UI did not load\n",stderr);exit(1)};return}
-            self.web.evaluateJavaScript("B.emit('change');B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));location.hash='#/tasks/alberts';B.render(true);JSON.stringify({pages:B.alberts.pagesOn(B.today()),habit:B.habitDone(B.get('h_read'),B.today()),title:document.querySelector('.alberts-hero h2')?.textContent,updates:!!B.nativeUpdates})"){value,error in
-                guard error==nil,let text=value as? String,text.contains("\"pages\":18"),text.contains("\"habit\":true"),text.contains("\"updates\":true") else{fputs("FAIL: Mac reading/update bridge \(String(describing:value)) \(String(describing:error))\n",stderr);exit(1)}
+            self.web.evaluateJavaScript("B.emit('change');B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));location.hash='#/tasks/alberts';B.render(true);JSON.stringify({pages:B.alberts.pagesOn(B.today()),habit:B.habitDone(B.get('h_read'),B.today()),study:location.hash==='#/study/alberts'&&!!document.querySelector('.alberts-hero h2'),updates:!!B.nativeUpdates})"){value,error in
+                guard error==nil,let text=value as? String,text.contains("\"pages\":18"),text.contains("\"habit\":true"),text.contains("\"study\":true"),text.contains("\"updates\":true") else{fputs("FAIL: Mac reading/update bridge \(String(describing:value)) \(String(describing:error))\n",stderr);exit(1)}
                 self.testCalendarLayout()
             }
         }
@@ -274,33 +274,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           const date=B.today();
           B.calendarView.selectDate(date);
           B.put('e_meetingtest',{id:'meetingtest',type:'event',title:'Сборы',start:date,end:B.add(date,1)});
-          B.put('e_docktest',{id:'docktest',type:'task',title:'Проверка календаря',start:date,end:B.add(date,1)});
+          B.put('e_caltasktest',{id:'caltasktest',type:'task',title:'Проверка календаря',start:date,end:B.add(date,1)});
           location.hash='#/tasks/week'; B.render(true);
-          function drag(x,y) {
-            const h=$('.dock-handle'), r=h.getBoundingClientRect();
-            for(const [type,cx,cy] of [['pointerdown',r.x+8,r.y+8],['pointermove',x,y],['pointerup',x,y]]){
-              h.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:9,isPrimary:true,button:0,clientX:cx,clientY:cy}));
-            }
-          }
-          const frame=()=>$('.planner-frame'), box=()=>frame().getBoundingClientRect();
-          drag(box().left+4,box().top+160);
-          check(frame().dataset.dock==='left' && $('.planner-nav').getBoundingClientRect().right <= $('.page.planner').getBoundingClientRect().left+1,'left rail');
-          check($('.planner-nav .pl-views').children.length===4,'planner controls');
-          drag(box().left+200,box().top+5);
-          check(frame().dataset.dock==='top','top dock');
-          $('.dock-handle').click();
-          check(JSON.parse(localStorage.getItem('bamboo-planner')).dock==='left','saved position');
-          const plannerEvent=$('.planner [data-act="acOpen"][data-id="docktest"]');
-          check(!$('.planner [data-id="meetingtest"]'),'calendar-only event hidden in Tasks');
-          check(!!plannerEvent,'calendar task in Tasks');
-          plannerEvent.focus();
-          const removeKey=new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true});
-          plannerEvent.dispatchEvent(removeKey);
-          check(removeKey.defaultPrevented && !B.get('e_docktest') && location.hash==='#/tasks/week','Tasks Backspace consumes native Back and deletes task');
-          $('[data-act="undoHistoryStep"]').click();
-          check(!!B.get('e_docktest'),'Tasks deletion can be undone');
-          location.hash='#/calendar'; B.render(true);
-          B.acts.acMode({dataset:{v:'week'}});
+          check(location.hash==='#/calendar/week' && !B.views.tasks,'legacy Tasks link redirects to Calendar');
+          check(B.views.notes && $('#side a[href="#/notes"]') && $('#bottom a[href="#/notes"]') &&
+            !$('#side a[href="#/tasks"]') && !$('#bottom a[href="#/tasks"]'),'Notes replaces Tasks in navigation');
           const cell = () => $('[data-all="'+date+'"]');
           const line=$('.ac-col[data-col="'+date+'"] .ac-now');
           if(!document.hidden && date===B.ymd(new Date())){
@@ -314,6 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           check(count>=1 && !cell().querySelector('.ac-item'),'compact count');
           $('.ac-axis-label').click();
           check(cell().querySelectorAll('.ac-item').length===count,'expanded items');
+          check(cell().querySelector('.ac-item[data-id="meetingtest"]') && cell().querySelector('.ac-item[data-id="caltasktest"]'),'calendar shows event and task');
           $('.ac-axis-label').click();
           check(+cell().querySelector('.ac-day-count').textContent===count,'collapse');
           check($('.ac-heading h1').textContent.includes('–'),'week dates');
@@ -325,14 +304,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           const card=$('.ac-item[data-id="keytest"] .ac-open');
           check(!!card,'keyboard test card');
           card.focus();
-          card.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true}));
-          check(!B.get('e_keytest'),'Delete on focused card');
+          const removeKey = new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true});
+          card.dispatchEvent(removeKey);
+          check(removeKey.defaultPrevented && !B.get('e_keytest') && location.hash==='#/calendar/week','Backspace on focused card');
           return true;
         })()
         """#
         web.evaluateJavaScript(checks){ value,error in
             guard value as? Bool == true else {fputs("FAIL: calendar layout \(String(describing:error))\n",stderr);exit(1)}
-            print("PASS: WKWebView, all-day counts, expand and collapse, dock drag in both directions, sidebar and stored position")
+            print("PASS: WKWebView navigation, legacy calendar link, all-day counts, expand and collapse, and sidebar")
             self.testCalendarUndo()
         }
     }
@@ -418,22 +398,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         await wait();
         const record = B.calData.events().find(e => e.title === 'Тест общей карточки');
         if (!record || record.start !== day) throw Error('Incorrect calendar day');
-        location.hash = '#/tasks/week';
+        location.hash = '#/today';
         await wait();
-        $('.planner [data-act=acOpen][data-id="'+record.id+'"]').click();
+        $('.day-agenda [data-act=acOpen][data-id="'+record.id+'"]').click();
         const reopened = $('form.entry-editor');
-        if (reopened.elements.title.value !== record.title) throw Error('Different record in planner');
-        reopened.elements.notes.value = 'Изменено из задач';
+        if (reopened.elements.title.value !== record.title) throw Error('Different record in Today');
+        reopened.elements.notes.value = 'Изменено из Сегодня';
         reopened.querySelector('[type=submit]').click();
         await wait();
-        if (B.get('e_'+record.id)?.notes !== 'Изменено из задач') throw Error('Lost planner edit');
+        if (B.get('e_'+record.id)?.notes !== 'Изменено из Сегодня') throw Error('Lost Today edit');
         return true;
         """#
         web.callAsyncJavaScript(checks, arguments:[:], in:nil, in:.page) { result in
             guard case .success(let value) = result, value as? Bool == true else {
                 fputs("FAIL: macOS shared calendar editor \(result)\n", stderr);exit(1)
             }
-            print("PASS: WKWebView calendar context menu, create calendar task and edit from Tasks")
+            print("PASS: WKWebView calendar context menu, create calendar task and edit from Today")
             self.testFocusStudio()
         }
     }

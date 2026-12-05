@@ -43,12 +43,15 @@ function toggle(e){
     saved.forEach(key => B.put(key, null));
     return;
   }
+  if (e.sportPlan === true && e.on > B.today()) return false;
   const id = completionId(e.id, e.on);
   const mark = {id, calendarId:e.id, date:e.on, at:Date.now()};
   if (e.activity === 'gym' || isGym(e)) B.put('w_' + id, {...mark, type:'gym', note:''});
   else B.put('ec_' + id, mark);
 }
 function moveCompletions(before, after, from, delta, only = false){
+  // Moving a training plan must not change the date of a recorded workout.
+  if (before.sportPlan === true && delta) return;
   if (before.id === after.id && !delta) return;
   for (const prefix of ['ec_', 'w_']){
     const changed = B.list(prefix + 'cal_' + before.id + '_').filter(mark =>

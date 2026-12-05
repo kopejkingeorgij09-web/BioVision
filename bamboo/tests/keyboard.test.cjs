@@ -14,7 +14,7 @@ function client(platform, hash) {
     acts:actions, sheetOpen:() => state.modal,
     sheet:() => log.push('guide'), closeSheet:() => log.push('sheet closed'), closeDialog:() => log.push('dialog closed'),
     $: sel => sel === '#dlgScrim' ? {hidden:!state.dialog} : sel === '.sheet .tw' && state.editor ? {} : null,
-    $$: () => [], icon:() => '', pl:{view:() => 'week',clearSel:() => false, targetRow:() => null},
+    $$: () => [], icon:() => '',
     calendarView:{deleteKeyItem:row => log.push(['remove',row])},
     focus:{isStudio:() => state.studio},twPopNow:() => state.picker,handleHistory:redo => log.push(redo ? 'redo' : 'undo')
   };
@@ -43,11 +43,11 @@ test('primary modifier matches the platform; system shortcuts and composition pa
     assert.equal(press('Space'),false);
     document.activeElement=body;
     assert.equal(press('Digit2'),true);
-    assert.equal(location.hash,'#/tasks');
+    assert.equal(location.hash,'#/notes');
   }
 });
 test('held Backspace never navigates back or applies a second delete', () => {
-  const {press,log,state} = client('MacIntel','#/tasks/week');
+  const {press,log,state} = client('MacIntel','#/calendar/week');
   assert.equal(press('Backspace'),true);
   assert.equal(press('Backspace',{repeat:true}),true);
   assert.deepEqual(log,[['remove',null]]);

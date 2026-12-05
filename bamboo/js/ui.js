@@ -362,7 +362,7 @@ B.delTask = id => {
   // в планах прошлых дней задача остаётся скрытой, иначе удаление невыполненного дела задним числом закрыло бы день
   const today = B.today(), tops = {}; let past = false;
   B.datesWith(t.id).forEach(date => { if (date < today) past = true; else { tops[date] = (B.day(date).top || []).slice(); B.editDay(date, d => { d.top = (d.top || []).filter(x => x !== t.id); }, true); } });
-  B.put('t_' + t.id, past ? Object.assign({}, t, {deleted: true}) : null);
+  B.put('t_' + t.id, past || t.unloadItem ? Object.assign({}, t, {deleted: true}) : null);
   return () => { Object.keys(tops).forEach(date => B.editDay(date, d => { d.top = tops[date]; }, true)); B.put('t_' + t.id, t); };
 };
 B.acts.taskDel = async el => {

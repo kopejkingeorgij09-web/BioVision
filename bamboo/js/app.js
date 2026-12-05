@@ -2,12 +2,13 @@
 (function(){
 const {esc, icon} = B;
 const NAV = [
-  ['today', 'Сегодня', 'today'], ['tasks', 'Задачи', 'list'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['habits', 'Привычки', 'habit'], ['sport', 'Тренировки', 'run'], ['stats', 'Итоги', 'chart'],
+  ['today', 'Сегодня', 'today'], ['notes', 'Заметки', 'note'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['habits', 'Привычки', 'habit'], ['sport', 'Тренировки', 'run'], ['stats', 'Итоги', 'chart'],
   ['read', 'Чтение', 'book'],
   ['search', 'Поиск', 'search'], ['settings', 'Настройки', 'gear']
 ];
 const FOOT = ['search', 'settings'];
-const BOTTOM = ['today', 'tasks', 'calendar', 'board', 'habits'];
+const BOTTOM = ['today', 'notes', 'calendar', 'board', 'habits'];
+const editing = 'input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]';
 
 /* ---------- тема ---------- */
 const LS_THEME = 'bamboo-theme';
@@ -56,18 +57,20 @@ function shared(){
 }
 
 function route(){
-  const h = (location.hash || '#/today').replace(/^#\/?/, '').split('/');
-  if (h[0] === 'tasks' && h[1] === 'calendar'){
-    const rest = h[2] ? [h[2]] : [];
-    h.splice(0, h.length, 'calendar', ...rest);
-    history.replaceState(null, '', location.pathname + '#/' + h.join('/'));
-  } else if (['forest','bamboo'].includes(h[0])){
-    h.splice(0,h.length,'board','focus','studio');
-    history.replaceState(null,'',location.pathname+'#/board/focus/studio');
-  } else if (['cal', 'journal', 'think'].includes(h[0])){
-    const target = h[0] === 'cal' ? ['calendar'] : ['today'];
-    h.splice(0, h.length, ...target);
-    history.replaceState(null, '', location.pathname + '#/' + h.join('/'));
+  let h = (location.hash || '#/today').replace(/^#\/?/, '').split('/');
+  const [page, tab, subtab] = h;
+  let target;
+  if (page === 'tasks'){
+    if (['shad', 'plan', 'alberts'].includes(tab)) target = ['study', tab === 'plan' ? 'shad' : tab];
+    else {
+      const mode = tab === 'calendar' ? subtab : tab;
+      target = ['calendar', ...(['day', 'week', 'month', 'year'].includes(mode) ? [mode] : [])];
+    }
+  } else if (['forest', 'bamboo'].includes(page)) target = ['board', 'focus', 'studio'];
+  else if (['cal', 'journal', 'think'].includes(page)) target = [page === 'cal' ? 'calendar' : 'today'];
+  if (target){
+    h = target;
+    history.replaceState(null, '', location.pathname + location.search + '#/' + h.join('/'));
   }
   const v = B.views[h[0]] ? h[0] : 'today';
   return {v, arg: h[1] ? decodeURIComponent(h[1]) : ''};
@@ -77,22 +80,27 @@ B.render = force => {
   if (force !== true && B.calendarView?.deferRender()) return;
   const main = document.getElementById('main');
   const r = route(), key = r.v + '/' + r.arg, same = key === lastKey, y = scrollY;
+  const view = B.views[r.v];
   const room = same && key==='board/focus' && main.querySelector('.focus-room');
   if (room){
     B.focus.refresh(room);
     shell(r);
     return;
   }
+  if (force !== true && same && r.v === 'notes' && view.refresh?.(r.arg)){
+    shell(r);
+    return;
+  }
   const a = document.activeElement;
   if (force === true && a && main.contains(a)) a.blur();
-  else if (a && main.contains(a) && a.matches('input:not([type=checkbox]):not([type=radio]),textarea,select')) { pending = true; return; }
+  else if (a && main.contains(a) && a.matches(editing)) { pending = true; return; }
   pending = false;
   const openFolds = same ? new Set([...main.querySelectorAll('details[open][data-fold]')].map(el => el.dataset.fold)) : null;
-  const view = B.views[r.v];
   B.focus?.unmountGrove?.();
   B.calendarView?.unmount();
   B.views.board?.unmount();
   B.views.sport?.unmount();
+  if (lastKey.startsWith('notes/')) B.views.notes?.unmount?.();
   try { main.innerHTML = view.render(r.arg); }
   catch (e) { console.error(e); main.innerHTML = `<div class="page"><section class="card"><h2>Что-то сломалось</h2><pre>${esc(e.stack || e)}</pre></section></div>`; }
   if (openFolds?.size) main.querySelectorAll('details[data-fold]').forEach(el => { if (openFolds.has(el.dataset.fold)) el.open = true; });
@@ -103,7 +111,7 @@ B.render = force => {
 };
 document.getElementById('main').addEventListener('focusout', () => setTimeout(() => {
   const a = document.activeElement, main = document.getElementById('main');
-  if (pending && !(a && main.contains(a) && a.matches('input,textarea,select'))) B.render();
+  if (pending && !(a && main.contains(a) && a.matches(editing))) B.render();
 }, 0));
 addEventListener('hashchange', () => { if (special()) return; if (B.sheetOpen()) B.closeSheet(); B.render(true); });
 B.on('change', () => B.render());
@@ -111,18 +119,21 @@ B.on('sync', () => shell(route()));
 
 /* ---------- каркас: боковая панель, нижнее меню, шапка ---------- */
 function shell(r){
-  document.body.classList.toggle('pl-wide', (r.v === 'tasks' || r.v === 'calendar') && !!B.plWide);
+  if (r.v === 'study') r = {v: 'today'};
+  document.body.classList.toggle('pl-wide', r.v === 'calendar' && !!B.plWide);
   const c = B.calc();
+  const sections = NAV.filter(n => BOTTOM.includes(n[0]));
+  const more = !BOTTOM.includes(r.v);
   const side = document.getElementById('side');
   side.innerHTML = `<a class="brand" href="#/today">${icon('tree')}<span><b>Зов леса</b><small>уровень ${c.level} · ${B.num(c.into)} / ${B.num(c.need)} XP</small></span></a>
-    <nav>${NAV.filter(n => !FOOT.includes(n[0])).map(([k, l, ic]) => `<a class="nav-i ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')}</nav>
+    <nav>${sections.map(([k, l, ic]) => `<a class="nav-i ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')}
+      <button type="button" class="nav-i nav-more ${more && !FOOT.includes(r.v) ? 'on' : ''}" data-act="more" aria-haspopup="dialog">${icon('more')}<span>Ещё</span></button></nav>
     <div class="side-foot">
       ${swatches()}
       <div class="row">${FOOT.map(k => { const n = NAV.find(x => x[0] === k); return `<a class="nav-i sm ${r.v === k ? 'on' : ''}" href="#/${k}" title="${n[1]}">${icon(n[2])}<span>${n[1]}</span></a>`; }).join('')}</div>
       <span class="sync ${B.sync.mode}"><i></i>${esc(B.sync.text)}</span>
     </div>`;
-  const more = !BOTTOM.includes(r.v);
-  document.getElementById('bottom').innerHTML = BOTTOM.map(k => { const n = NAV.find(x => x[0] === k); return `<a class="bn ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(n[2])}<span>${n[1]}</span></a>`; }).join('')
+  document.getElementById('bottom').innerHTML = sections.map(([k, l, ic]) => `<a class="bn ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')
     + `<button class="bn ${more ? 'on' : ''}" data-act="more">${icon('more')}<span>${more ? (NAV.find(x => x[0] === r.v) || [0, 'Ещё'])[1] : 'Ещё'}</span></button>`;
   const tb = document.getElementById('topbar');
   tb.querySelector('.tb-lvl').innerHTML = `<b>${c.level}</b><small>ур.</small>`;

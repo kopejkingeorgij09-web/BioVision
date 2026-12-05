@@ -66,10 +66,10 @@ function shadCard(c){
   if (!webs.length && !late.length && !free) return '';
   const done = webs.filter(it => B.shadStage(it.p.n) >= it.need).length;
   return `<section class="card shad-summary">
-    <div class="row between"><h2>ШАД</h2><a href="#/tasks/shad">План ШАД →</a></div>
+    <div class="row between"><h2>ШАД</h2><a href="#/study/shad">План ШАД →</a></div>
     ${webs.length ? `<div class="row between"><span>Вебинары недели</span><b>${done} из ${webs.length}</b></div>${B.bar(done/webs.length)}` : ''}
 
-    ${free ? `<button class="shad-free btn" data-act="openWeekPool">На этой неделе без дня: ${free}. Расставь в планере →</button>` : ''}
+    ${free ? `<button class="shad-free btn" data-act="openWeekPool">Распланировать неделю · ${free} без даты →</button>` : ''}
     ${late.length ? `<details data-fold="shad-late"><summary>Хвосты ШАД · ${late.length}</summary>${late.map(it => B.shadRow(it, '0')).join('')}</details>` : ''}
   </section>`;
 }
@@ -511,7 +511,7 @@ function openDayNotes(el, testing){
     session.destroy();
     if (noteEdit === session) noteEdit = null;
     requestAnimationFrame(() => {
-      if (!B.$('#scrim').classList.contains('on')) B.$(`.page.today [data-act="${action}"]`)?.focus({preventScroll:true});
+      if (!B.$('#scrim').classList.contains('on')) B.$(`#main [data-act="${action}"]`)?.focus({preventScroll:true});
     });
   });
   const sheet = B.$('#sheet');
@@ -539,7 +539,7 @@ function openDayNotes(el, testing){
   updateNoteStatus();
 }
 B.acts.dayNotes = el => openDayNotes(el, false);
-B.acts.testNotes = el => openDayNotes(el, true);
+B.acts.testDayNotes = el => openDayNotes(el, true);
 function noteTab(event){
   if (event.key !== 'Tab' || !noteEdit || !event.currentTarget.querySelector('.day-notes-editor')) return;
   const controls = [...event.currentTarget.querySelectorAll('button,input,select,[contenteditable=true],a[href]')]
@@ -588,7 +588,7 @@ B.views.today = {
         <div><h1>Сегодня</h1><p class="day-date">${B.WDF[B.wd(c.today)]}, ${date.getDate()} ${B.MONG[date.getMonth()]}</p></div>
         <div class="today-header-actions">
           <button type="button" class="btn today-notes" data-act="dayNotes" data-d="${c.today}" aria-haspopup="dialog"${B.dailyNote(c.today).text.trim() ? ' data-filled aria-label="Заметки, есть запись за сегодня"' : ''}>${icon('pen')}Заметки</button>
-          <button type="button" class="btn today-notes" data-act="testNotes" data-d="${c.today}" aria-haspopup="dialog"${B.testNote(c.today).text.trim() ? ' data-filled aria-label="Тестирование, есть запись за сегодня"' : ''}>${icon('list')}Тестирование</button>
+          <button type="button" class="btn today-notes" data-act="testNotes">${icon('list')}Тестирование</button>
           <a class="today-stat" href="#/stats" title="Уровень и опыт за сегодня">
             <span>${icon('tree')}<b>${c.level}</b> ур.</span><span><b>${r.xp > 0 ? '+' : ''}${r.xp || 0}</b> XP</span>
           </a>

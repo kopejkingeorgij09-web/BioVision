@@ -190,7 +190,7 @@ B.acts.acToggleTask=async el=>{
     if(!await B.confirm('Снять отметку тренировки и удалить её заметку?', 'Снять отметку',true)) return;
     if(C.workout(item)!==workout) return;
   }
-  C.toggle(item);
+  if (C.toggle(item) === false) B.toast('Тренировку можно отметить в день плана');
 };
 function itemAttrs(e){
   return `data-k="${e.kind}" data-id="${esc(e.id)}" data-on="${esc(e.on)}" data-start="${e.start}" data-end="${e.end}" data-part="${esc(e.part || '')}"`;
@@ -647,7 +647,8 @@ function draftFrom(form,ctx){
     month:freq==='yearly'&&monthDays.length+weekDays.length ? Number(start.slice(5,7)) : 0}:null;
   const activity = ctx.e.activity === 'gym' || C.isGym(ctx.e) || C.isGym(draft) ? 'gym' : '';
   const type = ctx.type || ctx.e.type || (activity ? 'task' : 'event');
-  return {...draft,type,activity,habitId:ctx.e.habitId||'',repeat:ctx.original&&!ctx.repeatEdited?ctx.e.repeat||null:repeat,location:f.place.value.trim(),url:f.url.value.trim(),
+  return {...draft,type,activity,...(ctx.e.sportPlan === true ? {sportPlan:true} : {}),habitId:ctx.e.habitId||'',
+    repeat:ctx.original&&!ctx.repeatEdited?ctx.e.repeat||null:repeat,location:f.place.value.trim(),url:f.url.value.trim(),
     alerts:B.eventAlerts.read(f.androidAlert,ctx.e)};
 }
 function writeOccurrence(original, on, draft, scope){

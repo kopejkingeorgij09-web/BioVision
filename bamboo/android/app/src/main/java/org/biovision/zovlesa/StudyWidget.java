@@ -159,7 +159,7 @@ public class StudyWidget extends AppWidgetProvider {
     static RemoteViews buildViews(Context c,int mode,int width,int height,WidgetPalette colors){
         boolean book=mode==ALBERTS||mode==BOOKMARK,bookmark=mode==BOOKMARK,compact=height<210;
         LocalDate today=LocalDate.now();Content out=new Content();
-        PendingIntent track=ZovWidget.open(c,"page",book?"tasks/alberts":"tasks/shad","");
+        PendingIntent track=ZovWidget.open(c,"page",book?"study/alberts":"study/shad","");
         out.footer=track;out.primary=track;out.link=book?"План чтения":"Открыть ШАД";
         JSONObject data=saved(c);
         if(book)reading(c,out,data.optJSONObject("alberts"),HabitWidget.day(),bookmark);

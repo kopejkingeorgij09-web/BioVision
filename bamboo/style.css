@@ -130,6 +130,8 @@ main{padding:0 0 calc(84px + env(safe-area-inset-bottom,0px))}
 .nav-i:hover{background:var(--sheet);text-decoration:none}
 .nav-i.on{background:var(--sheet);color:var(--ink);box-shadow:var(--shadow)}
 .nav-i.on .ic{color:var(--accent)}
+.nav-i.nav-more{width:100%;border:0;background:transparent;text-align:start}
+.nav-i.nav-more:hover,.nav-i.nav-more.on{background:var(--sheet)}
 .nav-i em{margin-left:auto;font-style:normal;display:flex;align-items:center;gap:2px;font-size:12px;color:var(--warn)}
 .nav-i em .ic{width:14px;height:14px}
 .side-foot{margin-top:auto;padding:12px}
@@ -1734,18 +1736,29 @@ body:has(#main > .sport-month) :is(.topbar,.bottom){position:static;flex:none}
 .sport-grid{flex:1;min-height:0;grid-template-rows:repeat(var(--weeks),minmax(0,1fr));overflow:hidden;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:var(--r)}
 .sport-date,.sport-spacer{min-width:0;min-height:0;background:var(--sheet)}
 .sport-spacer{background:var(--paper)}
-.sport-date{border:0;display:grid;place-items:center;padding:1px;font:500 clamp(15px,2vw,25px)/1 var(--f-display);font-variant-numeric:tabular-nums}
+.sport-date{position:relative;border:0;display:grid;place-items:center;padding:1px;font:500 clamp(15px,2vw,25px)/1 var(--f-display);font-variant-numeric:tabular-nums}
 .sport-date span{display:grid;place-items:center;aspect-ratio:1;width:min(2em,95%,7vh);border-radius:50%}
 .sport-date[aria-current=date] span{outline:1px solid var(--accent);outline-offset:2px}
-.sport-date.has-workout{background:color-mix(in srgb,var(--sheet) 89%,var(--c-red))}
-.sport-date.has-workout span{background:var(--bad-soft);color:var(--bad);font-weight:700}
+.sport-date[data-sport-state=missed]{background:color-mix(in srgb,var(--sheet) 88%,var(--bad))}
+.sport-date[data-sport-state=missed] span{background:var(--bad-soft);color:var(--bad);font-weight:700}
+.sport-date[data-sport-state=done]{background:color-mix(in srgb,var(--sheet) 91%,var(--c-green))}
+.sport-date[data-sport-state=done] span{background:color-mix(in srgb,var(--sheet) 75%,var(--c-green));color:color-mix(in srgb,var(--c-green) 64%,var(--ink));font-weight:700}
+.sport-date[data-sport-state=planned]::after{content:'';position:absolute;inset:auto auto 9% auto;width:6px;height:6px;border:1px solid var(--ink-3);border-radius:50%;pointer-events:none}
 .sport-date[aria-expanded=true],.sport-date:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:0}
 @media (hover:hover){.sport-date:hover{background:var(--paper-2)}}
 .sport-editor{position:fixed;top:var(--sport-top,8px);left:var(--sport-left,8px);z-index:35;background:var(--sheet);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r);box-shadow:var(--shadow-lg);width:min(370px,42vw);max-height:calc(100dvh - 16px);display:flex;flex-direction:column}
 .sport-editor header{padding:16px 18px;border-bottom:1px solid var(--rule)}
-.sport-editor header small,.sport-entry label>span,.sport-planned,.sport-details{color:var(--ink-2);font-size:13px}
+.sport-editor header small,.sport-entry label>span,.sport-plan-row small,.sport-details{color:var(--ink-2);font-size:13px}
 .sport-editor header h2{font-size:22px}
 .sport-editor-body{overflow:auto;overscroll-behavior:contain;padding:18px;display:grid;align-content:start;gap:16px}
+.sport-plan,.sport-plan-row,.sport-plan-move{display:grid;gap:8px;min-width:0}
+.sport-plan-row>div:first-child{display:grid;gap:3px;overflow-wrap:anywhere}
+.sport-plan-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.sport-plan-row+.sport-plan-row{border-top:1px solid var(--rule);padding-top:8px}
+.sport-plan-move{padding:10px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--paper)}
+.sport-plan-move input{width:100%;min-height:44px;font-size:16px}
+.sport-plan-error{margin:0;color:var(--bad);font-size:13px}
+.sport-plan .btn,.sport-mark-done{min-height:44px;justify-self:start}
 .sport-entry,.sport-entry label{display:grid;gap:6px;min-width:0}
 .sport-entry textarea{background:var(--paper);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r-sm);width:100%;padding:12px;line-height:1.5;resize:vertical}
 .sport-remove{justify-self:start;border:none;background:none;padding:5px 0;color:var(--ink-2);font-size:12px}

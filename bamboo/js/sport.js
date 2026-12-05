@@ -1,4 +1,4 @@
-/* Тренировки и дневник по дням. Общие с привычками и календарём записи w_<id>. */
+/* Дневник тренировок: явные планы в календаре и фактические записи w_<id>. */
 (function(){
 const {esc, icon} = B;
 B.SPORT_TYPES = {home: 'Тренировка', tread: 'Беговая дорожка', gym: 'Зал', run: 'Бег', bike: 'Велосипед', walk: 'Ходьба', stretch: 'Растяжка', other: 'Другое'};
@@ -10,9 +10,15 @@ B.workoutText = w => {
   return [w.note || '', ex.join('; '), w.min ? B.mins(+w.min) : '', w.dist ? w.dist + ' км' : ''].filter(Boolean).join(' · ');
 };
 function markDay(date){
+  const plan = plansOn(date).find(item => !B.calData.done(item));
+  if (plan){
+    B.calData.toggle(plan);
+    return B.calData.workout(plan);
+  }
   const id = B.uid();
-  B.put('w_' + id, {id, date, type: 'home', note: '', at: Date.now()});
-  return id;
+  const record = {id, date, type: 'home', note: '', at: Date.now()};
+  B.put('w_' + id, record);
+  return record;
 }
 /* снять отметку за день; если в записи есть текст, сначала спросить */
 B.unmarkSport = async date => {
@@ -23,6 +29,7 @@ B.unmarkSport = async date => {
 };
 B.toggleSport = async date => {
   if (onDay(date).length){ if (await B.unmarkSport(date)) B.toast('Отметка тренировки снята'); return; }
+  if (!B.calData.validDate(date) || date > B.today()) return;
   markDay(date);
   B.toast(`<b class="pos">Тренировка отмечена</b> <button class="toast-btn" data-act="sportOpen" data-d="${date}">Заметка</button>`, 4000);
 };
@@ -50,16 +57,42 @@ function monthDays(month){
   const count = Math.ceil((B.wd(first) + B.diff(first,next)) / 7) * 7;
   return Array.from({length:count},(_,i)=>B.add(first,i-B.wd(first)));
 }
-function plannedGymDays(days){
+function plannedDays(from, to){
   const byDay = new Map();
-  for (const e of B.calData.events().filter(e=>e.activity==='gym' || B.calData.isGym(e))){
-    for (const occurrence of B.calData.occurrences(e,days[0],days[days.length-1])){
+  for (const event of B.calData.events().filter(e=>e.sportPlan === true && e.type === 'task' && e.activity === 'gym' && !e.habitId)){
+    for (const occurrence of B.calData.occurrences(event,from,to)){
       const day = occurrence.on;
+      if (day < from || day > to) continue;
       if (!byDay.has(day)) byDay.set(day,[]);
       byDay.get(day).push(occurrence);
     }
   }
   return byDay;
+}
+const plansOn = day => plannedDays(day,day).get(day) || [];
+const stateText = {planned:'тренировка запланирована', missed:'запланированная тренировка пропущена', done:'тренировка выполнена'};
+function workoutState(day, today, planned, logged){
+  if (logged) return 'done';
+  if (!planned) return '';
+  return day < today ? 'missed' : 'planned';
+}
+const stateLabel = (day,state) => B.fmt(day) + (state ? ', ' + stateText[state] : '');
+
+function planRow(plan, day, records){
+  const complete = records.length > 0 || B.calData.done(plan);
+  const time = plan.start.length > 10 ? plan.start.slice(11) + ' · ' : '';
+  const status = workoutState(day,B.today(),true,complete);
+  return `<div class="sport-plan-row">
+    <div><strong>${esc(time + plan.title)}</strong><small>${stateText[status]}</small></div>
+    ${complete ? '' : `<div class="sport-plan-actions">
+      <button type="button" class="btn sm" data-act="sportShowMove" aria-expanded="false">Перенести</button>
+      <button type="button" class="btn ghost sm" data-act="sportCancelPlan" data-d="${day}" data-id="${esc(plan.id)}">Отменить план</button>
+    </div><form class="sport-plan-move" data-d="${day}" data-id="${esc(plan.id)}" hidden>
+      <label class="field">Новая дата<input name="date" type="date" min="1900-01-01" max="2199-12-31" required></label>
+      <button type="submit" class="btn primary sm">Сохранить перенос</button>
+      <p class="sport-plan-error" role="alert" hidden></p>
+    </form>`}
+  </div>`;
 }
 function entryField(w,day){
   const details = w && B.workoutText({...w,note:''});
@@ -76,8 +109,12 @@ function dayEditor(day,plans){
     <header><div><small>${B.WDF[B.wd(day)]}</small><h2 id="sportEditorDate">${B.fmt(day)}</h2></div>
       <button class="icon-btn" data-act="sportClose" aria-label="Вернуться к месяцу">${icon('x')}</button></header>
     <div class="sport-editor-body">
-      ${plans.map(e=>`<p class="sport-planned">${e.start.length>10?esc(e.start.slice(11))+' · ':''}${esc(e.title)}</p>`).join('')}
-      ${(records.length ? records : [null]).map(w=>entryField(w,day)).join('')}
+      ${plans.length || !records.length ? `<div class="sport-plan">
+        ${plans.length ? plans.map(plan=>planRow(plan,day,records)).join('')
+          : `<button type="button" class="btn sm" data-act="sportPlanDay" data-d="${day}">Запланировать тренировку</button>`}
+      </div>` : ''}
+      ${!records.length && day <= B.today() ? `<button type="button" class="btn primary sm sport-mark-done" data-act="sportMarkDone" data-d="${day}">Отметить выполненной</button>` : ''}
+      ${(records.length ? records : day <= B.today() ? [null] : []).map(w=>entryField(w,day)).join('')}
     </div>
   </section>`;
 }
@@ -87,7 +124,8 @@ B.views.sport = {
     const day = B.calData.validDate(arg) ? arg : '';
     const month = day ? monthOf(day) : calendarMonth(arg);
     const first = month + '-01', days = monthDays(month);
-    const logged = new Set(B.workouts().map(w=>w.date)), plans = plannedGymDays(days);
+    const today = B.today();
+    const logged = new Set(B.workouts().map(w=>w.date)), plans = plannedDays(days[0],days.at(-1));
     const title = B.MONF[B.parse(first).getMonth()] + ' ' + month.slice(0,4);
     return `<div class="sport-month" data-month="${month}">
       <header class="sport-heading"><h1>Тренировки</h1>
@@ -97,9 +135,8 @@ B.views.sport = {
         <div class="sport-weekdays">${B.WD.map(w=>`<span>${w}</span>`).join('')}</div>
         <div class="sport-grid" style="--weeks:${days.length/7}">${days.map(d=>{
           if (monthOf(d)!==month) return '<div class="sport-spacer" aria-hidden="true"></div>';
-          const marked = logged.has(d) || plans.has(d);
-          const label = B.fmt(d) + (marked ? ', тренировка' : '');
-          return `<button class="sport-date${marked?' has-workout':''}" data-act="sportPick" data-d="${d}" aria-label="${label}" aria-expanded="${day===d}" ${d===B.today()?'aria-current="date"':''}><span>${Number(d.slice(8))}</span></button>`;
+          const state = workoutState(d,today,plans.has(d),logged.has(d));
+          return `<button class="sport-date" data-act="sportPick" data-d="${d}"${state ? ` data-sport-state="${state}"` : ''} aria-label="${stateLabel(d,state)}" aria-expanded="${day===d}" ${d===today?'aria-current="date"':''}><span>${Number(d.slice(8))}</span></button>`;
         }).join('')}</div>
       </div>${day?dayEditor(day,plans.get(day)||[]):''}
     </div>`;
@@ -122,6 +159,10 @@ B.views.sport = {
     observer = new ResizeObserver(position);
     observer.observe(panel);
     observer.observe(B.$('.sport-month'));
+    panel.querySelectorAll('.sport-plan-move').forEach(form=>form.addEventListener('submit',event=>{
+      event.preventDefault();
+      movePlan(form);
+    }));
     // Keep the phone keyboard closed until the user taps the note.
     panel.querySelector('[data-act=sportClose]').focus({preventScroll:true});
     panel.addEventListener('keydown',e=>{
@@ -155,16 +196,75 @@ B.closeSportDay = () => {
   return true;
 };
 B.acts.sportClose = B.closeSportDay;
+B.acts.sportPlanDay = el => {
+  const day = el.dataset.d;
+  if (!B.calData.validDate(day) || plansOn(day).length || onDay(day).length) return;
+  const end = B.add(day,1);
+  if (!B.calData.validDate(end)) return;
+  const id = B.uid();
+  B.historyToast('Тренировка запланирована',()=>B.put('e_'+id,{id,title:'Тренировка',proj:'inbox',
+    plannerOrigin:'personal',type:'task',activity:'gym',sportPlan:true,start:day,end}));
+};
+function pendingPlan(day,id){
+  if (!B.calData.validDate(day) || onDay(day).length) return;
+  const plan = plansOn(day).find(item=>item.id===id);
+  if (plan && !B.calData.done(plan)) return plan;
+}
+B.acts.sportShowMove = el => {
+  const form = el.closest('.sport-plan-row').querySelector('.sport-plan-move');
+  form.hidden = !form.hidden;
+  el.setAttribute('aria-expanded',String(!form.hidden));
+  if (!form.hidden) form.elements.date.focus({preventScroll:true});
+};
+B.acts.sportCancelPlan = el => {
+  const {d:day,id} = el.dataset, plan = pendingPlan(day,id);
+  if (!plan) return;
+  const original = B.get('e_'+id);
+  B.historyToast('План тренировки отменён',()=>B.put('e_'+id,original.repeat ?
+    {...original,skip:[...new Set([...(original.skip || []),day])]} : null));
+};
+function movePlan(form){
+  const {d:day,id} = form.dataset, plan = pendingPlan(day,id), target = form.elements.date.value;
+  const error = form.querySelector('.sport-plan-error');
+  function showError(text){
+    error.textContent = text;
+    error.hidden = false;
+  }
+  if (!plan) return showError('План уже изменён. Откройте день заново.');
+  if (!B.calData.validDate(target) || target === day) return showError('Выберите другую доступную дату.');
+  const delta = B.diff(day,target);
+  if (!B.calData.valid(B.calData.shifted(plan.end,delta))) return showError('Выберите другую доступную дату.');
+  if (plansOn(target).length || onDay(target).length) return showError('На эту дату уже есть тренировка.');
+  B.calendarView.movePlannerEvent({...plan,k:'event'},day,target);
+  if (!plansOn(target).length) return showError('План уже изменён. Откройте день заново.');
+  location.hash = monthPath(target);
+  B.toast('Тренировка перенесена');
+}
+B.acts.sportMarkDone = el => {
+  const day = el.dataset.d;
+  if (!B.calData.validDate(day) || day > B.today() || onDay(day).length) return;
+  B.historyToast('Тренировка отмечена',()=>markDay(day));
+};
 B.inputs.sportEntry = el => {
   const day = el.dataset.d, note = el.value, existing = B.get('w_' + el.dataset.id);
-  if (el.dataset.id && (!existing || existing.date!==day)) return;
-  if (existing?.note===note || (!existing && !note.trim())) return;
-  const record = existing || {id:B.uid(),date:day,type:'home',at:Date.now()};
+  if (!B.calData.validDate(day) || (el.dataset.id && (!existing || existing.date!==day))) return;
+  if (existing?.note===note || (!existing && (day > B.today() || !note.trim() || onDay(day).length))) return;
+  const record = existing || markDay(day);
+  if (!record) return;
   B.put('w_' + record.id,{...record,note},true);
   el.dataset.id = record.id;
   el.closest('.sport-entry').querySelector('.sport-remove').hidden = false;
   const cell = B.$(`.sport-date[data-d="${day}"]`);
-  cell.classList.add('has-workout');cell.setAttribute('aria-label',B.fmt(day)+', тренировка');
+  if (cell){
+    cell.dataset.sportState = 'done';
+    cell.setAttribute('aria-label',stateLabel(day,'done'));
+  }
+  if (!existing){
+    const panel = el.closest('.sport-editor'), planPanel = panel.querySelector('.sport-plan'), plans = plansOn(day);
+    panel.querySelector('.sport-mark-done')?.remove();
+    if (plans.length) planPanel.innerHTML = plans.map(plan=>planRow(plan,day,[record])).join('');
+    else planPanel?.remove();
+  }
 };
 B.acts.sportRemoveEntry = async el => {
   const id = el.closest('.sport-entry').querySelector('textarea').dataset.id;

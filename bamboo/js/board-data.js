@@ -142,7 +142,10 @@ function move(card,lane){
     else B.saveTask({...t,boardLane:lane});
   } else if (card.source==='event'){
     const e={...B.get('e_'+card.ref),on:card.on};
-    if (!!C.done(e)!==(lane==='done')) C.toggle(e);
+    if (!!C.done(e)!==(lane==='done') && C.toggle(e) === false){
+      B.toast('Тренировку можно отметить в день плана');
+      return;
+    }
     if (!!C.done(e)!==(lane==='done')){
       B.toast('Эту привычку отмечают в её разделе'); return;
     }

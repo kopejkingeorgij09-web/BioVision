@@ -11,7 +11,7 @@ function planner(width = 390) {
     static now() { return +new Evening(); }
   }
   const page = {
-    Date: Evening, innerWidth: width, location: {hash: '#/tasks/alberts'},
+    Date: Evening, innerWidth: width, location: {hash: '#/study/alberts'},
     document: {addEventListener: noop}, localStorage: {getItem: k => data.get(k), setItem: (k,v) => data.set(k,v)},
     matchMedia: () => ({matches: width >= 960, addEventListener: noop}), addEventListener: noop,
     setTimeout: noop, clearTimeout: noop, setInterval: noop, requestAnimationFrame: () => 1
@@ -115,7 +115,7 @@ test('testing opens its own editor and restores formatted notes when choosing fr
   const html = '<h3>Проверил сайт</h3>';
   B.writeTestNote(yesterday, {base:B.testNote(yesterday)}, {text:'Проверил сайт', html});
   B.editDay(yesterday, day => { day.notebook = 'Личное'; });
-  sheet.open(today, 'testNotes');
+  sheet.open(today, 'testDayNotes');
   assert.match(sheet.markup, /Журнал тестирования/);
   assert.equal(sheet.note.text, '');
   assert.deepEqual(sheet.history.options.map(option => option.value), ['', yesterday]);
@@ -127,6 +127,7 @@ test('testing opens its own editor and restores formatted notes when choosing fr
   assert.equal(B.testNote(yesterday).html, editedHtml);
   assert.equal(B.dailyNote(yesterday).text, 'Личное');
   assert.equal(B.testNote(today).text, '');
+  assert.match(B.views.today.render(), /data-act="testNotes"/);
 });
 
 test('two offline editors retain both versions and concurrent day changes after cloud sync', async () => {
@@ -226,18 +227,21 @@ test('SHAD stage and placement survive backup round trip and legacy import', () 
   assert.deepEqual(dest.shad.marks[1],mark);
 });
 
-for (const width of [390,1440]) test('week and month with SHAD at width ' + width, () => {
+for (const width of [390,1440]) test('weekly SHAD placement opens from Today at width ' + width, () => {
   const {B,page} = planner(width);
   const date = B.today();
-  B.shad.plan = [{n:1,w:{date},wk:B.weekStart(date),t:'Матан'}];
+  B.shad.plan = [{n:1,w:{date},wk:B.weekStart(date),t:'Матан'}, {n:2,w:{date},wp:true,wk:B.weekStart(date),t:'Уже назначен'}];
+  const visits = [];
+  B.calendarView = {selectDate(day){ visits.push(day); }};
+  let html;
+  B.sheet = value => { html = value; };
+  page.location.hash = '#/today';
   B.acts.openWeekPool();
-  assert.equal(page.location.hash,'#/tasks/week');
-  const html = B.views.tasks.render('week');
-  assert.equal(html.indexOf('class="pl-shbox"') < html.indexOf('class="pl-week"'),width===390);
+  assert.equal(page.location.hash,'#/today');
+  assert.deepEqual(visits,[date]);
   assert.match(html,/Матан/);
-  B.acts.plView({dataset:{v:'month'}});
-  assert.equal(page.location.hash,'#/tasks/month');
-  assert.match(B.views.tasks.render('month'),/pl-month/);
+  assert.doesNotMatch(html,/Уже назначен/);
+  assert.match(html,/data-act="acShadPick" data-id="1" data-part="web"/);
 });
 
 test('cloud status includes pending SHAD writes until acknowledgement', async () => {
@@ -404,7 +408,7 @@ test('onReady waits for first cloud snapshot, importAll clears undo and guards p
   assert.equal(next.remind, null);
 });
 
-test('calendar is an independent top-level section between tasks and board, and #/tasks/calendar redirects to it', () => {
+test('Notes replaces Tasks in both navigation menus while old calendar and study links still open', () => {
   const {B, page} = planner();
   const stub = () => ({innerHTML: '', className: '', title: '', textContent: '', value: '', hidden: true, style: {}, scrollHeight: 24,
     classList: {add() {}, remove() {}, toggle() {}}, addEventListener: () => {}, querySelector: () => stub(), querySelectorAll: () => [], contains: () => false});
@@ -428,20 +432,36 @@ test('calendar is an independent top-level section between tasks and board, and 
   vm.runInContext(fs.readFileSync('bamboo/js/calendar-data.js', 'utf8'), page);
   vm.runInContext(fs.readFileSync('bamboo/js/calendar.js', 'utf8'), page);
   vm.runInContext(fs.readFileSync('bamboo/js/board.js', 'utf8'), page);
+  B.views.notes = {render: () => '<h1>Заметки</h1>'};
+  B.shadPlanView = () => '<section>Темы ШАДа</section>';
+  B.alberts = {view: () => '<section>Ход чтения</section>'};
   vm.runInContext(fs.readFileSync('bamboo/js/app.js', 'utf8'), page);
 
-  assert.ok(B.views.calendar);
-  const tasksHtml = B.views.tasks.render('week');
-  assert.doesNotMatch(tasksHtml, /data-v="calendar"/);
-  assert.equal((tasksHtml.match(/data-act="plView"/g) || []).length, 4);
-
-  B.render(true);
-  assert.equal(page.location.hash, '#/calendar');
-  const sideHtml = getEl('side').innerHTML;
-  const iTasks = sideHtml.indexOf('href="#/tasks"');
-  const iCal = sideHtml.indexOf('href="#/calendar"');
-  const iBoard = sideHtml.indexOf('href="#/board"');
-  assert.ok(iTasks > -1 && iCal > iTasks && iBoard > iCal);
+  assert.equal(B.views.tasks, undefined);
+  for (const [legacy, canonical, content] of [
+    ['#/tasks/calendar','#/calendar',/class="ac-toolbar"/],
+    ['#/tasks/calendar/day','#/calendar/day',/data-cal-mode="day"/],
+    ['#/tasks/week','#/calendar/week',/data-cal-mode="week"/],
+    ['#/tasks/month','#/calendar/month',/data-cal-mode="month"/],
+    ['#/tasks/plan','#/study/shad',/Темы ШАДа/],
+    ['#/tasks/alberts','#/study/alberts',/Ход чтения/],
+    ['#/notes','#/notes',/<h1>Заметки<\/h1>/]
+  ]){
+    page.location.hash = legacy;
+    B.render(true);
+    assert.equal(page.location.hash, canonical);
+    assert.match(getEl('main').innerHTML, content);
+  }
+  for (const id of ['side', 'bottom']){
+    const menu = getEl(id).innerHTML;
+    assert.doesNotMatch(menu, /href="#\/tasks/);
+    const notes = menu.indexOf('href="#/notes"'), calendar = menu.indexOf('href="#/calendar"'), board = menu.indexOf('href="#/board"');
+    assert.ok(notes > -1 && calendar > notes && board > calendar);
+  }
+  let more;
+  B.sheet = html => { more = html; };
+  B.acts.more();
+  assert.deepEqual([...more.matchAll(/href="#\/([^"]+)"/g)].map(match=>match[1]), ['sport','stats','read','search','settings']);
 });
 
 test('ICS import opens the shared calendar choices with the inbox selected', () => {
@@ -472,21 +492,46 @@ function linkedPlanner() {
   return {B,page};
 }
 
-test('week and month show checkable calendar entries and count only those toward the load', () => {
+test('calendar week and expanded month keep ordinary events and add checkboxes only to tasks', () => {
   const {B}=linkedPlanner(), day=B.today();
   const slot={start:day+'T12:00',end:day+'T12:30'};
   for(const [id,title,type] of [
     ['vacuum','Пылесос','event'], ['packing','Сборы',undefined], ['travel','Дорога','event'],
     ['gym','Зал · силовая тренировка',undefined], ['practice','Python','task'], ['errand','Пылесос','task']
   ]) B.put('e_'+id,{...slot,id,title,type,repeat:{freq:'daily'}});
+  B.calendarView.selectDate(day);
+  B.$ = () => null;
+  B.acts.acFullMonth();
   for(const view of ['week','month']){
-    const html=B.views.tasks.render(view);
-    assert.doesNotMatch(html,/data-id="(?:vacuum|packing|travel)"|class="pl-load"|class="pl-md (?:busy|over)"/);
+    const html=B.views.calendar.render(view);
+    for (const id of ['vacuum','packing','travel']){
+      assert.match(html,new RegExp('data-id="'+id+'"'));
+      assert.doesNotMatch(html,new RegExp('data-act="acToggleTask" data-id="'+id+'"'));
+    }
     for(const id of ['gym','practice','errand']) assert.match(html,new RegExp('data-act="acToggleTask" data-id="'+id+'"'));
   }
   assert.equal(B.calendarView.itemsBetween(day,day).length,6);
   B.put('e_vacuum',{...B.get('e_vacuum'),type:'task'});
-  assert.match(B.views.tasks.render('week'),/data-act="acToggleTask" data-id="vacuum"/);
+  assert.match(B.views.calendar.render('week'),/data-act="acToggleTask" data-id="vacuum"/);
+});
+
+test('search exposes undated tasks and links formatted notes by title or body text', () => {
+  const {B,page}=planner();
+  B.saveTask(B.newTask({id:'someday',title:'Купить бумагу'}));
+  B.saveTask(B.newTask({id:'planned',title:'Назначенное дело',due:B.today()}));
+  B.notesLibrary = {
+    notes: () => [{id:'writing', title:'Лекция', type:'text'}],
+    readText: () => ({text:'Рекуррентный ряд',html:'<p><strong>Рекуррентный ряд</strong></p>'})
+  };
+  vm.runInContext(fs.readFileSync('bamboo/js/search.js','utf8'), page);
+  let markup = B.views.search.render();
+  assert.match(markup,/Задачи без даты/);
+  assert.match(markup,/data-act="openTask" data-id="someday"/);
+  assert.doesNotMatch(markup,/data-id="planned"/);
+  B.inputs.sq({value:'рекуррентный'});
+  markup = B.views.search.render();
+  assert.match(markup,/href="#\/notes\/writing"/);
+  assert.match(markup,/<mark>Рекуррентный<\/mark> ряд/);
 });
 
 test('daily history retains earlier lanes and only counts work that ended complete', () => {

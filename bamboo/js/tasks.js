@@ -1,23 +1,6 @@
-/* Зов леса: задачи в виде недельного планера.
-   Неделя по дням (суббота и воскресенье делят последнюю колонку), под ней «Когда-нибудь» — задачи без даты,
-   а справа от него «ШАД на неделю»: вебы и ДЗ этой недели, которым ещё не выбран день.
-   Вид на месяц, свои календари (это проекты), цвета, подзадачи, повтор, напоминания, заметки, вложения,
-   перенос на завтра, на следующую неделю или в «Когда-нибудь», дублирование, «Поделиться».
-   Задачи перетаскиваются между днями и внутри дня (мышью или долгим нажатием пальцем). */
+/* Общие действия с задачами и календарями, а также учебные планы. */
 (function(){
 const {esc, icon} = B;
-const LS = 'bamboo-planner';
-let S = {view: 'week', cal: 'all'};
-try { S = Object.assign(S, JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) {}
-if (S.view === 'calendar') S.view = 'week';
-const saveS = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
-let poolOpen = false;
-let listDay = null;
-const selectedDay = () => B.calendarView?.selectedDate?.() || listDay || B.today();
-function selectPlannerDay(day){
-  if(day && B.calendarView?.selectDate?.(day) !== false) listDay=day;
-}
-let adding = null;          // в какой день открыто поле ввода ('' — «Когда-нибудь»)
 
 /* ---------- цвета ---------- */
 B.TCOLORS = [['yellow', '#FFE15A', 'жёлтый'], ['orange', '#FFB45C', 'оранжевый'], ['red', '#E5484D', 'красный'], ['pink', '#FFB3D1', 'розовый'],
@@ -92,562 +75,71 @@ B.removeCalendarTask = t => {
   B.list('f_').filter(f=>f.task===t.id).forEach(f=>B.put('f_'+f.id,null));
 };
 
-/* ---------- выборки ---------- */
-const childIds = id => [id].concat(B.projects().filter(p => p.parent === id).map(p => p.id));
-const inCal = t => S.cal === 'all' || childIds(S.cal).includes(t.proj || 'inbox');
-const plannerTaskDays = (from, to) => B.calendarView?.plannerEventDays?.(from, to, e => B.calData.isTask(e) && inCal(e)) || new Map();
 B.compareTasks = (a, b) => (a.ord ?? 1e9) - (b.ord ?? 1e9) || (a.created || 0) - (b.created || 0);
 B.tasksOnDay = date => B.tasks().filter(t => t.due === date).sort(B.compareTasks);
-const onDate = date => B.tasksOnDay(date).filter(inCal);
-const someday = () => { const cut = Date.now() - 14 * 864e5; return B.tasks().filter(t => !t.due && inCal(t) && (!t.done || (t.doneAt || 0) > cut)).sort(B.compareTasks); };
-/* будущие повторы открытых задач в пределах [from, to] */
-function ghosts(from, to){
-  const out = {};
-  B.tasks().forEach(t => {
-    if (!t.rep || !t.due || t.done || !inCal(t)) return;
-    let d = B.nextTaskDate(t,t.due), k = 0;
-    while (d && d <= to && k < 400){ if (d >= from) (out[d] = out[d] || []).push(t); d = B.nextTaskDate(t,d); k++; }
-  });
-  return out;
-}
-const isoWeek = s => { const d = B.parse(s); const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const n = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - n + 3); const f = new Date(Date.UTC(t.getUTCFullYear(), 0, 4)); return 1 + Math.round(((t - f) / 864e5 - 3 + ((f.getUTCDay() + 6) % 7)) / 7); };
 const MS = ['янв.', 'февр.', 'марта', 'апр.', 'мая', 'июня', 'июля', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
 const dLabel = s => { const d = B.parse(s); return `${d.getDate()} ${MS[d.getMonth()]}`; };
-const WDS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
-/* ---------- строки ---------- */
-function row(t, o = {}){
-  const subs = t.subs || [], sd = subs.filter(s => s.done).length;
-  const files = B.list('f_').filter(f => f.task === t.id).length;
-  const ic = [];
-  if (t.rep) ic.push(icon('repeat'));
-  if (t.remind && t.remind.at && !t.done) ic.push(icon('bell'));
-  if ((t.notes || '').trim()) ic.push(icon('note'));
-  if (files) ic.push(icon('clip'));
-  if (subs.length) ic.push(`<span>${sd}/${subs.length}</span>`);
-  const c = hexOf(t.color);
-  const proj = S.cal === 'all' && t.proj && t.proj !== 'inbox' && o.dot !== false ? B.proj(t.proj) : null;
-  return `<div class="pl-t ${t.done ? 'done' : ''} ${c ? 'tcol' : ''} ${o.ghost ? 'ghost' : ''} ${t.pri === 1 ? 'p1' : ''}" ${o.ghost ? `data-repeat-id="${esc(t.id)}"` : `data-tid="${esc(t.id)}" data-plan-key="task:${esc(t.id)}" tabindex="-1"`} ${B.taskColorStyle(t)}>
-    <button class="pl-open" data-act="openTask" data-id="${t.id}" title="${esc(t.title)}">
-      ${proj ? `<i class="pdot c-${proj.color || 'ink'}" title="${esc(proj.name)}"></i>` : ''}${t.time ? `<span class="pl-time">${t.time}</span>` : ''}<span class="pl-tt">${esc(t.title) || '<span class="muted">без названия</span>'}</span>
-    </button>
-    ${ic.length ? `<span class="pl-ic">${ic.join('')}</span>` : ''}
-    ${o.ghost ? '' : `<button class="pl-chk" data-act="toggleTask" data-id="${t.id}" aria-label="${t.done ? 'Вернуть' : 'Готово'}" title="${t.done ? 'Вернуть' : 'Готово'}">${icon('check')}</button>`}
-  </div>`;
-}
-/* веб или ДЗ ШАДа в планере: открывается, отмечается галочкой и перетаскивается на другой день, как задача */
-/* шкала стадии: 4 деления цвета курса (смотрю, веб посмотрен, ДЗ решено, закрыт) */
-const shadMeter = s => `<span class="pl-st" title="${B.SHAD_STAGES[s]}" aria-label="${B.SHAD_STAGES[s]}">${[1, 2, 3, 4].map(i => `<i class="${s >= i ? 'on' : ''}"></i>`).join('')}</span>`;
-const shadRow = it => { const s = B.shadStage(it.p.n), ok = s >= it.need;
-  return `<div class="pl-shad c-${it.p.c} ${ok ? 'ok' : ''} ${it.old ? 'old' : ''}" data-shn="${it.p.n}" data-kind="${it.kind}" data-plan-key="shad:${it.kind}:${it.p.n}" tabindex="-1">
-    <button class="pl-open" data-act="acShadPick" data-id="${it.p.n}" data-part="${it.kind}" title="${esc(it.p.t)}">${it.old ? '<span class="pl-old">хвост</span>' : ''}${it.from ? `<span class="pl-time">${it.from}</span>` : ''}<b>${it.kind === 'web' ? '' : 'ДЗ · '}${esc(it.p.code || '')}</b> ${esc(it.p.t)}</button>${B.shadPending(it.p.n) ? '<small>Отправляется…</small>' : shadMeter(s)}
-    <button class="pl-chk" data-act="shadChk" data-n="${it.p.n}" data-need="${it.need}" aria-label="${ok ? 'Вернуть' : 'Готово'}" title="${it.kind === 'web' ? 'Веб посмотрен' : 'ДЗ решено'}">${icon('check')}</button>
-  </div>`; };
-B.acts.shadChk = async el => {
-  const n = +el.dataset.n, need = +el.dataset.need, s = B.shadStage(n), before = B.calc().total;
-  await B.setShadStage(n, s >= need ? need - 1 : need);
-  const gain = B.calc().total - before;
-  if (gain > 0) B.toast(`<b class="pos">ШАД</b> · <b class="pos">+${gain} XP</b>`, 1600);
-};
-
-/* занятия и сроки ДЗ с «Фагов»: только для просмотра, открываются на Фагах. ДЗ к вебам ШАДа здесь не дублируются (они в карточках ШАДа),
-   кроме работы над ошибками */
-const phList = date => S.cal === 'all' ? B.phxOn(date).filter(x => x.k === 'ev' || !x.shad || x.fix) : [];
-B.phRow = it => `<div data-phagi-id="${esc(it.id)}" class="pl-ph ${it.k} ${it.role || ''} ${it.done ? 'ok' : ''} ${it.cancel ? 'cancel' : ''}">
-    <a draggable="false" class="pl-open" href="${B.PHAGI}" target="_blank" rel="noopener" title="${esc(it.t)} · открыть на Фагах">${it.from ? `<span class="pl-time">${it.from}</span>` : ''}${it.k === 'dl' ? `<span class="pl-phk">${it.fix ? 'РнО' : 'ДЗ'}</span>` : ''}<span class="pl-tt">${esc(it.t)}</span></a>
-    ${it.k === 'dl' ? `<span class="pl-phs" title="${it.done ? (it.checked ? 'Сдано и проверено' : 'Сдано') : 'Не сдано'}">${it.done ? (it.checked ? '✓✓' : '✓') : ''}</span>` : `<span class="pl-phs" title="${it.role === 'teach' ? 'Урок с ученицей' : 'Занятие'} на Фагах">${it.role === 'teach' ? '👩‍🏫' : '📘'}</span>`}
-  </div>`;
-function dayList(date, list, min, gh, events=[]){
-  const shad = S.cal === 'all' || S.cal === 'shad' ? (date ? B.shadOn(date) : B.shadSomeday()) : [], ph = date ? phList(date) : [];
-  const rows = [
-    ...events.map(e=>({time:e.start.startsWith(date+'T')?e.start.slice(11):'',html:B.calendarView.plannerRow(e,date)})),
-    ...ph.filter(x => x.k === 'ev').map(x => ({time: x.from, html: B.phRow(x)})),
-    ...list.map(t => ({time: t.time, html: row(t)})),
-    ...(gh || []).map(t => ({time: t.time, html: row(t, {ghost: true})})),
-    ...shad.map(x => ({time: x.from, html: shadRow(x)})),
-    ...ph.filter(x => x.k === 'dl').map(x => ({time: x.from, html: B.phRow(x)}))
-  ];
-  if (date) rows.sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-  const empties = Math.max(1, min - rows.length);
-  return `<div class="pl-list" data-d="${date}">
-    ${rows.map(x => x.html).join('')}
-    ${adding === date ? `<div class="pl-add"><input class="pl-in" data-d="${date}" placeholder="Новая задача" autocomplete="off" enterkeyhint="done"></div>` : ''}
-    ${Array.from({length: adding === date ? Math.max(0, empties - 1) : empties}, (_, i) => `<button class="pl-empty" data-act="plAdd" data-d="${date}" ${i ? 'tabindex="-1"' : ''} aria-label="Добавить задачу${date ? ' на ' + B.fmt(date) : ''}"></button>`).join('')}
-  </div>`;
-}
-/* нагрузка дня: невыполненные дела, повторы и вебы ШАДа. Видна только в загруженные дни (сегодня и дальше):
-   линия под датой становится янтарной (от 6) или красной (от 9), рядом число. В обычные дни ничего не добавляется. */
-const BUSY = 6, OVER = 9;
-function loadOf(date, gh, events=[]){
-  if (date < B.today()) return {n: 0, cls: ''};
-  const shad = S.cal === 'all' || S.cal === 'shad' ? B.shadOn(date).filter(it => B.shadStage(it.p.n) < it.need).length : 0;
-  const ph = phList(date).filter(x => !x.done && !x.cancel).length;   // уроки и несданные ДЗ с «Фагов» тоже нагружают день
-  const n = onDate(date).filter(x => !x.done).length + ((gh && gh[date]) || []).length + shad + ph + events.filter(e=>!e.done).length;
-  return {n, cls: n >= OVER ? 'over' : n >= BUSY ? 'busy' : ''};
-}
-function dayCol(date, min, gh, activeDay, events=[]){
-  if (innerWidth < 760) min = 2;
-  const t = B.today(), cls = date === t ? 'now' : date < t ? 'was' : '', ld = loadOf(date, gh, events);
-  return `<section class="pl-day ${cls} ${ld.cls}" data-day="${date}">
-    <header class="pl-dh" ${ld.cls ? `title="${ld.n} ${B.plural(ld.n, 'дело', 'дела', 'дел')} на день${ld.cls === 'over' ? ', перегруз' : ''}"` : ''}>
-      <button type="button" class="pl-day-select" data-act="plSelectDay" data-d="${date}" aria-label="Выбрать ${B.fmtW(date)}" aria-pressed="${activeDay===date}">
-        <b>${dLabel(date)}</b><span>${ld.cls ? `<i class="pl-load">${ld.n}</i>` : ''}${date === t ? 'Сегодня' : WDS[B.wd(date)]}</span>
-      </button></header>
-    ${dayList(date, onDate(date), min, gh[date], events)}
-  </section>`;
-}
-
-function weekView(activeDay){
-  const ws = B.weekStart(activeDay), days = Array.from({length: 7}, (_, i) => B.add(ws, i));
-  const gh = ghosts(days[0], days[6]);
-  const events=plannerTaskDays(days[0],days[6]);
-  const withShad = (S.cal === 'all' || S.cal === 'shad') && B.shad.plan.length, cols = withShad ? 2 : 3;
-  const sd = someday(), count = sd.length + (withShad ? B.shadSomeday().length : 0), rows = innerWidth < 760 ? count + 2 : Math.max(4, Math.ceil((count + 1) / cols) + 1);
-  const mobilePool = withShad && innerWidth < 760;
-  return `${mobilePool ? shadBox(ws,true) : ''}<div class="pl-week">
-      ${days.slice(0, 5).map(d => dayCol(d, 9, gh, activeDay,events.get(d))).join('')}
-      <div class="pl-wkend">${dayCol(days[5], 4, gh, activeDay,events.get(days[5]))}${dayCol(days[6], 4, gh, activeDay,events.get(days[6]))}</div>
-    </div>
-    <div class="pl-bottom ${withShad ? 'two' : ''}">
-      <section class="pl-some">
-        <h2>Когда-нибудь</h2>
-        <div class="pl-somebox" style="--rows:${rows};--cols:${cols}">${dayList('', sd, innerWidth < 760 ? rows : rows * cols, null)}</div>
-      </section>
-      ${withShad && !mobilePool ? shadBox(days[0]) : ''}
-    </div>`;
-}
-/* «ШАД на неделю»: карточки без дня; перетащи на день, чтобы поставить, или обратно сюда, чтобы снять день */
-function shadBox(ws, mobile = false){
-  const list = B.shadWeek(ws), all = B.shadWeekAll(ws);
-  const left = B.shadHoursLeft(all), open = list.filter(it => B.shadStage(it.p.n) < it.need).length;
-  const h = x => (Math.round(x * 2) / 2).toString().replace('.', ',');
-  const sub = !all.length ? 'на этой неделе вебов нет' : left ? `осталось ≈${h(left)} ч${open ? ` · без дня ${open}` : ' · всё расставлено'}` : 'неделя закрыта';
-  return `<section class="pl-shbox">
-    ${mobile ? `<button class="pool-toggle" data-act="poolToggle" aria-expanded="${poolOpen}">ШАД на неделю <span>${all.filter(x=>x.kind==='web').length} веб. · ${all.filter(x=>x.kind==='hw').length} ДЗ</span> ${icon('right')}</button>` : `<h2>ШАД на неделю <span>${sub}</span></h2>`}
-    <div class="pl-list" data-d="" data-shbox="${ws}" ${mobile && !poolOpen ? 'hidden' : ''}>
-      ${list.map(shadRow).join('')}
-      ${list.length ? '' : `<div class="pl-shempty">${all.length ? 'Всё стоит по дням. Перетащи карточку сюда, чтобы снять день.' : 'Свободная неделя.'}</div>`}
-    </div>
-  </section>`;
-}
-
-/* на компьютере клетки месяца растут по высоте и показывают все дела, на телефоне до 4 и «ещё N» */
-const monthCap = () => matchMedia('(min-width:960px)').matches ? Infinity : 4;
-matchMedia('(min-width:960px)').addEventListener('change', e => { if (S.view === 'month' && location.hash.startsWith('#/tasks')) B.render(); });
-function monthView(activeDay){
-  const a = B.parse(activeDay), first = B.ymd(new Date(a.getFullYear(), a.getMonth(), 1, 12));
-  const last = B.ymd(new Date(a.getFullYear(), a.getMonth() + 1, 0, 12));
-  const from = B.weekStart(first), to = B.add(B.weekStart(last), 6), t = B.today(), cw = B.weekStart(t);
-  const gh = ghosts(from, to), withShad = (S.cal === 'all' || S.cal === 'shad') && B.shad.plan.length;
-  const eventDays=plannerTaskDays(from,to);
-  let cells = '';
-  for (let d = from; d <= to; d = B.add(d, 1)){
-    // в прошедших днях сделанные задачи сворачиваются в «✓ N», чтобы зачёркнутое не занимало клетку
-    const all0 = onDate(d), past = d < t, list = past ? all0.filter(x => !x.done) : all0, doneN = all0.length - list.length;
-    const g = gh[d] || [], shad = S.cal === 'all' || S.cal === 'shad' ? B.shadOn(d) : [], ph = phList(d);
-    const events=eventDays.get(d)||[];
-    const rows=[...list.map(x=>row(x,{dot:false})),...g.map(x=>row(x,{ghost:true,dot:false})),
-      ...events.map(e=>B.calendarView.plannerRow(e,d)),...shad.map(shadRow),...ph.map(B.phRow)];
-    const all=rows.length, show=monthCap();
-    const out = d.slice(0, 7) !== first.slice(0, 7), ws = B.weekStart(d);
-    cells += `<div class="pl-mc ${d === t ? 'now' : ''} ${out ? 'out' : ''} ${past ? 'was' : ''} ${ws === cw ? 'cw' : ''} ${B.wd(d) > 4 ? 'we' : ''}">
-      ${(() => { const ld = loadOf(d, gh, events); return `<button class="pl-md ${ld.cls}" data-act="plGoWeek" data-d="${d}" ${d===activeDay?'aria-current="date"':''} title="Открыть неделю${ld.cls ? ` · ${ld.n} ${B.plural(ld.n, 'дело', 'дела', 'дел')}` : ''}">${B.parse(d).getDate()}</button>`; })()}
-      <div class="pl-list" data-d="${d}">${rows.slice(0,show).join('')}
-        ${all > show ? `<button class="pl-more" data-act="plGoWeek" data-d="${d}">ещё ${all - show}</button>` : ''}
-        ${doneN ? `<button class="pl-more pl-donen" data-act="plGoWeek" data-d="${d}" title="Сделано за день">✓ ${doneN}</button>` : ''}
-        ${adding === d ? `<div class="pl-add"><input class="pl-in" data-d="${d}" placeholder="Новая задача" autocomplete="off" enterkeyhint="done"></div>`
-          : `<button class="pl-empty sm" data-act="plAdd" data-d="${d}" aria-label="Добавить задачу на ${B.fmt(d)}" title="Добавить задачу"><span>${icon('plus')}</span></button>`}</div>
-    </div>`;
-    if (B.wd(d) === 6) cells += monthWeekCell(ws, withShad, ws === cw);
-  }
-  return `<div class="pl-month ${withShad ? 'with-shad' : ''}"><div class="pl-mh">${WDS.map(w => `<span>${w}</span>`).join('')}<span class="pl-mhw">Неделя</span></div><div class="pl-mg">${cells}</div></div>`;
-}
-/* восьмая колонка месяца: номер недели и её карточки ШАДа без дня; их можно тащить на дни месяца */
-function monthWeekCell(ws, withShad, cur){
-  const head = `<button class="pl-mwn" data-act="plGoWeek" data-d="${ws}" title="Открыть неделю">№${isoWeek(B.add(ws, 3))}</button>`;
-  if (!withShad) return `<div class="pl-mw ${cur ? 'cw' : ''}">${head}</div>`;
-  const list = B.shadWeek(ws), left = B.shadHoursLeft(B.shadWeekAll(ws)), show = monthCap();
-  const h = (Math.round(left * 2) / 2).toString().replace('.', ',');
-  return `<div class="pl-mw ${cur ? 'cw' : ''}">
-    <div class="pl-mwh">${head}${left ? `<span>≈${h} ч</span>` : ''}</div>
-    <div class="pl-list" data-d="" data-shbox="${ws}">${list.slice(0, show).map(shadRow).join('')}
-      ${list.length > show ? `<button class="pl-more" data-act="plGoWeek" data-d="${ws}">ещё ${list.length - show} без дня</button>` : ''}</div>
-  </div>`;
-}
-
-const viewToggle = () => `<div class="toggle pl-views">${[['week', 'week', 'Неделя'], ['month', 'grid', 'Месяц'], ['shad', 'chart', 'ШАД'], ['alberts', 'book', 'Альбертс']].map(([v, ic, l]) => `<button class="${S.view === v ? 'on' : ''}" data-act="plView" data-v="${v}" aria-label="${l}" aria-pressed="${S.view===v}" title="${v === 'shad' ? 'Темы и расписание ШАДа' : l}">${icon(ic)}<span>${l}</span></button>`).join('')}</div>`;
-function calName(){ if (S.cal === 'all') return 'Все календари'; const p = B.proj(S.cal); return p ? p.name : 'Все календари'; }
-
-function plannerContent(arg){
-    if (arg === 'alberts' || arg === 'shad' || arg === 'plan' || arg === 'week' || arg === 'month'){ S.view = arg === 'plan' ? 'shad' : arg; saveS(); }
-    else if (arg && B.proj(arg)){ S.cal = arg; saveS(); }
-    if (S.cal !== 'all' && !B.proj(S.cal)){ S.cal = 'all'; saveS(); }
-    if (S.view === 'alberts') return `<div class="page planner is-alberts"><header class="pl-h"><h1>Трек Альбертса</h1></header>${B.alberts.view()}</div>`;
-    const month = S.view === 'month', t = B.today();
-    if (S.view === 'shad') return `<div class="page planner is-shad">
-      <header class="pl-h"><h1>План ШАДа</h1></header>
-      ${B.shadPlanView ? B.shadPlanView() : ''}
-    </div>`;
-    const day = selectedDay(), reference = month ? day : B.add(B.weekStart(day), 3);
-    const ref = B.parse(reference);
-    const p = S.cal !== 'all' ? B.proj(S.cal) : null;
-    const isNow = month ? day.slice(0, 7) === t.slice(0, 7) : B.weekStart(day) === B.weekStart(t);
-    return `<div class="page planner ${month ? 'is-month' : 'is-week'}" style="--plfs:${FS[fsI]}">
-      <header class="pl-h">
-        <h1>${B.MONF[ref.getMonth()]} ${ref.getFullYear()}${month ? '' : ` <span class="pl-wn">№${isoWeek(reference)}</span>`}</h1>
-        <div class="pl-tools">
-          <button class="pl-cal" data-act="plCals">${p ? `<i class="pdot c-${p.color || 'ink'}"></i>` : icon('cal')}<span>${esc(calName())}</span>${icon('down')}</button>
-          <div class="pl-fs" role="group" aria-label="Размер текста"><button data-act="plFs" data-k="-1" title="Текст мельче" ${fsI === 0 ? 'disabled' : ''}>A</button><button data-act="plFs" data-k="1" title="Текст крупнее" ${fsI === FS.length - 1 ? 'disabled' : ''}>A</button></div>
-          ${isNow ? '' : `<button class="btn sm ghost" data-act="plToday">Сегодня</button>`}
-          <button class="icon-btn dark" data-act="plShift" data-k="-1" aria-label="Назад">${icon('left')}</button>
-          <button class="icon-btn dark" data-act="plShift" data-k="1" aria-label="Вперёд">${icon('right')}</button>
-        </div>
-      </header>
-      ${month ? monthView(day) : weekView(day)}
-    </div>`;
-}
-
-function plannerNav(){
-  const menuLabel = B.plWide ? 'Показать боковое меню' : 'Скрыть боковое меню';
-  const dockLabel = S.dock === 'left' ? 'Переместить панель наверх' : 'Переместить панель влево';
-  return `<nav class="planner-nav" aria-label="Разделы планера">
-    <button class="icon-btn dock-handle" type="button" title="${dockLabel}. Можно перетащить" aria-label="${dockLabel}"><span aria-hidden="true">⠿</span></button>
-    ${viewToggle()}
-    <div class="dock-tools"><button class="icon-btn pl-full" data-act="plFull" title="${menuLabel}" aria-label="${menuLabel}" aria-pressed="${!!B.plWide}">${icon(B.plWide?'shrink':'expand')}</button>
-    <a class="icon-btn" href="#/search" title="Поиск" aria-label="Поиск">${icon('search')}</a></div></nav>`;
-}
-
-function mountDock(){
-  const frame=B.$('.planner-frame'), handle=frame.querySelector('.dock-handle');
-  let drag=null, suppressClick=false;
-  function dock(position){
-    S.dock=position;saveS();B.render(true);B.$('.dock-handle')?.focus({preventScroll:true});
-  }
-  function target(e){
-    const r=frame.getBoundingClientRect();
-    const x=e.clientX-r.left, y=e.clientY-Math.max(0,r.top);
-    if(x<=88 && (y>65 || x<y))return 'left';
-    if(y<=80)return 'top';
-    return '';
-  }
-  handle.addEventListener('pointerdown',e=>{
-    if(!e.isPrimary||e.button!==0)return;
-    suppressClick=false;
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
-    if(e.isTrusted)handle.setPointerCapture(e.pointerId);
-  });
-  handle.addEventListener('pointermove',e=>{
-    if(!drag||drag.id!==e.pointerId)return;
-    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)drag.moved=true;
-    if(drag.moved)frame.dataset.drop=target(e);
-  });
-  handle.addEventListener('pointerup',e=>{
-    if(!drag||drag.id!==e.pointerId)return;
-    const moved=drag.moved;
-    drag=null;delete frame.dataset.drop;
-    if(moved){
-      suppressClick=true;
-      const dest=target(e);
-      if(dest && dest!==frame.dataset.dock)dock(dest);
-    }
-  });
-  handle.addEventListener('lostpointercapture',()=>{drag=null;delete frame.dataset.drop;});
-  handle.addEventListener('pointercancel',()=>{drag=null;delete frame.dataset.drop;});
-  handle.addEventListener('click',e=>{
-    if(e.detail && suppressClick){suppressClick=false;return;}
-    dock(S.dock==='left'?'top':'left');
-  });
-}
-
-B.views.tasks = {
-  title:'Задачи',
-  render(arg){
-    const content=plannerContent(arg);
-    return `<div class="planner-frame" data-dock="${S.dock==='left'?'left':'top'}">${plannerNav()}${content}</div>`;
-  },
-  mount(){
-    mountDock();
-
-    const inp = B.$('.pl-in');
-    if (inp){
-      inp.focus({preventScroll: true});
-      inp.addEventListener('keydown', e => {
-        if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey) return;
-        if (e.key === 'Enter'){ e.preventDefault(); addFrom(inp, true); }
-        else if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); adding = null; B.render(true); }
-      });
-      inp.addEventListener('blur', () => setTimeout(() => { if (!inp.isConnected) return; addFrom(inp, false); }, 120));
-    }
-    B.$$('.planner .pl-list > :is(.pl-t,.pl-shad,[data-phagi-id])').forEach(el => el.addEventListener('pointerdown', dragStart));
-    restoreSelection();
-  }
-};
-function addFrom(inp, again){
-  const v = inp.value.trim(), d = inp.dataset.d;
-  if (v){
-    const def = {due: d};
-    if (S.cal !== 'all') def.proj = S.cal;
-    const r = B.parseQuick(v, def);
-    if (r.title){
-      const ord = (d ? onDate(d) : someday()).reduce((m, x) => Math.max(m, x.ord ?? 0), 0) + 10;
-      B.saveTask(B.newTask({title: r.title, proj: r.proj || def.proj || 'inbox', pri: r.pri, due: r.due || d, time: r.time, ord}), true);
-    }
-  }
-  adding = again && v ? d : null;
-  B.render(true);
-  if (adding != null){ const i = B.$('.pl-in'); if (i) i.focus({preventScroll: true}); }
-}
-B.acts.plAdd = el => { adding = el.dataset.d; selectPlannerDay(adding); B.render(true); };
-/* полноэкранный планер на компьютере: левое меню прячется, неделя и месяц занимают всю ширину */
+// Keep the calendar's existing side menu preference when upgrading.
 const LS_FULL = 'bamboo-planner-full';
 try { B.plWide = localStorage.getItem(LS_FULL) === '1'; } catch (e) { B.plWide = false; }
 B.acts.plFull = () => { B.plWide = !B.plWide; try { localStorage.setItem(LS_FULL, B.plWide ? '1' : '0'); } catch (e) {} B.render(true); };
-/* размер текста только в планере (неделя и месяц), страница не масштабируется */
-const FS = [0.85, 0.92, 1, 1.1, 1.22, 1.36, 1.5], LS_FS = 'bamboo-planner-fs';
-let fsI = 2; try { const v = +localStorage.getItem(LS_FS); if (FS.includes(v)) fsI = FS.indexOf(v); } catch (e) {}
-B.acts.plFs = el => { fsI = B.clamp(fsI + +el.dataset.k, 0, FS.length - 1); try { localStorage.setItem(LS_FS, FS[fsI]); } catch (e) {} B.render(true); B.toast(`Текст ${Math.round(FS[fsI] * 100)}%`, 900); };
-function navigateView(view){
-  S.view = view; saveS();
-  const hash = '#/tasks/' + view;
-  if (location.hash === hash) B.render(true); else location.hash = hash;
-}
-B.acts.plAddDay = el => { adding = el.dataset.d; selectPlannerDay(adding); navigateView('week'); };
-B.acts.plGoWeek = el => { selectPlannerDay(el.dataset.d); navigateView('week'); };
-B.acts.plSelectDay = el => {
-  const day = el.dataset.d;
-  selectPlannerDay(day); B.render(true);
-  B.$(`.pl-day-select[data-d="${day}"]`)?.focus({preventScroll:true});
-};
-B.acts.plView = el => navigateView(el.dataset.v);
-B.acts.poolToggle = () => { poolOpen = !poolOpen; B.render(true); };
-B.acts.openWeekPool = () => { poolOpen = true; selectPlannerDay(B.today()); S.cal = 'all'; navigateView('week'); };
-B.acts.plToday = () => { selectPlannerDay(B.today()); B.render(true); };
-B.acts.plShift = el => {
-  const k = +el.dataset.k, day = selectedDay();
-  if (S.view === 'month') selectPlannerDay(B.addMonth(day,k));
-  else selectPlannerDay(B.add(day,7*k));
-  B.render(true);
+
+B.views.study = {
+  title: 'Учебные планы',
+  render(arg){
+    const alberts = arg === 'alberts';
+    return `<div class="page planner ${alberts ? 'is-alberts' : 'is-shad'}">
+      <header class="pl-h"><h1>${alberts ? 'Трек Альбертса' : 'План ШАДа'}</h1>
+        <nav class="row wrap" aria-label="Учебные планы">
+          <a class="btn ${alberts ? '' : 'primary'}" href="#/study/shad" ${alberts ? '' : 'aria-current="page"'}>ШАД</a>
+          <a class="btn ${alberts ? 'primary' : ''}" href="#/study/alberts" ${alberts ? 'aria-current="page"' : ''}>Альбертс</a>
+          ${alberts ? '' : '<button type="button" class="btn" data-act="openWeekPool">Расставить по дням</button>'}
+        </nav>
+      </header>
+      ${alberts ? B.alberts.view() : B.shadPlanView()}
+    </div>`;
+  }
 };
 
-/* ---------- календари (это проекты) ---------- */
-B.acts.plCals = () => {
-  const roots = B.projects().filter(p => !p.parent);
-  const item = (id, name, color, depth) => `<div class="pl-ci ${S.cal === id ? 'on' : ''} d${depth}">
-    <button data-act="plCal" data-c="${id}">${id === 'all' ? icon('cal') : `<i class="pdot c-${color || 'ink'}"></i>`}<span>${esc(name)}</span>${S.cal === id ? icon('check') : ''}</button>
-    ${id !== 'all' ? `<button class="icon-btn sm" data-act="projEdit" data-id="${id}" title="Настроить">${icon('gear')}</button>` : ''}</div>`;
-  B.sheet(`<h2>Календари</h2>
-    <div class="pl-cals">${item('all', 'Все календари', '', 0)}${roots.map(r => item(r.id, r.name, r.color, 0) + B.projects().filter(c => c.parent === r.id).map(c => item(c.id, c.name, c.color, 1)).join('')).join('')}</div>
-    <button class="btn" data-act="projNew">${icon('plus')} Добавить календарь</button>
-    <p class="hint">Календарь — отдельный список дел: Вуз, ШАД, Личное. В «Все календари» видно всё сразу, у задачи цветная точка её календаря. Новая задача попадает в календарь, который сейчас открыт.</p>`);
+B.acts.openWeekPool = () => {
+  const day = B.today(), start = B.weekStart(day);
+  const items = B.shadWeek(start), left = B.shadHoursLeft(B.shadWeekAll(start));
+  B.calendarView?.selectDate(day);
+  B.sheet(`<h2>ШАД на неделю</h2>
+    <p class="muted">${B.fmt(start)} — ${B.fmt(B.add(start, 6))}${left ? ` · около ${new Intl.NumberFormat('ru-RU', {maximumFractionDigits:1}).format(left)} ч осталось` : ''}</p>
+    ${items.length ? `<div class="pick-list">${items.map(({p, kind, old}) => `<button type="button" class="pick" data-act="acShadPick" data-id="${p.n}" data-part="${kind}">
+      <span class="grow">${esc(p.t)}</span><small>${kind === 'web' ? 'Вебинар' : 'ДЗ'}${old ? ' · прошлая неделя' : ''}</small>
+    </button>`).join('')}</div>` : '<p class="muted">Нет записей без даты на эту неделю.</p>'}
+    <a class="btn" href="#/study/shad">Открыть план ШАДа</a>`);
 };
-B.acts.plCal = el => { S.cal = el.dataset.c; saveS(); B.closeSheet(); B.render(true); };
 
-/* ---------- перетаскивание ----------
-   Задача поднимается карточкой и едет за курсором, а на её месте появляется пустое место нужной высоты:
-   соседние задачи плавно расступаются там, куда она ляжет. Подсвечивается день, на карточке написано, куда она попадёт.
-   Мышь: потянуть дальше 5 px. Палец: подержать 0,3 с. Esc отменяет, у края экрана страница сама прокручивается. */
-let drag = null, justDragged = 0;
-const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-function dragStart(e){
-  if (!e.isPrimary || e.button !== 0 || e.target.closest('.pl-chk,.ac-check')) return;
-  const el = e.currentTarget, touch = e.pointerType !== 'mouse';
-  const from = el.closest('.pl-list').dataset.d;
-  const st = {el, from, event:el.dataset.k==='event', repeat:el.dataset.repeatId, phagi:el.dataset.phagiId, id: el.dataset.tid, shn: +el.dataset.shn || 0, kind: el.dataset.kind, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, touch, timer: null};
-  if (touch){ st.timer = setTimeout(() => begin(st, st.x, st.y), 300); el.classList.add('pl-press'); }
-  const move = ev => {
-    if (ev.pointerId!==e.pointerId) return;
-    st.x = ev.clientX; st.y = ev.clientY;
-    if (!st.on){
-      if (Math.hypot(ev.clientX - st.x0, ev.clientY - st.y0) > (touch ? 10 : 5)){ if (touch){ cleanup(); return; } begin(st, ev.clientX, ev.clientY); }
-      else return;
-    }
-    ev.preventDefault(); over(st, ev.clientX, ev.clientY);
-  };
-  const up = ev => {
-    if (ev.pointerId!==e.pointerId) return;
-    if (st.on){
-      ev.preventDefault();
-      const commit=ev.type==='pointerup';
-      if (commit) over(st,ev.clientX,ev.clientY);
-      finish(st,commit);
-    }
-    cleanup();
-  };
-  const key = ev => { if (ev.key === 'Escape' && st.on){ ev.preventDefault(); ev.stopPropagation(); finish(st, false); cleanup(); } };
-  const noScroll = ev => { if (st.on) ev.preventDefault(); };
-  function cleanup(){
-    clearTimeout(st.timer); cancelAnimationFrame(st.raf || 0);
-    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    removeEventListener('touchmove', noScroll); removeEventListener('keydown', key, true);
-    el.classList.remove('pl-press'); document.body.classList.remove('pl-dragging');
-    drag = null;
-  }
-  addEventListener('pointermove', move, {passive: false}); addEventListener('pointerup', up); addEventListener('pointercancel', up);
-  addEventListener('touchmove', noScroll, {passive: false}); addEventListener('keydown', key, true);
-}
-function begin(st, x, y){
-  if (st.on) return;
-  st.on = true; drag = st;
-  const r = st.el.getBoundingClientRect();
-  st.dx = x - r.left; st.dy = y - r.top; st.h = r.height;
-  st.home = {list: st.el.parentNode, next: st.el.nextSibling};
-  st.ghost = st.el.cloneNode(true); st.ghost.classList.add('pl-ghost'); st.ghost.classList.remove('pl-press'); st.ghost.style.width = r.width + 'px';
-  st.tag = document.createElement('span'); st.tag.className = 'pl-gtag'; st.ghost.appendChild(st.tag);
-  document.body.appendChild(st.ghost);
-  st.ph = document.createElement('div'); st.ph.className = 'pl-ph'; st.ph.style.height = r.height + 'px';
-  st.el.before(st.ph); st.el.classList.add('dragging');
-  document.body.classList.add('pl-dragging');
-  if (navigator.vibrate && st.touch) navigator.vibrate(12);
-  over(st, x, y);
-  const tick = () => { autoScroll(st); st.raf = requestAnimationFrame(tick); };
-  st.raf = requestAnimationFrame(tick);
-}
-/* у верхнего и нижнего края окна страница прокручивается, тем быстрее, чем ближе курсор к краю */
-function autoScroll(st){
-  const edge = 70, y = st.y;
-  let v = 0;
-  if (y < edge) v = -Math.ceil((edge - y) / 4);
-  else if (y > innerHeight - edge) v = Math.ceil((y - (innerHeight - edge)) / 4);
-  if (v){ scrollBy(0, v); over(st, st.x, st.y); }
-}
-/* FLIP: запомнить, где стояли строки, переставить место вставки и плавно довести строки до новых мест */
-function shiftRows(lists, change){
-  const rows = [...new Set(lists)].filter(Boolean).flatMap(l => [...l.children].filter(c => c.matches('.pl-t,.pl-shad,.pl-ph')));
-  const was = new Map(rows.map(r => [r, r.getBoundingClientRect().top]));
-  change();
-  if (reduceMotion()) return;
-  rows.forEach(r => {
-    if (!r.isConnected) return;
-    const d = was.get(r) - r.getBoundingClientRect().top;
-    if (Math.abs(d) < 1) return;
-    r.style.transition = 'none'; r.style.transform = `translateY(${d}px)`;
-    requestAnimationFrame(() => { r.style.transition = 'transform .16s ease'; r.style.transform = ''; });
-  });
-}
-function over(st, x, y){
-  st.ghost.style.transform = `translate(${x - st.dx}px, ${y - st.dy}px) rotate(${st.touch ? 0 : 1.2}deg)`;
-  st.ghost.style.visibility = 'hidden';
-  const hit = document.elementFromPoint(x, y);
-  st.ghost.style.visibility = '';
-  // попадание в шапку дня или пустое место клетки тоже считается этим днём
-  let list = hit && hit.closest('.pl-list');
-  if (!list && hit){ const box = hit.closest('.pl-day,.pl-mc,.pl-mw,.pl-some'); if (box) list = box.querySelector('.pl-list'); }
-  const ok = list && (st.shn || !list.dataset.shbox) && (!(st.event || st.phagi || st.repeat) || list.dataset.d);
-  B.$$('.pl-over').forEach(b => { if (!ok || !b.contains(list)) b.classList.remove('pl-over'); });
-  if (!ok){ st.target = null; st.tag.textContent = ''; st.ghost.classList.add('nope'); return; }
-  st.ghost.classList.remove('nope');
-  const box = list.closest('.pl-day,.pl-mc,.pl-mw,.pl-some') || list;
-  box.classList.add('pl-over');
-  // место вставки: перед первой задачей, середина которой ниже курсора; вебы ШАДа встают после задач
-  const rows = [...list.querySelectorAll(':scope > .pl-t[data-tid]')].filter(r => r !== st.el);
-  let before = null;
-  const grid = !list.closest('.pl-day,.pl-mc');   // в «Когда-нибудь» задачи стоят в несколько колонок
-  if (!st.shn) for (const r of rows){ const b = r.getBoundingClientRect(); if (y < b.top + b.height / 2 && (!grid || Math.abs(x - (b.left + b.width / 2)) < b.width / 2 + 20)){ before = r; break; } }
-  const date = list.dataset.d || '';
-  st.target = {date, before: before ? before.dataset.tid : null, box: list.dataset.shbox};
-  st.tag.textContent = st.target.box ? 'в блок недели' : date ? '→ ' + B.fmtW(date) : '→ Когда-нибудь';
-  // переставляем место вставки, только если оно правда сдвинулось
-  const anchor = before || (rows.length ? rows[rows.length - 1].nextSibling : list.firstChild);
-  if (st.ph.parentNode === list && (st.ph.nextSibling === anchor || st.ph === anchor)) return;
-  const from = st.ph.parentNode;
-  shiftRows([from, list], () => { list.insertBefore(st.ph, anchor); });
-}
-/* отпустили: карточка плавно садится на место вставки, затем данные сохраняются и планер перерисовывается */
-function finish(st, commit){
-  justDragged = Date.now();
-  const target = commit ? st.target : null;
-  B.$$('.pl-over').forEach(b => b.classList.remove('pl-over'));
-  const g = st.ghost, ph = st.ph;
-  const done = () => {
-    g.remove();
-    ph.remove(); st.el.classList.remove('dragging');
-    if (!target) return;
-    drop(st, target);
-  };
-  if (reduceMotion() || !ph.isConnected) return done();
-  const dest = target ? ph : st.el;
-  if (!target) ph.remove(), st.el.classList.remove('dragging');
-  const r = dest.getBoundingClientRect();
-  g.classList.add('landing');
-  g.style.transform = `translate(${r.left}px, ${r.top}px)`;
-  setTimeout(done, 150);
-}
-function drop(st, target){
-  if (st.event){
-    B.calendarView.movePlannerEvent(st.el.dataset,st.from,target.date);
-    return;
-  }
-  if (st.phagi){
-    const x=B.phx.dl[st.phagi];
-    if (x && B.phagiPlanDate(x)===st.from && target.date!==st.from)
-      B.put('phplan_'+x.id,target.date===x.due ? null : {due:target.date,original:x.due});
-    return;
-  }
-  if (st.repeat){
-    const t=B.task(st.repeat);
-    if (!t || t.deleted || t.done || !t.rep || st.from<=t.due || t.repSkip?.includes(st.from) || target.date===st.from) return;
-    B.historyStep(()=>{
-      createNextRepeat(t,{rep:null,repFrom:null,repPristine:false,repSkip:[]},target.date);
-      B.saveTask({...t,repSkip:[...(t.repSkip || []),st.from]});
-    });
-    return;
-  }
-  if (st.shn){
-    if (target.date) moveShad(st.shn, st.kind, target.date);
-    else B.shadPark(st.shn, st.kind, target.box);
-    B.render(true);
-    return;
-  }
-  const t = B.task(st.id); if (!t) return B.render(true);
-  const to = target.date || '', was = t.due || '';
-  const ids = (to ? onDate(to) : someday()).map(x => x.id).filter(i => i !== t.id);
-  const at = target.before ? ids.indexOf(target.before) : -1;
-  ids.splice(at < 0 ? ids.length : at, 0, t.id);
-  moveTask(t, to, ids);
-  if (was !== to) B.toast(to ? `Перенесено на ${B.fmtW(to)}` : 'Перенесено в «Когда-нибудь»', 1400);
-}
-/* перенос веба (вместе с ним сдвигается срок ДЗ) или только срока ДЗ */
-function moveShad(n, kind, to, slot, shiftHomework=true, toast=true){
-  const p = B.shad.plan.find(x => x.n === n); if (!p) return;
-  const key = kind === 'web' ? 'w' : 'h', old = p[key];
-  if (!old || (!slot && (key==='w'?p.wp:p.hp) && old.date===to)) return;
-  const k = B.diff(old.date, to);
-  const endDate = old.endDate ? B.add(old.endDate,k) : '';
-  const patch = {[key]:{date:to,...(endDate?{endDate}:{}),...slot}};
-  // При переносе веба на другой день сохраняем расстояние до уже назначенного ДЗ.
-  if (shiftHomework && k && key==='w' && p.wp && p.hp){
-    patch.h={date:B.add(p.h.date,k)};
-    if (p.h.endDate) patch.h.endDate=B.add(p.h.endDate,k);
-  }
-  B.setShadOver(n,patch);
-  if (!toast) return;
-  if (slot?.from) B.toast(`${esc(p.code || 'ШАД')} · ${B.fmtW(to)}, ${slot.from}–${slot.to}`);
-  else B.toast(`${esc(p.code || 'ШАД')} · ${B.fmtW(to)}`);
-}
-B.calendarMoveShad = (n,kind,start,end,{toast=true}={}) => {
-  const date=start.slice(0,10), from=start.slice(11);
-  moveShad(n,kind,date,{from,to:from?end.slice(11):'',endDate:from&&end.slice(0,10)!==date?end.slice(0,10):''},false,toast);
+B.calendarMoveShad = (n, kind, start, end, {toast = true} = {}) => {
+  const p = B.shad.plan.find(x => x.n === n), key = kind === 'web' ? 'w' : 'h';
+  if (!p?.[key]) return;
+  const date = start.slice(0, 10), from = start.slice(11);
+  const slot = {date, from, to:from ? end.slice(11) : '', endDate:from && end.slice(0, 10) !== date ? end.slice(0, 10) : ''};
+  B.setShadOver(n, {[key]:slot});
+  if (toast) B.toast(`${esc(p.code || 'ШАД')} · ${B.fmtW(date)}${from ? `, ${from}–${slot.to}` : ''}`);
 };
 /* перенос с записью в историю: дело, переехавшее на более поздний день, считается переносом (без штрафа) */
-function moveTask(t, to, order, slot){
+function moveTask(t, to, slot){
   const patch = {due: to,...slot};
   if (!t.done && (t.due || '') !== to && t.due && (!to || to > t.due)) patch.postpones = (t.postpones || []).concat({from: t.due, to, why: '', at: Date.now()});
   if (t.remind && t.remind.at && t.due && to && t.due !== to){ const d = new Date(t.remind.at); if (!Number.isNaN(d.getTime())){ d.setDate(d.getDate() + B.diff(t.due, to)); patch.remind = {at: localISO(d)}; } }
   if (!to) patch.time = '';
-  B.updTask(t.id, patch, true);
-  if (order) order.forEach((id, i) => { const x = B.task(id); if (x && x.ord !== i * 10) B.saveTask(Object.assign({}, x, {ord: i * 10}), true); });
-  else B.updTask(t.id, {ord: (to ? onDate(to) : someday()).reduce((m, x) => Math.max(m, x.ord ?? 0), 0) + 10}, true);
-  B.changed();
+  const sameDate = to ? B.tasksOnDay(to) : B.tasks().filter(x => !x.due);
+  patch.ord = sameDate.reduce((max, task) => Math.max(max, task.ord ?? 0), 0) + 10;
+  B.updTask(t.id, patch);
 }
 B.calendarMoveTask = (id,start,end) => {
   const t=B.task(id); if(!t)return;
   const date=start.slice(0,10), time=start.slice(11);
   const slot={time,est:time?B.calData.span(start,end):t.est||0};
   if(t.due===date) B.updTask(id,slot);
-  else moveTask(t,date,null,slot);
+  else moveTask(t,date,slot);
 };
 B.rescheduleTask = (id,date) => {const t=B.task(id);if(t && !t.deleted)moveTask(t,date);};
-document.addEventListener('click', e => { if (Date.now() - justDragged < 350 && e.target.closest('.planner')){ e.stopPropagation(); e.preventDefault(); } }, true);
 
 /* ---------- карточка задачи ---------- */
 let pop = '', wide = false;
@@ -872,54 +364,6 @@ B.acts.taskDel = async el => {
   const t = B.task(id); if (!t || t.deleted) B.list('f_').filter(f => f.task === id).forEach(f => B.put('f_' + f.id, null, true));
   B.changed();
 };
-/* Клавиатурный выбор следует видимым строкам недели и месяца. Идентификатор включает
-   дату повтора, чтобы после перерисовки не выбрать другое вхождение серии. */
-let selectedKey = '';
-const plannerRows = () => B.$$('.planner [data-plan-key]').filter(row => row.getClientRects().length);
-function restoreSelection(){
-  if (!selectedKey || document.activeElement !== document.body) return;
-  const row = plannerRows().find(row => row.dataset.planKey === selectedKey);
-  if (row) row.focus({preventScroll:true});
-  else selectedKey = '';
-}
-document.addEventListener('focusin', e => { selectedKey = e.target.matches('.planner [data-plan-key]') ? e.target.dataset.planKey : ''; });
-document.addEventListener('pointerdown', () => { selectedKey = ''; }, true);
-document.addEventListener('pointermove', e => {
-  if (selectedKey && e.target.closest('[data-plan-key]')?.dataset.planKey !== selectedKey) selectedKey = '';
-}, {passive:true});
-B.pl = {
-  view: () => S.view,
-  move: moveTask,
-  targetRow: () => B.keyTarget(B.$('.planner'), '[data-plan-key]'),
-  clearSel(){
-    const row = document.activeElement;
-    if (!row?.matches('.planner [data-plan-key]')) return false;
-    selectedKey = '';
-    row.blur();
-    return true;
-  },
-  step(k){
-    const rows = plannerRows();
-    if (!rows.length) return;
-    const index = rows.indexOf(B.pl.targetRow());
-    const today = rows.find(row => row.closest('.pl-list')?.dataset.d === B.today());
-    const next = index < 0 ? today || rows[0] : rows[B.clamp(index + k, 0, rows.length - 1)];
-    next.focus({preventScroll:true});
-    next.scrollIntoView({block:'nearest'});
-  },
-  /* ⌥↑ ⌥↓: поднять или опустить задачу внутри её дня */
-  reorder(t, k){
-    const due = t.due || '', tasks = due ? onDate(due) : someday();
-    const slot = tasks.filter(other => (other.time || '') === (t.time || ''));
-    const index = slot.findIndex(other => other.id === t.id);
-    const neighbor = slot[index + k];
-    if (index < 0 || !neighbor) return false;
-    const ids = tasks.map(other => other.id), i = ids.indexOf(t.id), j = ids.indexOf(neighbor.id);
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    B.historyStep(() => moveTask(t, due, ids));
-    return true;
-  }
-};
 /* закрытие карточки: пустую задачу без названия не держим */
 B.acts.edDone = el => { const t = B.task(el.dataset.id); if (!t) return; const before = B.calc().total; B.setDone(t, !t.done); const gain = B.calc().total - before; if (!t.done && gain > 0) B.toast(`<b class="pos">Готово</b> · <b class="pos">+${gain} XP</b>`); B.openTask(t.id, true); };
 
@@ -967,7 +411,7 @@ B.acts.projSave = el => {
   const id = el.dataset.id || B.uid();
   const old = B.proj(id) || {id, order: B.projects().length + 1};
   B.put('p_' + id, Object.assign({}, old, {name, parent: parent || undefined, color}));
-  B.closeSheet(); S.cal = id; saveS(); if (!location.hash.startsWith('#/calendar')) location.hash = '#/tasks';
+  B.closeSheet();
   B.render(true);
 };
 B.acts.projDel = async el => {
@@ -976,8 +420,6 @@ B.acts.projDel = async el => {
   B.tasks().filter(t => t.proj === p.id).forEach(t => B.saveTask(Object.assign({}, t, {proj: 'inbox'}), true));
   B.projects().filter(q => q.parent === p.id).forEach(q => B.put('p_' + q.id, Object.assign({}, q, {parent: undefined}), true));
   B.put('p_' + p.id, Object.assign({}, p, {arch: true}));
-  B.closeSheet(); S.cal = 'all'; saveS(); B.render(true);
+  B.closeSheet(); B.render(true);
 };
 })();
-/* перестроить неделю, если окно пересекло ширину телефона */
-(function(){ let narrow = innerWidth < 760; addEventListener('resize', () => { const n = innerWidth < 760; if (n !== narrow){ narrow = n; if (location.hash.startsWith('#/tasks')) B.render(); } }); })();

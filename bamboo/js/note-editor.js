@@ -3,6 +3,14 @@
 
   const B = window.B;
   const blocks = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'LI']);
+  const palettes = {yellow:'#ffe18a', green:'#b9e8a7', blue:'#b9dcff', pink:'#ffd0e1'};
+  const inlineMarks = [['bold','strong'],['italic','em'],['underline','u'],['strike','s'],['highlight','mark']];
+  const tools = [
+    ['bold','Жирный','<strong>Ж</strong>'], ['italic','Курсив','<em>К</em>'], ['underline','Подчёркнутый','<u>П</u>'],
+    ['strikeThrough','Зачёркнутый','<s>З</s>'], ['heading','Заголовок','Н'], ['link','Ссылка','Ссылка'],
+    ['insertUnorderedList','Маркированный список','• Список'], ['insertOrderedList','Нумерованный список','1. Список'],
+    ['checkbox','Чекбокс','☑'], ['quote','Цитата','❝'], ['code','Код','&lt;/&gt;']
+  ];
   const discarded = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'TEXTAREA']);
   const htmlNamespace = 'http://www.w3.org/1999/xhtml';
   const plain = value => String(value ?? '').replace(/\r\n?/g, '\n');
@@ -23,7 +31,7 @@
     anchor.rel = 'noopener noreferrer';
   }
 
-  function appendMarked(container, node, bold, href) {
+  function appendMarked(container, node, marks, href) {
     if (href) {
       let anchor = container.lastChild;
       if (anchor?.nodeName !== 'A' || anchor.getAttribute('href') !== href) {
@@ -33,68 +41,115 @@
       }
       container = anchor;
     }
-    if (bold) {
-      let strong = container.lastChild;
-      if (strong?.nodeName !== 'STRONG') {
-        strong = container.ownerDocument.createElement('strong');
-        container.append(strong);
+    for (const [key, tag] of inlineMarks) {
+      if (!marks[key]) continue;
+      const color = key === 'highlight' ? marks[key] : undefined;
+      let mark = container.lastElementChild;
+      if (mark !== container.lastChild || mark?.localName !== tag || (color && mark.dataset.color !== color)) {
+        mark = container.ownerDocument.createElement(tag);
+        if (color) mark.dataset.color = color;
+        container.append(mark);
       }
-      container = strong;
+      container = mark;
     }
     container.append(node);
   }
 
-  // Rebuild into paragraphs, headings, bold, links and line breaks. Browser edit
-  // commands can produce different block containers or marks in each WebView.
+  function colorName(value) {
+    const color = value.toLowerCase().replace(/\s/g, '');
+    return Object.keys(palettes).find(name => {
+      const hex = palettes[name];
+      const rgb = hex.slice(1).match(/../g).map(channel => parseInt(channel, 16)).join(',');
+      return color === hex || color === `rgb(${rgb})` || color === `rgba(${rgb},1)`;
+    });
+  }
+
+  function checkControl(doc, checked) {
+    const box = doc.createElement('input');
+    box.type = 'checkbox';
+    box.dataset.noteCheck = '';
+    box.contentEditable = 'false';
+    box.setAttribute('aria-label', 'Отметить пункт');
+    if (checked) box.defaultChecked = true;
+    return box;
+  }
+
+  // WebViews emit different markup for formatting commands. Rebuild only the
+  // supported elements, with fixed attributes and a small set of colors.
   function cleanBlocks(source, doc) {
     const result = doc.createElement('div');
-    function collect(parent, tag, inheritedBold, inheritedLink, depth, keepEmpty) {
-      const start = result.childElementCount;
+    function collect(parent, out, tag, inherited, inheritedLink, depth, keepEmpty) {
+      if (depth > 100) return;
+      const start = out.childElementCount;
+      const check = Array.from(parent.children).find(child => child.matches('input[type=checkbox][data-note-check]'));
       let block;
-      function append(node, bold, href) {
-        block ??= doc.createElement(tag);
-        appendMarked(block, node, bold, href);
+      function ensureBlock() {
+        if (!block) {
+          block = doc.createElement(tag);
+          if (check && out.childElementCount === start) block.append(checkControl(doc, check.checked));
+        }
+        return block;
+      }
+      function append(node, marks, href) {
+        appendMarked(ensureBlock(), node, marks, href);
       }
       function flush() {
-        if (block) result.append(block);
+        if (block) out.append(block);
         block = undefined;
       }
-      function visit(node, bold, href, level) {
+      function visit(node, marks, href, level) {
         if (level > 100) return;
         if (node.nodeType === 3) {
           // Blink and WebKit may use line-feed text nodes or BRs for a soft break.
           plain(node.data).split('\n').forEach((line, index) => {
-            if (index) append(doc.createElement('br'), bold, href);
-            if (line) append(doc.createTextNode(line), bold, href);
+            if (index) append(doc.createElement('br'), marks, href);
+            if (line) append(doc.createTextNode(line), marks, href);
           });
           return;
         }
         if (node.nodeType !== 1 || node.namespaceURI !== htmlNamespace || discarded.has(node.tagName)) return;
         if (node.tagName === 'BR') {
-          append(doc.createElement('br'), bold, href);
+          append(doc.createElement('br'), marks, href);
           return;
         }
+        if (node.tagName === 'INPUT') return;
+        marks = {...marks};
         const weight = node.style.fontWeight;
         const numericWeight = Number.parseInt(weight, 10);
-        if (weight === 'normal' || numericWeight < 600) bold = false;
-        else if (node.matches('b,strong') || weight === 'bold' || numericWeight >= 600) bold = true;
+        if (weight === 'normal' || numericWeight < 600) marks.bold = false;
+        else if (node.matches('b,strong') || weight === 'bold' || numericWeight >= 600) marks.bold = true;
+        if (node.matches('i,em') || /italic|oblique/.test(node.style.fontStyle)) marks.italic = true;
+        if (node.style.fontStyle === 'normal') marks.italic = false;
+        const decoration = node.style.textDecorationLine || node.style.textDecoration;
+        if (node.matches('u') || decoration.includes('underline')) marks.underline = true;
+        if (node.matches('s,strike,del') || decoration.includes('line-through')) marks.strike = true;
+        if (decoration === 'none') marks.underline = marks.strike = false;
+        if (node.matches('mark') && Object.hasOwn(palettes, node.dataset.color)) marks.highlight = node.dataset.color;
+        if (node.style.backgroundColor) marks.highlight = colorName(node.style.backgroundColor);
         if (node.tagName === 'A') href = webAddress(node.getAttribute('href'));
-        if (blocks.has(node.tagName)) {
+        if (node.matches('ol,ul')) {
           flush();
-          collect(node, /^H[1-6]$/.test(node.tagName) ? 'h3' : 'p', bold, href, level + 1, true);
+          const list = doc.createElement(node.localName);
+          for (const child of node.children) {
+            if (child.tagName !== 'LI') continue;
+            const item = doc.createElement('li');
+            collect(child, item, 'p', marks, href, level + 1, true);
+            list.append(item);
+          }
+          if (list.childElementCount) out.append(list);
+        } else if (blocks.has(node.tagName)) {
+          flush();
+          const next = /^H[1-6]$/.test(node.tagName) ? 'h3' : node.matches('blockquote,pre') ? node.localName : 'p';
+          collect(node, out, next, marks, href, level + 1, true);
         } else {
-          for (const child of node.childNodes) visit(child, bold, href, level + 1);
+          for (const child of node.childNodes) visit(child, marks, href, level + 1);
         }
       }
-      for (const child of parent.childNodes) visit(child, inheritedBold, inheritedLink, depth);
+      for (const child of parent.childNodes) visit(child, inherited, inheritedLink, depth);
+      if ((keepEmpty || check) && out.childElementCount === start && !block) ensureBlock().append(doc.createElement('br'));
       flush();
-      if (keepEmpty && result.childElementCount === start) {
-        const empty = doc.createElement(tag);
-        empty.append(doc.createElement('br'));
-        result.append(empty);
-      }
     }
-    collect(source, 'p', false, '', 0, false);
+    collect(source, result, 'p', {}, '', 0, false);
     return result;
   }
 
@@ -111,7 +166,8 @@
     return tail?.nodeName === 'BR' ? text.slice(0, -1) : text;
   }
 
-  const bodyText = root => Array.from(root.children, blockText).join('\n');
+  const bodyText = root => Array.from(root.children, block => block.matches('ol,ul')
+    ? Array.from(block.children, bodyText).join('\n') : blockText(block)).join('\n');
 
   function plainBlocks(text, doc) {
     return plain(text).split('\n').map(line => {
@@ -140,16 +196,25 @@
   function serialize(input) {
     const clean = cleanBlocks(input, input.ownerDocument);
     const text = bodyText(clean);
-    return {text, html: text && clean.querySelector('h3,strong,a') ? clean.innerHTML : null};
+    return {text, html: clean.querySelector('h3,strong,a,em,u,s,mark,ol,ul,blockquote,pre,input') ? clean.innerHTML : null};
+  }
+
+  function render(root, value) {
+    root.classList.add('note-rich-content');
+    root.replaceChildren(...loadBlocks(value, root.ownerDocument));
+    for (const anchor of root.querySelectorAll('a[href]')) setLink(anchor, anchor.getAttribute('href'));
+    for (const box of root.querySelectorAll('input[data-note-check]')) box.disabled = true;
   }
 
   function mount(root, onChange) {
     const doc = root.ownerDocument;
     root.classList.add('note-editor');
     root.innerHTML = `<div class="note-editor-toolbar" role="group" aria-label="Формат текста">
-      <button type="button" class="btn sm" data-note-tool="bold" aria-pressed="false"><strong>Жирный</strong></button>
-      <button type="button" class="btn sm" data-note-tool="heading" aria-pressed="false">Заголовок</button>
-      <button type="button" class="btn sm" data-note-tool="link" aria-expanded="false">Ссылка</button>
+      ${tools.map(([command,label,face]) => `<button type="button" class="btn sm" data-note-tool="${command}" aria-label="${label}" title="${label}" ${command === 'link' ? 'aria-expanded' : 'aria-pressed'}="false">${face}</button>`).join('')}
+      <label class="note-color" title="Выделение цветом"><span aria-hidden="true">Цвет</span><select data-note-color aria-label="Выделение цветом">
+        <option value="">Выбрать цвет</option><option value="yellow">Жёлтый</option><option value="green">Зелёный</option>
+        <option value="blue">Голубой</option><option value="pink">Розовый</option><option value="clear">Снять цвет</option>
+      </select></label>
     </div>
     <form class="note-editor-link-form" aria-label="Ссылка" hidden novalidate>
       <label class="field">Текст ссылки<input name="label" type="text" autocomplete="off"></label>
@@ -162,11 +227,10 @@
         <a class="note-editor-link-open" hidden>Открыть ссылку</a>
       </div>
     </form>
-    <div class="note-editor-input" contenteditable="true" tabindex="0" role="textbox" aria-label="Текст записи" aria-multiline="true" data-placeholder="Напишите запись"></div>`;
+    <div class="note-editor-input note-rich-content" contenteditable="true" tabindex="0" role="textbox" aria-label="Текст записи" aria-multiline="true" data-placeholder="Напишите запись"></div>`;
     const input = root.querySelector('.note-editor-input');
     const toolbar = root.querySelector('.note-editor-toolbar');
-    const bold = toolbar.querySelector('[data-note-tool="bold"]');
-    const heading = toolbar.querySelector('[data-note-tool="heading"]');
+    const toggles = toolbar.querySelectorAll('[aria-pressed]');
     const link = toolbar.querySelector('[data-note-tool="link"]');
     const form = root.querySelector('.note-editor-link-form');
     const error = form.querySelector('[role="alert"]');
@@ -207,13 +271,21 @@
       const found = element?.closest(selector);
       return found && input.contains(found) ? found : null;
     }
-    function insideHeading(range) {
-      return range && ancestor(range.startContainer, 'h3') && ancestor(range.endContainer, 'h3');
+    const blockTags = {heading:'h3', quote:'blockquote', code:'pre'};
+    function within(range, selector) {
+      return range && ancestor(range.startContainer, selector) && ancestor(range.endContainer, selector);
+    }
+    function checkBlock(range) {
+      return ancestor(range.startContainer, 'p,h3,blockquote,pre,li');
     }
     function refreshTools() {
       const range = currentRange();
-      bold.setAttribute('aria-pressed', String(Boolean(range && doc.queryCommandState('bold'))));
-      heading.setAttribute('aria-pressed', String(Boolean(insideHeading(range))));
+      for (const control of toggles) {
+        const tool = control.dataset.noteTool;
+        const active = range && (blockTags[tool] ? within(range, blockTags[tool]) : tool === 'checkbox'
+          ? checkBlock(range)?.querySelector(':scope > input[data-note-check]') : doc.queryCommandState(tool));
+        control.setAttribute('aria-pressed', String(Boolean(active)));
+      }
     }
     function edited(force = false) {
       if (composing && !force) return;
@@ -304,8 +376,34 @@
       if (tool === 'link') { openLink(); return; }
       closeLink(false);
       const range = restore();
-      if (tool === 'heading') doc.execCommand('formatBlock', false, insideHeading(range) ? 'p' : 'h3');
-      else doc.execCommand('bold');
+      if (blockTags[tool]) {
+        const tag = blockTags[tool];
+        doc.execCommand('formatBlock', false, within(range, tag) ? 'p' : tag);
+      } else if (tool === 'checkbox') {
+        let block = checkBlock(range);
+        if (!block) {
+          doc.execCommand('formatBlock', false, 'p');
+          block = checkBlock(currentRange()) || input.firstElementChild;
+        }
+        if (block) {
+          const existing = block.querySelector(':scope > input[data-note-check]');
+          if (existing) existing.remove();
+          else block.prepend(checkControl(doc, false));
+        }
+      } else doc.execCommand(tool);
+      edited();
+    });
+    const colorControl = toolbar.querySelector('[data-note-color]');
+    colorControl.addEventListener('focus', capture);
+    colorControl.addEventListener('change', event => {
+      const color = event.target.value;
+      event.target.value = '';
+      if (!color || composing) return;
+      capture();
+      restore();
+      doc.execCommand('styleWithCSS', false, true);
+      doc.execCommand('hiliteColor', false, palettes[color] || 'transparent');
+      doc.execCommand('styleWithCSS', false, false);
       edited();
     });
     function selectionChanged() {
@@ -371,5 +469,5 @@
     };
   }
 
-  B.noteEditor = {mount};
+  B.noteEditor = {mount, render};
 })();

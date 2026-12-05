@@ -27,9 +27,9 @@ fetch('alberts-plan.json?v=1').then(r=>{if(!r.ok)throw Error(r.status);return r.
 function next(s){return s.resume??Math.min(A.book.pages,s.current+1);}
 function parts(from,to){return A.book.chapters.filter(c=>c.from<=to&&c.to>=from).map(c=>`Глава ${c.n} · ${esc(c.title)} <span class="muted">(стр. PDF ${Math.max(from,c.from)}–${Math.min(to,c.to)})</span>`).join('<br>');}
 A.card=()=>{
- const s=A.status();if(!s)return '<section class="card"><h2>Альбертс</h2><a href="#/tasks/alberts">Открыть план чтения →</a></section>';
+ const s=A.status();if(!s)return '<section class="card"><h2>Альбертс</h2><a href="#/study/alberts">Открыть план чтения →</a></section>';
  const c=A.chapter(Math.max(A.book.firstPage,next(s)));
- return `<section class="card alberts-card"><div class="row between"><h2>${icon('book')}Альбертс</h2><a class="muted" href="#/tasks/alberts">план →</a></div>
+ return `<section class="card alberts-card"><div class="row between"><h2>${icon('book')}Альбертс</h2><a class="muted" href="#/study/alberts">план →</a></div>
  <p class="study-next">${s.complete?'Том 1 прочитан':`Глава ${c.n} · ${esc(c.title)}`}</p>
  ${s.week?`<p class="muted">План ${B.fmtS(s.week.from)}–${B.fmtS(s.week.to)} · ${s.weekDone}/${s.week.pages} стр.</p>${B.bar(s.weekDone/s.week.pages)}`:''}
  ${s.complete?'':`<p class="hint">${s.week?`Цель — дочитать до стр. PDF ${s.week.pageTo}.`:s.expired?'Срок плана закончился. Прогресс сохранён.':'План начнётся '+B.fmt(s.plan[0].from)+'.'}</p>`}

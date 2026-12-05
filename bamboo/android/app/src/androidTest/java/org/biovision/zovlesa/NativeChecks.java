@@ -448,7 +448,12 @@ public final class NativeChecks extends Instrumentation {
             check("true".equals(js("!!B.day(B.today()).h.widgettest && !!JSON.parse(localStorage.getItem('bamboo-docs'))['d_'+B.today()].h.widgettest && location.hash==='#/habits'")),"Widget mark not persisted by normal diary");
             ZovWidget.open(c,"albertsLog","book",habitDate).send();
             for(int i=0;i<30 && !"true".equals(js("!!document.querySelector('#albertsPage')"));i++)Thread.sleep(100);
-            check("true".equals(js("!!document.querySelector('#albertsPage')")),"Widget could not open the reading log");
+            check("true".equals(js("location.hash==='#/study/alberts'&&!!B.$('#albertsPage')")),"Widget could not open the reading log");
+            js("B.closeSheet();true");
+            ZovWidget.open(c,"task","nativecheck",date).send();
+            for(int i=0;i<30 && !"true".equals(js("!!B.$('.sheet .tw[data-tid=nativecheck]')"));i++)Thread.sleep(100);
+            check("true".equals(js("location.hash==='#/today'&&!!B.$('.sheet .tw[data-tid=nativecheck]')")),"Reminder could not open a task from Today");
+            check("true".equals(js("!!B.$('#bottom a[href=\"#/notes\"]')&&!B.$('#bottom a[href=\"#/tasks\"]')")),"Notes did not replace Tasks in bottom navigation");
             check(c.getPackageManager().getApplicationIcon(c.getPackageName()) instanceof android.graphics.drawable.AdaptiveIconDrawable,"Launcher icon is not adaptive");
             java.io.File installed=new java.io.File(c.getApplicationInfo().sourceDir);
             AppUpdater.validate(activity,installed,AppUpdater.hash(installed),c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionCode);

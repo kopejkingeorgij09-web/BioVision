@@ -130,6 +130,8 @@ main{padding:0 0 calc(84px + env(safe-area-inset-bottom,0px))}
 .nav-i:hover{background:var(--sheet);text-decoration:none}
 .nav-i.on{background:var(--sheet);color:var(--ink);box-shadow:var(--shadow)}
 .nav-i.on .ic{color:var(--accent)}
+.nav-i.nav-more{width:100%;border:0;background:transparent;text-align:start}
+.nav-i.nav-more:hover,.nav-i.nav-more.on{background:var(--sheet)}
 .nav-i em{margin-left:auto;font-style:normal;display:flex;align-items:center;gap:2px;font-size:12px;color:var(--warn)}
 .nav-i em .ic{width:14px;height:14px}
 .side-foot{margin-top:auto;padding:12px}

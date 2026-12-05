@@ -59,8 +59,10 @@
     if (pendingOpen.show()) { pendingOpen = null; clearTimeout(openTimer); }
   }
   B.on('change', tryPending);
+  const legacyPages = {'tasks/week':'calendar/week', 'tasks/calendar':'calendar', 'tasks/shad':'study/shad', 'tasks/alberts':'study/alberts'};
+  const destinations = {habit:'#/habits', albertsLog:'#/study/alberts', event:'#/calendar', shad:'#/study/shad', task:'#/today'};
   function open({kind, id, date}){
-    const hash = kind === 'page' ? '#/' + id : kind === 'habit' ? '#/habits' : kind === 'albertsLog' ? '#/tasks/alberts' : kind === 'event' ? '#/calendar' : kind === 'shad' ? '#/tasks/shad' : '#/tasks/week';
+    const hash = kind === 'page' ? '#/' + (legacyPages[id] || id) : destinations[kind] || '#/today';
     const show = () => {
       if (kind === 'page') {
         if (id === 'calendar' && B.calData.validDate(date)) {

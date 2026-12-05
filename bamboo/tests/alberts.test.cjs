@@ -36,3 +36,20 @@ test('unfinished target survives Monday and deadline; gaps and bookmarks never c
  const next=model.status(book,model.withReader(book,{...advanced,markedAt:201},reader),'2026-11-23');
  assert.equal(next.resume,137);assert.equal(next.week.pageFrom,137);assert.equal(next.weekDone,0);
 });
+
+test('historical progress combines manual and reader pages on a cold offline install',()=>{
+ const vm=require('node:vm'),fs=require('node:fs');
+ const manual=model.log(book,state,35,'2026-11-17');
+ const reader={t:200,page:220,pages:{34:'2026-11-18',36:'2026-11-18',130:'2026-11-18',800:'2026-11-18'}};
+ const records=new Map([['study_alberts',manual],['study_alberts_reader',reader]]);
+ const B={get:key=>records.get(key),on(){}};
+ const context={B,AlbertsPlan:model,fetch(){assert.fail('Reading history must work without the book request');}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../js/alberts.js'),'utf8'),context);
+ const existing=model.withReader(book,manual,reader);
+ for(const day of ['2026-11-17','2026-11-18','2026-11-19']){
+   assert.equal(B.alberts.pagesOn(day),model.pagesOn(existing,day));
+ }
+ assert.equal(B.alberts.state().resume,existing.resume);
+ records.set('study_alberts_reader',{...reader,pages:{...reader.pages,37:'2026-11-19'}});
+ assert.equal(B.alberts.pagesOn('2026-11-19'),1);
+});

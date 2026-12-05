@@ -32,8 +32,7 @@ function command(group, scope, combos, title, run, note = ''){
 }
 const sections = [
   ['1','Сегодня','today'], ['2','Заметки','notes'], ['3','Календарь','calendar'],
-  ['4','Доска дел','board'], ['5','Привычки','habits'], ['6','Итоги','stats'],
-  ['7','Чтение','read'], ['9','Фокус','board/focus'], ['0','Настройки','settings']
+  ['4','Доска дел','board'], ['6','Итоги','stats'], ['9','Фокус','board/focus'], ['0','Настройки','settings']
 ];
 sections.forEach(([n,label,path]) => command('nav', 'global', 'Digit' + n, label, () => go(path)));
 command('common','global','Slash','Поиск по приложению',() => go('search'));

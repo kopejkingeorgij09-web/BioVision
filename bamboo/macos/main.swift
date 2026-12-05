@@ -252,6 +252,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     @objc func clockDidWake(_ notification:Notification){ refreshClock() }
     func applicationDidBecomeActive(_ notification:Notification){focusSwitchArmed=true; refreshClock(); deliverFocusLeave()}
     private var attempts=0
+    private let selfTestUIHelpers = #"""
+    async function openRoute(hash) {
+      if (location.hash === hash) return;
+      const changed = new Promise(resolve => addEventListener('hashchange', resolve, {once:true}));
+      location.hash = hash;
+      await changed;
+    }
+    async function closeSheet() {
+      B.closeSheet();
+      for (let i=0; i<100 && B.sheetOpen(); i++) await new Promise(resolve => setTimeout(resolve,20));
+      if (B.sheetOpen()) throw Error('Sheet still open');
+    }
+    """#
     func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
         if let section=requestedFocus {openFocus(section)}
         if ProcessInfo.processInfo.arguments.contains("--self-test"){self.testUI()}
@@ -260,22 +273,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         attempts+=1
         web.evaluateJavaScript("!!window.B?.alberts?.book && !!B.get('h_read') && B.shad.plan.length > 0 && B.shad.plan.every(p => Number.isInteger(p.n) && p.w.date && p.h.date)"){value,error in
             if value as? Bool != true {if self.attempts<80{DispatchQueue.main.asyncAfter(deadline:.now()+0.25){self.testUI()}}else{fputs("FAIL: bundled Mac UI did not load\n",stderr);exit(1)};return}
-            self.web.evaluateJavaScript("B.emit('change');B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));location.hash='#/tasks/alberts';B.render(true);JSON.stringify({pages:B.alberts.pagesOn(B.today()),habit:B.habitDone(B.get('h_read'),B.today()),study:location.hash==='#/study/alberts'&&!!document.querySelector('.alberts-hero h2'),updates:!!B.nativeUpdates})"){value,error in
-                guard error==nil,let text=value as? String,text.contains("\"pages\":18"),text.contains("\"habit\":true"),text.contains("\"study\":true"),text.contains("\"updates\":true") else{fputs("FAIL: Mac reading/update bridge \(String(describing:value)) \(String(describing:error))\n",stderr);exit(1)}
+            let check = self.selfTestUIHelpers + "\n" + #"""
+              B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));
+              await openRoute('#/tasks/alberts');
+              const history = B.alberts.pagesOn(B.today())===18 && B.habitDone(B.get('h_read'),B.today())
+                && !!B.exportAll().docs.study_alberts && !B.views.habits && !B.views.read
+                && location.hash==='#/study/shad' && !!B.$('.is-shad h1') && !B.$('.alberts-hero');
+              const day = B.add(B.today(), -1);
+              B.saveDay(day,{notebook:'Прежняя личная запись'});
+              B.saveTask(B.newTask({id:'nativetoday',title:'Дело дня',due:B.today()}));
+              await openRoute('#/today');
+              const focus = B.$('.day-focus h2')?.textContent==='Фокус дня';
+              const nav = [...B.$('#bottom').children].map(el=>el.textContent.trim()).join('·');
+              B.acts.dayNotes({dataset:{act:'dayNotes',d:day}});
+              const note = B.$('.day-notes-editor .note-editor-input')?.textContent==='Прежняя личная запись';
+              await closeSheet();
+              B.put('t_nativetoday',null,true);
+              return history && focus && note && nav==='Сегодня·Заметки·Календарь·Доска·Ещё' && !!B.nativeUpdates;
+            """#
+            self.web.callAsyncJavaScript(check, arguments:[:], in:nil, in:.page){result in
+                guard case .success(let value) = result, value as? Bool == true else {
+                    fputs("FAIL: Mac legacy history/navigation/update bridge \(result)\n",stderr);exit(1)
+                }
                 self.testCalendarLayout()
             }
         }
     }
     private func testCalendarLayout() {
-        let checks = #"""
-        (() => {
+        let checks = selfTestUIHelpers + "\n" + #"""
           const $ = s => document.querySelector(s);
           const check = (ok, why) => { if (!ok) throw Error(why); };
           const date=B.today();
           B.calendarView.selectDate(date);
           B.put('e_meetingtest',{id:'meetingtest',type:'event',title:'Сборы',start:date,end:B.add(date,1)});
           B.put('e_caltasktest',{id:'caltasktest',type:'task',title:'Проверка календаря',start:date,end:B.add(date,1)});
-          location.hash='#/tasks/week'; B.render(true);
+          await openRoute('#/tasks/week');
           check(location.hash==='#/calendar/week' && !B.views.tasks,'legacy Tasks link redirects to Calendar');
           check(B.views.notes && $('#side a[href="#/notes"]') && $('#bottom a[href="#/notes"]') &&
             !$('#side a[href="#/tasks"]') && !$('#bottom a[href="#/tasks"]'),'Notes replaces Tasks in navigation');
@@ -304,14 +336,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           const card=$('.ac-item[data-id="keytest"] .ac-open');
           check(!!card,'keyboard test card');
           card.focus();
+          check(document.activeElement===card,'keyboard test card focus');
           const removeKey = new KeyboardEvent('keydown',{key:'Backspace',bubbles:true,cancelable:true});
           card.dispatchEvent(removeKey);
           check(removeKey.defaultPrevented && !B.get('e_keytest') && location.hash==='#/calendar/week','Backspace on focused card');
           return true;
-        })()
         """#
-        web.evaluateJavaScript(checks){ value,error in
-            guard value as? Bool == true else {fputs("FAIL: calendar layout \(String(describing:error))\n",stderr);exit(1)}
+        web.callAsyncJavaScript(checks, arguments:[:], in:nil, in:.page) { result in
+            guard case .success(let value) = result, value as? Bool == true else {
+                fputs("FAIL: calendar layout \(result)\n",stderr);exit(1)
+            }
             print("PASS: WKWebView navigation, legacy calendar link, all-day counts, expand and collapse, and sidebar")
             self.testCalendarUndo()
         }
@@ -325,8 +359,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         web.evaluateJavaScript("B.get('e_keytest')?.title === 'Проверка Delete'") { value, error in
             guard value as? Bool == true else {fputs("FAIL: calendar Command-Z \(String(describing:error))\n",stderr);exit(1)}
             print("PASS: Calendar Backspace and Command-Z through the macOS Edit menu")
-            self.web.evaluateJavaScript("B.$('.ac-toolbar [data-act=acSearch]').click();const open=B.sheetOpen();B.closeSheet();open") { value,error in
-                guard value as? Bool == true else {fputs("FAIL: calendar search \(String(describing:error))\n",stderr);exit(1)}
+            let search = self.selfTestUIHelpers + "\n" + #"""
+            B.$('.ac-toolbar [data-act=acSearch]').click();
+            if (!B.sheetOpen()) throw Error('Calendar search sheet did not open');
+            await closeSheet();
+            return true;
+            """#
+            self.web.callAsyncJavaScript(search, arguments:[:], in:nil, in:.page) { result in
+                guard case .success(let value) = result, value as? Bool == true else {
+                    fputs("FAIL: calendar search \(result)\n",stderr);exit(1)
+                }
                 self.testBoard()
             }
         }
@@ -348,7 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             guard value as? Bool == true else {fputs("FAIL: linked board \(String(describing:error))\n",stderr);exit(1)}
             DispatchQueue.main.asyncAfter(deadline:.now()+0.5){self.web.takeSnapshot(with:nil){image,error in
                 if let image=image,let tiff=image.tiffRepresentation,let bitmap=NSBitmapImageRep(data:tiff),let png=bitmap.representation(using:.png,properties:[:]){try? png.write(to:URL(fileURLWithPath:NSTemporaryDirectory()+"Zov-Lesa-macOS-preview.png"))}
-                print("PASS: native macOS WKWebView, linked board, calendar search, bundled assets, Alberts reading log, Molbio habit, update bridge")
+                print("PASS: native macOS WKWebView, linked board, calendar search, bundled assets, retired tracker history, study navigation, update bridge")
                 self.testEntryEditor()
             }}
         }

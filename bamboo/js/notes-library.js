@@ -4,6 +4,8 @@ const B = window.B;
 const types = Object.freeze(['text', 'map', 'unload']);
 const FOLDER = 'libfolder_', REMOVED = 'libfolderstatus_';
 const NOTE = 'libnote_', HIDDEN = 'libnotestatus_', TITLE = 'libnotename_', LOCATION = 'libnoteplace_';
+const DAY_FOLDER = {id:'daily-notes', name:'Записи дня', created:0};
+const DAY_FOLDER_NAME = 'libfoldername_' + DAY_FOLDER.id;
 const idOk = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const label = value => typeof value === 'string' ? value.trim() : '';
@@ -22,14 +24,23 @@ function readAll(prefix, read){
 }
 
 function folder(id, includeDeleted = false){
-  const raw = record(FOLDER, id), name = label(raw?.name);
+  const daily = id === DAY_FOLDER.id;
+  const hasDayNotes = daily && B.dailyNoteDates().length > 0;
+  const raw = record(FOLDER, id) || (hasDayNotes ? DAY_FOLDER : null);
+  if (!raw) return null;
+  const name = (daily ? label(B.get(DAY_FOLDER_NAME)?.name) : '') || label(raw.name);
   if (!name) return null;
-  const deleted = B.get(REMOVED + id)?.deleted === true;
+  const deleted = !hasDayNotes && B.get(REMOVED + id)?.deleted === true;
   return includeDeleted || !deleted ? {id, name, created:stamp(raw.created), deleted} : null;
 }
 function folders({includeDeleted = false} = {}){
-  return readAll(FOLDER, id => folder(id, includeDeleted))
-    .sort((a,b) => a.name.localeCompare(b.name, 'ru') || a.id.localeCompare(b.id));
+  const list = readAll(FOLDER, id => folder(id, includeDeleted));
+  // Old daily entries can arrive before folder metadata, including on an offline upgrade.
+  if (!record(FOLDER, DAY_FOLDER.id)){
+    const daily = folder(DAY_FOLDER.id, includeDeleted);
+    if (daily) list.push(daily);
+  }
+  return list.sort((a,b) => a.name.localeCompare(b.name, 'ru') || a.id.localeCompare(b.id));
 }
 function note(id){
   const raw = record(NOTE, id);
@@ -52,14 +63,26 @@ function createFolder(name){
   B.put(FOLDER + id, {id, name, created:Date.now()});
   return folder(id);
 }
+function saveDayFolder(){
+  if (!record(FOLDER, DAY_FOLDER.id)) B.put(FOLDER + DAY_FOLDER.id, {...DAY_FOLDER}, true);
+  if (B.get(REMOVED + DAY_FOLDER.id)?.deleted === true) B.put(REMOVED + DAY_FOLDER.id, {deleted:false}, true);
+}
+B.on('daily-note-saved', saveDayFolder);
 function renameFolder(id, name){
   const entry = folder(id), nextName = label(name);
   if (!entry || !nextName) return null;
+  if (id === DAY_FOLDER.id && nextName !== entry.name){
+    saveDayFolder();
+    // A concurrent first save only writes the default folder record, not its name override.
+    B.put(DAY_FOLDER_NAME, {name:nextName});
+    return folder(id);
+  }
   if (nextName !== entry.name) B.put(FOLDER + id, {id, name:nextName, created:entry.created});
   return folder(id);
 }
+const folderHasEntries = id => (id === DAY_FOLDER.id && B.dailyNoteDates().length > 0) || notes(id).length > 0;
 function removeFolder(id){
-  if (!folder(id) || notes(id).length) return false;
+  if (!folder(id) || folderHasEntries(id)) return false;
   // Separate marker so an offline rename cannot undo deletion. Notes moved here
   // concurrently appear without a folder and retain their original placement.
   B.put(REMOVED + id, {deleted:true});
@@ -266,7 +289,8 @@ function scheduleDumpItem(noteId, itemId, date, time = ''){
   return task;
 }
 
-B.notesLibrary = {types, folders, folder, notes, note, createFolder, renameFolder, removeFolder, restoreFolder,
+B.notesLibrary = {types, dayFolderId:DAY_FOLDER.id, folders, folder, notes, note, folderHasEntries,
+  createFolder, renameFolder, removeFolder, restoreFolder,
   createNote, renameNote, moveNote, removeNote, testFolder, setTestFolder, readText, writeText, readMap, updateMap,
   dumpItems, dumpItem, addDumpItem, writeDumpItem, removeDumpItem, scheduleDumpItem};
 })();

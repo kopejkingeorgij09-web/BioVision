@@ -5,8 +5,6 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
@@ -22,9 +20,9 @@ import java.util.List;
 import java.util.Locale;
 
 public class StudyWidget extends AppWidgetProvider {
-    static final int TODAY=0, COURSE=1, ALBERTS=2, WEEK=3, BOOKMARK=4;
-    static final Class<?>[] TYPES={ShadTodayWidget.class,ShadProgressWidget.class,AlbertsWidget.class,ShadWeekWidget.class,BookmarkWidget.class};
-    private static final String[] TITLES={"ШАД сегодня","Прогресс ШАДа","Альбертс","ШАД на неделю","Альбертс"};
+    static final int TODAY=0, COURSE=1, WEEK=2;
+    static final Class<?>[] TYPES={ShadTodayWidget.class,ShadProgressWidget.class,ShadWeekWidget.class};
+    private static final String[] TITLES={"ШАД сегодня","Прогресс ШАДа","ШАД на неделю"};
     private static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("d MMMM, EEEE",new Locale("ru"));
     private static final DateTimeFormatter SHORT=DateTimeFormatter.ofPattern("d.MM");
 
@@ -78,38 +76,6 @@ public class StudyWidget extends AppWidgetProvider {
             count=n;total=all;value=n+" / "+all;label=caption;
         }
     }
-    private static void reading(Context c,Content out,JSONObject book,LocalDate today,boolean bookmark){
-        if(book==null)return;
-        int next=book.optInt("next"),current=book.optInt("current");
-        if(next<1 || next>796)return;
-        boolean complete=book.optBoolean("complete");
-        String chapter="Глава "+book.optInt("chapter")+" · "+book.optString("title");
-        Uri uri=Uri.parse("https://kopejkingeorgij09-web.github.io/BioVision/#/reading/alberts/pdf/"+next);
-        PendingIntent read=PendingIntent.getActivity(c,0,new Intent(Intent.ACTION_VIEW,uri),PendingIntent.FLAG_IMMUTABLE);
-        JSONArray plan=book.optJSONArray("plan");JSONObject week=null;
-        String date=today.toString();
-        for(int i=0;plan!=null&&i<plan.length();i++){
-            JSONObject w=plan.optJSONObject(i);
-            if(w!=null && current<w.optInt("pageTo") && date.compareTo(plan.optJSONObject(0).optString("from"))>=0){week=w;break;}
-        }
-        out.empty="";
-        if(bookmark){
-            out.value=complete?"Прочитано":"Стр. "+next;
-            out.label=chapter;out.primary=read;out.link=complete?"Открыть книгу":"Продолжить чтение";out.footer=read;
-            return;
-        }
-        if(week!=null && !complete){
-            int n=week.optInt("pages");
-            out.progress(book.optInt("weekDone"),n,"стр. за неделю · цель до стр. "+week.optInt("pageTo"));
-        }else out.progress(book.optInt("done"),book.optInt("total"),complete?"Том 1 прочитан":"страниц в первом томе");
-        out.cards.add(new Card(chapter,complete?"Открыть книгу":"Продолжить со стр. "+next,"",read));
-        if(week!=null && !complete){
-            int remaining=Math.max(0,week.optInt("pages")-book.optInt("weekDone"));
-            out.cards.add(new Card(remaining==0?"Цель недели достигнута":"До цели недели · "+remaining+" стр.",
-                "Прочитано в томе: "+book.optInt("done")+" из "+book.optInt("total")+" стр.","",out.primary));
-        }
-        out.link="Записать страницу";out.footer=ZovWidget.open(c,"albertsLog","book",date);
-    }
     private static void shad(Context c,Content out,JSONObject data,LocalDate now,int mode){
         if(data==null || data.optInt("total")==0)return;
         LocalDate monday=now.minusDays(now.getDayOfWeek().getValue()-1);
@@ -157,32 +123,31 @@ public class StudyWidget extends AppWidgetProvider {
         return buildViews(c,mode,width,height,new WidgetPalette());
     }
     static RemoteViews buildViews(Context c,int mode,int width,int height,WidgetPalette colors){
-        boolean book=mode==ALBERTS||mode==BOOKMARK,bookmark=mode==BOOKMARK,compact=height<210;
+        boolean compact=height<210;
         LocalDate today=LocalDate.now();Content out=new Content();
-        PendingIntent track=ZovWidget.open(c,"page",book?"study/alberts":"study/shad","");
-        out.footer=track;out.primary=track;out.link=book?"План чтения":"Открыть ШАД";
+        PendingIntent track=ZovWidget.open(c,"page","study/shad","");
+        out.footer=track;out.primary=track;out.link="Открыть ШАД";
         JSONObject data=saved(c);
-        if(book)reading(c,out,data.optJSONObject("alberts"),HabitWidget.day(),bookmark);
-        else shad(c,out,data.optJSONObject("shad"),today,mode);
+        shad(c,out,data.optJSONObject("shad"),today,mode);
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.study_widget);
-        colors.icon(c,v,R.id.widget_symbol,new int[]{R.drawable.widget_ic_study,R.drawable.widget_ic_growth,R.drawable.widget_ic_book,R.drawable.widget_ic_calendar,R.drawable.widget_ic_bookmark}[mode]);
+        colors.icon(c,v,R.id.widget_symbol,new int[]{R.drawable.widget_ic_study,R.drawable.widget_ic_growth,R.drawable.widget_ic_calendar}[mode]);
         int pad=ZovWidget.dp(c,compact?10:14);v.setViewPadding(R.id.widget_root,pad,pad,pad,pad);
         v.setTextViewText(R.id.widget_title,TITLES[mode]);
         v.setTextViewTextSize(R.id.widget_title,TypedValue.COMPLEX_UNIT_SP,compact?17:21);
-        v.setTextViewText(R.id.widget_date,(book?HabitWidget.day():today).format(DATE));
-        v.setViewVisibility(R.id.widget_date,compact||bookmark?View.GONE:View.VISIBLE);
+        v.setTextViewText(R.id.widget_date,today.format(DATE));
+        v.setViewVisibility(R.id.widget_date,compact?View.GONE:View.VISIBLE);
         v.setOnClickPendingIntent(R.id.widget_header,track);
         v.setOnClickPendingIntent(R.id.widget_root,out.primary);
         v.setOnClickPendingIntent(R.id.study_metric,out.primary);
         v.setOnClickPendingIntent(R.id.widget_open,out.footer);
         v.setTextViewText(R.id.widget_open,out.link);
-        v.setViewVisibility(R.id.widget_open,height<(bookmark?160:180)?View.GONE:View.VISIBLE);
+        v.setViewVisibility(R.id.widget_open,height<180?View.GONE:View.VISIBLE);
         v.setTextViewText(R.id.study_value,out.value);v.setTextViewText(R.id.study_label,out.label);
         v.setViewVisibility(R.id.study_metric,out.value.isEmpty()||(mode==TODAY&&compact&&!out.cards.isEmpty())?View.GONE:View.VISIBLE);
         v.setViewVisibility(R.id.study_bar,out.total>0?View.VISIBLE:View.GONE);
         v.setProgressBar(R.id.study_bar,1000,out.total==0?0:(int)(out.count*1000L/out.total),false);
         v.removeAllViews(R.id.widget_rows);
-        colors.header(v,book?R.drawable.widget_book_cover:R.drawable.widget_background);
+        colors.header(v,R.drawable.widget_background);
         colors.surface(v,R.id.study_metric,METRIC,R.drawable.widget_metric);
         colors.text(v,R.id.study_value,VALUE);colors.text(v,R.id.study_label,CAPTION);
         v.setViewVisibility(R.id.study_custom_bar,View.GONE);
@@ -199,7 +164,7 @@ public class StudyWidget extends AppWidgetProvider {
             if(!layout.fits(row))break;
             v.addView(R.id.widget_rows,row);if(++shown==6)break;
         }
-        if(shown<out.cards.size() && !book)v.setTextViewText(R.id.widget_open,"Ещё "+(out.cards.size()-shown)+" · Открыть ШАД");
+        if(shown<out.cards.size())v.setTextViewText(R.id.widget_open,"Ещё "+(out.cards.size()-shown)+" · Открыть ШАД");
         boolean empty=out.cards.isEmpty()&&!out.empty.isEmpty();
         v.setViewVisibility(R.id.widget_rows,shown==0?View.GONE:View.VISIBLE);
         v.setViewVisibility(R.id.widget_empty,empty?View.VISIBLE:View.GONE);

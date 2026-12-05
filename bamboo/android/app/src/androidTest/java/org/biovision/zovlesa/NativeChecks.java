@@ -349,6 +349,14 @@ public final class NativeChecks extends Instrumentation {
             java.lang.reflect.Field field=MainActivity.class.getDeclaredField("web");field.setAccessible(true);web=(WebView)field.get(activity);
             for(int i=0;i<60;i++){if("true".equals(js("!!window.B?.shad.plan.length && !!window.B?.alberts?.book")))break;Thread.sleep(250);}
             check("true".equals(js("!!window.B?.shad.plan.length && !!window.B?.alberts?.book")),"Bundled plan not loaded");
+            check("true".equals(js("(()=>{const day=B.add(B.today(),-1);"
+                +"B.saveDay(day,{notebook:'Прежняя личная запись'});"
+                +"B.saveTask(B.newTask({id:'nativetoday',title:'Дело дня',due:B.today()}));"
+                +"location.hash='#/today';B.render(true);"
+                +"const focus=B.$('.day-focus h2')?.textContent==='Фокус дня';"
+                +"B.acts.dayNotes({dataset:{act:'dayNotes',d:day}});"
+                +"const note=B.$('.day-notes-editor .note-editor-input')?.textContent==='Прежняя личная запись';"
+                +"B.closeSheet();B.put('t_nativetoday',null,true);return focus&&note;})()")),"Updated Today did not open an existing personal diary entry");
             check("true".equals(js("(()=>{const day=B.today(), start=day+'T10:00';"
                 +"const source={id:'nativeboard',type:'task',title:'Дело из календаря',start,end:day+'T11:00'};"
                 +"B.put('e_nativeboard',source);B.calendarView.selectDate(day);location.hash='#/calendar';B.render(true);"
@@ -371,7 +379,9 @@ public final class NativeChecks extends Instrumentation {
             checkWidgetColors(c);
             js("B.put('t_nativecheck',{id:'nativecheck',title:'Native task',due:'"+date+"',remind:{at:'"+start+"'}});"
                 +"B.put('e_nativeevent',{id:'nativeevent',title:'Информатика · практика',location:'К-215 (В-86)',notes:'РТУ МИРЭА · ХББО-04-26\\n4-я пара · чётная неделя\\nКожухарь О. Ю.',start:'"+start+"',end:'"+LocalDateTime.parse(start).plusHours(1)+"',alerts:[0]});true");
-            js("B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));true");
+            check("true".equals(js("B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));"
+                +"B.alberts.pagesOn(B.today())===18 && B.habitDone(B.get('h_read'),B.today()) && !!B.exportAll().docs.study_alberts")),
+                "Reading history no longer contributes to experience or backup");
             Thread.sleep(1800);
             String schedule=c.getSharedPreferences("reminders",Context.MODE_PRIVATE).getString("schedule","");
             check(schedule.contains("nativecheck")&&schedule.contains("nativeevent"),"WebView did not schedule task and event");
@@ -426,40 +436,48 @@ public final class NativeChecks extends Instrumentation {
                 final int kind=mode;AtomicReference<View> study=new AtomicReference<>();
                 runOnMainSync(()->{View w=StudyWidget.buildViews(c,kind,320,440).apply(c,null);int width=Math.round(320*c.getResources().getDisplayMetrics().density),height=Math.round(440*c.getResources().getDisplayMetrics().density);w.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));w.layout(0,0,width,height);study.set(w);
                     try{android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);w.draw(new android.graphics.Canvas(b));try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(c.getExternalFilesDir(null),"study-"+kind+".png"))){b.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}b.recycle();}catch(Exception e){throw new RuntimeException(e);}});
-                check(visibleText(study.get()).contains((mode==StudyWidget.ALBERTS||mode==StudyWidget.BOOKMARK)?"Альбертс":"ШАД"),"Study widget title missing");
+                check(visibleText(study.get()).contains("ШАД"),"Study widget title missing");
                 check(!((TextView)study.get().findViewById(R.id.study_label)).getText().toString().isEmpty(),"Study widget snapshot not loaded");
             }
-            js("B.put('h_widgettest',{id:'widgettest',order:-100,name:'Прогулка',created:B.today()});true");
-            Thread.sleep(600);
-            String habitDate=HabitWidget.day().toString();
-            AtomicReference<View> habit=new AtomicReference<>();
-            runOnMainSync(()->habit.set(HabitWidget.buildViews(c,17,320,310).apply(c,null)));
-            check(visibleText(habit.get()).contains("Прогулка"),"Habit row missing");
-            // Invoke the actual RemoteViews action while the WebView has no foreground activity.
-            c.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            Thread.sleep(400);
-            runOnMainSync(()->((ViewGroup)habit.get().findViewById(R.id.widget_rows)).getChildAt(0).performClick());
-            Thread.sleep(350);
-            check(HabitWidget.pending(c).length()==1 && HabitWidget.pending(c).getJSONObject(0).getBoolean("checked"),"Home screen tap was not queued");
-            String token=HabitWidget.pending(c).getJSONObject(0).getString("token");
-            runOnMainSync(()->savePreview(c,HabitWidget.buildViews(c,17,320,310).apply(c,null),320,310,"habits"));
-            HabitWidget.mark(c,"widgettest",habitDate,true).send();Thread.sleep(200);
-            check(token.equals(HabitWidget.pending(c).getJSONObject(0).getString("token")),"Duplicate tap created a second change");
-            HabitWidget.mark(c,"widgettest",habitDate,false).send();Thread.sleep(200);
-            check(!HabitWidget.pending(c).getJSONObject(0).getBoolean("checked"),"Could not undo an offline mark");
-            HabitWidget.mark(c,"widgettest",habitDate,true).send();Thread.sleep(200);
-            ZovWidget.open(c,"page","habits","").send();
+            js("B.put('h_widgettest',{id:'widgettest',name:'Прогулка',created:B.today()});true");
+            String habitDate=js("B.today()").replace("\"","");
+            JSONObject queued=new JSONObject().put("id","widgettest").put("date",habitDate)
+                .put("checked",true).put("token","legacy-mark");
+            c.getSharedPreferences("widgets",Context.MODE_PRIVATE).edit()
+                .putString("habitQueue",new JSONObject().put(habitDate+"/widgettest",queued).toString()).commit();
+            check(HabitWidget.pending(c).length()==1,"Upgrade fixture needs a queued habit mark");
+            for(RetiredTrackerWidget provider:new RetiredTrackerWidget[]{new HabitWidget(),new AlbertsWidget(),new BookmarkWidget()}){
+                android.content.ComponentName component = new android.content.ComponentName(c,provider.getClass());
+                check(WidgetKind.find(component,c.getPackageName())==null,"Retired widget still offered in preferences");
+                check(AppWidgetManager.getInstance(c).getInstalledProviders().stream().noneMatch(info->component.equals(info.provider)),
+                    "Retired widget still offered on the home screen");
+                AtomicReference<View> retiredView=new AtomicReference<>();
+                runOnMainSync(()->retiredView.set(provider.views(c).apply(c,null)));
+                check(visibleText(retiredView.get()).trim().equals("Открыть Зов леса"),"Retired widget still shows tracker data");
+                js("location.hash='#/notes';B.render(true);true");
+                runOnMainSync(()->retiredView.get().performClick());
+                for(int i=0;i<30 && !"true".equals(js("location.hash==='#/"+provider.destination()+"'"));i++)Thread.sleep(100);
+                check("true".equals(js("location.hash==='#/"+provider.destination()+"'")),"Retired widget shortcut did not open the app");
+            }
             for(int i=0;i<60 && HabitWidget.pending(c).length()>0;i++)Thread.sleep(100);
-            check(HabitWidget.pending(c).length()==0,"Habit changes not acknowledged");
-            check("true".equals(js("!!B.day(B.today()).h.widgettest && !!JSON.parse(localStorage.getItem('bamboo-docs'))['d_'+B.today()].h.widgettest && location.hash==='#/habits'")),"Widget mark not persisted by normal diary");
+            check(HabitWidget.pending(c).length()==0,"Legacy habit mark not acknowledged");
+            check("true".equals(js("!!B.day(B.today()).h.widgettest && !!JSON.parse(localStorage.getItem('bamboo-docs'))['d_'+B.today()].h.widgettest")),
+                "Legacy widget mark not persisted by the diary");
+            ZovWidget.open(c,"page","habits","").send();
+            for(int i=0;i<30 && !"true".equals(js("location.hash==='#/today'"));i++)Thread.sleep(100);
+            check("true".equals(js("location.hash==='#/today'")),"Legacy habits shortcut did not open Today");
             ZovWidget.open(c,"albertsLog","book",habitDate).send();
-            for(int i=0;i<30 && !"true".equals(js("!!document.querySelector('#albertsPage')"));i++)Thread.sleep(100);
-            check("true".equals(js("location.hash==='#/study/alberts'&&!!B.$('#albertsPage')")),"Widget could not open the reading log");
-            js("B.closeSheet();true");
+            for(int i=0;i<30 && !"true".equals(js("location.hash==='#/study/shad'"));i++)Thread.sleep(100);
+            check("true".equals(js("location.hash==='#/study/shad' && !B.$('#albertsPage')")),"Legacy reading shortcut did not open study");
             ZovWidget.open(c,"task","nativecheck",date).send();
             for(int i=0;i<30 && !"true".equals(js("!!B.$('.sheet .tw[data-tid=nativecheck]')"));i++)Thread.sleep(100);
             check("true".equals(js("location.hash==='#/today'&&!!B.$('.sheet .tw[data-tid=nativecheck]')")),"Reminder could not open a task from Today");
-            check("true".equals(js("!!B.$('#bottom a[href=\"#/notes\"]')&&!B.$('#bottom a[href=\"#/tasks\"]')")),"Notes did not replace Tasks in bottom navigation");
+            check("true".equals(js("(()=>{const nav=B.$('#bottom'),style=getComputedStyle(nav);"
+                +"const widths=[...nav.children].map(el=>el.getBoundingClientRect().width);"
+                +"const available=nav.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);"
+                +"return [...nav.children].map(el=>el.textContent.trim()).join('·')==='Сегодня·Заметки·Календарь·Доска·Ещё'"
+                +"&& widths.every(width=>Math.abs(width-available/5)<1);})()")),
+                "Bottom navigation must fill five equally sized slots");
             check(c.getPackageManager().getApplicationIcon(c.getPackageName()) instanceof android.graphics.drawable.AdaptiveIconDrawable,"Launcher icon is not adaptive");
             java.io.File installed=new java.io.File(c.getApplicationInfo().sourceDir);
             AppUpdater.validate(activity,installed,AppUpdater.hash(installed),c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionCode);

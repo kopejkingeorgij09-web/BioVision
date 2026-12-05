@@ -176,7 +176,7 @@ public final class MainActivity extends Activity {
                     ZovWidget.replace(this, packet.getJSONArray("items"));
                     FocusWidget.save(this,packet.optJSONObject("focus"));
                     StudyWidget.replace(this,packet.optJSONObject("study"));
-                    HabitWidget.replace(this,packet.optJSONObject("habits"),packet.optJSONArray("habitAcks"));
+                    HabitWidget.acknowledge(this,packet.optJSONArray("habitAcks"));
                     ZovWidget.refresh(this);
                     break;
                 case "groveSnapshot":
@@ -193,10 +193,7 @@ public final class MainActivity extends Activity {
                 case "pinAgenda": ZovWidget.pin(this, true); break;
                 case "pinShadToday": StudyWidget.pin(this,ShadTodayWidget.class); break;
                 case "pinShadProgress": StudyWidget.pin(this,ShadProgressWidget.class); break;
-                case "pinHabits": StudyWidget.pin(this,HabitWidget.class); break;
                 case "pinShadWeek": StudyWidget.pin(this,ShadWeekWidget.class); break;
-                case "pinBookmark": StudyWidget.pin(this,BookmarkWidget.class); break;
-                case "pinAlberts": StudyWidget.pin(this,AlbertsWidget.class); break;
                 case "clear":
                     ZovWidget.clear(this);
                     ReminderScheduler.replace(this, new org.json.JSONArray());

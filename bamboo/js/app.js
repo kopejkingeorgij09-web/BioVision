@@ -2,12 +2,11 @@
 (function(){
 const {esc, icon} = B;
 const NAV = [
-  ['today', 'Сегодня', 'today'], ['notes', 'Заметки', 'note'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['habits', 'Привычки', 'habit'], ['sport', 'Тренировки', 'run'], ['stats', 'Итоги', 'chart'],
-  ['read', 'Чтение', 'book'],
+  ['today', 'Сегодня', 'today'], ['notes', 'Заметки', 'note'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['sport', 'Тренировки', 'run'], ['stats', 'Итоги', 'chart'],
   ['search', 'Поиск', 'search'], ['settings', 'Настройки', 'gear']
 ];
 const FOOT = ['search', 'settings'];
-const BOTTOM = ['today', 'notes', 'calendar', 'board', 'habits'];
+const BOTTOM = ['today', 'notes', 'calendar', 'board'];
 const editing = 'input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]';
 
 /* ---------- тема ---------- */
@@ -61,12 +60,15 @@ function route(){
   const [page, tab, subtab] = h;
   let target;
   if (page === 'tasks'){
-    if (['shad', 'plan', 'alberts'].includes(tab)) target = ['study', tab === 'plan' ? 'shad' : tab];
+    if (['shad', 'plan', 'alberts'].includes(tab)) target = ['study', 'shad'];
     else {
       const mode = tab === 'calendar' ? subtab : tab;
       target = ['calendar', ...(['day', 'week', 'month', 'year'].includes(mode) ? [mode] : [])];
     }
-  } else if (['forest', 'bamboo'].includes(page)) target = ['board', 'focus', 'studio'];
+  } else if (page === 'habits') target = ['today'];
+  else if (page === 'read') target = ['notes'];
+  else if (page === 'study' && tab === 'alberts') target = ['study', 'shad'];
+  else if (['forest', 'bamboo'].includes(page)) target = ['board', 'focus', 'studio'];
   else if (['cal', 'journal', 'think'].includes(page)) target = [page === 'cal' ? 'calendar' : 'today'];
   if (target){
     h = target;
@@ -134,7 +136,7 @@ function shell(r){
       <span class="sync ${B.sync.mode}"><i></i>${esc(B.sync.text)}</span>
     </div>`;
   document.getElementById('bottom').innerHTML = sections.map(([k, l, ic]) => `<a class="bn ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')
-    + `<button class="bn ${more ? 'on' : ''}" data-act="more">${icon('more')}<span>${more ? (NAV.find(x => x[0] === r.v) || [0, 'Ещё'])[1] : 'Ещё'}</span></button>`;
+    + `<button class="bn ${more ? 'on' : ''}" data-act="more">${icon('more')}<span>Ещё</span></button>`;
   const tb = document.getElementById('topbar');
   tb.querySelector('.tb-lvl').innerHTML = `<b>${c.level}</b><small>ур.</small>`;
   tb.querySelector('.tb-sync').className = 'tb-sync sync ' + B.sync.mode;
@@ -173,16 +175,15 @@ B.views.settings = {
           <section class="card">
             <h2>${icon('star')}Цели</h2>
             <div class="ed-grid">
-              <label>Чтение, мин в день<input type="number" min="5" max="600" value="${cfg.readGoal}" data-in="cfgNum" data-k="readGoal"></label>
               <label>Тренировок в неделю<input type="number" min="1" max="14" value="${cfg.sportGoal}" data-in="cfgNum" data-k="sportGoal"></label>
             </div>
-            <p class="hint">Цель по минутам относится к обычному чтению. «Молбио» отмечается по продвижению в Альбертсе. Отсчёт опыта идёт с ${B.fmt(cfg.start)}.</p>
+            <p class="hint">Отсчёт опыта идёт с ${B.fmt(cfg.start)}.</p>
           </section>
         </div>
         <div class="col">
           <section class="card">
             <h2>${icon('copy')}Резервная копия</h2>
-            <p class="muted">Задачи, доска дел, привычки, книги, тренировки, стадии и назначенные даты ШАД.</p>
+            <p class="muted">Копия всех записей, включая историю, заметки и назначенные даты ШАДа.</p>
             <div class="row"><button class="btn" data-act="export">Скачать копию</button><label class="btn ghost">Загрузить из файла<input type="file" accept="application/json,.json" data-in="import" hidden></label></div>
           </section>
           <section class="card">
@@ -204,7 +205,6 @@ B.inputs.cfgNum = (el, e) => {
   if (e.type !== 'change') return;
   const v = +el.value; if (!v) return;
   B.setCfg({[el.dataset.k]: v});
-  if (el.dataset.k === 'readGoal'){ const h = B.get('h_read'); if (h && h.auto === 'read') B.put('h_read', Object.assign({}, h, {min: v})); }
   if (el.dataset.k === 'sportGoal'){ const h = B.get('h_sport'); if (h) B.put('h_sport', Object.assign({}, h, {target: v})); }
 };
 B.acts.login = async () => {

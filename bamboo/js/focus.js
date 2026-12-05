@@ -855,6 +855,7 @@ B.acts.focusPlan=()=>{
 };
 B.acts.focusStartCard=async el=>{
   const id=el.dataset.id, fromPicker=!!el.closest?.('.fr-plan-group');
+  const openStudio=fromPicker || el.dataset.open==='studio';
   let card=activeCards().find(c=>c.id===id);
   if(!card){B.toast('Дело уже выбыло из плана на сегодня');return;}
   const head=current(), s=head?.timer;
@@ -872,7 +873,8 @@ B.acts.focusStartCard=async el=>{
   void unlock();
   set('card',id);
   append('start',card);
-  if(fromPicker){B.closeSheet();location.hash='#/board/focus/studio';}
+  if(fromPicker)B.closeSheet();
+  if(openStudio)location.hash='#/board/focus/studio';
 };
 B.acts.focusMixSheet=()=>{
   const mixes=B.list('focusmix_').filter(m=>m?.name);

@@ -87,17 +87,12 @@ B.acts.plFull = () => { B.plWide = !B.plWide; try { localStorage.setItem(LS_FULL
 
 B.views.study = {
   title: 'Учебные планы',
-  render(arg){
-    const alberts = arg === 'alberts';
-    return `<div class="page planner ${alberts ? 'is-alberts' : 'is-shad'}">
-      <header class="pl-h"><h1>${alberts ? 'Трек Альбертса' : 'План ШАДа'}</h1>
-        <nav class="row wrap" aria-label="Учебные планы">
-          <a class="btn ${alberts ? '' : 'primary'}" href="#/study/shad" ${alberts ? '' : 'aria-current="page"'}>ШАД</a>
-          <a class="btn ${alberts ? 'primary' : ''}" href="#/study/alberts" ${alberts ? 'aria-current="page"' : ''}>Альбертс</a>
-          ${alberts ? '' : '<button type="button" class="btn" data-act="openWeekPool">Расставить по дням</button>'}
-        </nav>
+  render(){
+    return `<div class="page planner is-shad">
+      <header class="pl-h"><h1>План ШАДа</h1>
+        <button type="button" class="btn" data-act="openWeekPool">Расставить по дням</button>
       </header>
-      ${alberts ? B.alberts.view() : B.shadPlanView()}
+      ${B.shadPlanView()}
     </div>`;
   }
 };

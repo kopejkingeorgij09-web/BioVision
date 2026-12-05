@@ -138,6 +138,32 @@ test('board selection starts one linked work interval and rechecks the target wh
   assert.equal(cards[1].lane,'active');
 });
 
+test('Today starts the chosen occurrence directly on the grove and cancellation keeps the live session',async()=>{
+  const {B,page}=studio();
+  const cards=[{id:'event:series:2026-11-25',title:'Дело',lane:'plan'},{id:'event:series:2026-11-26',title:'Дело',lane:'plan'}];
+  B.boardData.all=()=>cards;
+  B.boardData.move=(card,lane)=>{card.lane=lane;};
+  const open=id=>B.acts.focusStartCard({dataset:{id,open:'studio'}});
+  page.location.hash='#/today';
+  await open(cards[1].id);
+  assert.equal(page.location.hash,'#/board/focus/studio');
+  const first=B.focus.current();
+  assert.equal(first.timer.card,cards[1].id);
+  page.location.hash='#/today';
+  await open(cards[1].id);
+  assert.equal(B.focus.current(),first);
+  assert.equal(page.location.hash,'#/board/focus/studio');
+  page.location.hash='#/today';
+  B.confirm=async()=>false;
+  await open(cards[0].id);
+  assert.equal(page.location.hash,'#/today');
+  assert.equal(B.focus.current(),first);
+  B.confirm=async()=>true;
+  await open(cards[0].id);
+  assert.equal(page.location.hash,'#/board/focus/studio');
+  assert.equal(B.focus.current().timer.card,cards[0].id);
+});
+
 test('history attributes actual work across pauses, switches, restarts and deadlines to individual cards',()=>{
   const {B,advance}=studio(), focus=B.focus;
   const a={id:'event:e:2026-11-26',lane:'active',title:'Урок'};

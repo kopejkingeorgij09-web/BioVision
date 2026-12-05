@@ -59,8 +59,11 @@
     if (pendingOpen.show()) { pendingOpen = null; clearTimeout(openTimer); }
   }
   B.on('change', tryPending);
-  const legacyPages = {'tasks/week':'calendar/week', 'tasks/calendar':'calendar', 'tasks/shad':'study/shad', 'tasks/alberts':'study/alberts'};
-  const destinations = {habit:'#/habits', albertsLog:'#/study/alberts', event:'#/calendar', shad:'#/study/shad', task:'#/today'};
+  const legacyPages = {
+    'tasks/week':'calendar/week', 'tasks/calendar':'calendar', 'tasks/shad':'study/shad',
+    'tasks/alberts':'study/shad', 'study/alberts':'study/shad', habits:'today', read:'notes'
+  };
+  const destinations = {habit:'#/today', albertsLog:'#/study/shad', event:'#/calendar', shad:'#/study/shad', task:'#/today'};
   function open({kind, id, date}){
     const hash = kind === 'page' ? '#/' + (legacyPages[id] || id) : destinations[kind] || '#/today';
     const show = () => {
@@ -71,19 +74,7 @@
         }
         return true;
       }
-      if (kind === 'albertsLog'){
-        if (!B.alberts?.book) return false;
-        B.acts.albertsLog({dataset:{d:B.today()}}); return true;
-      }
-      if (kind === 'habit'){
-        const h=B.get('h_'+id);
-        if (!h || h.arch) return false;
-        const actions={molbio:'albertsLog',read:'readDay',sport:'sportDay',cards:'hcDay'};
-        const act=actions[h.auto];
-        if (act === 'albertsLog' && !B.alberts?.book) return false;
-        if (act) B.acts[act]({dataset:{d:B.today(),id}});
-        return true;
-      }
+      if (kind === 'habit' || kind === 'albertsLog') return true;
       if (kind === 'shad') { if (!B.shad.plan.some(p=>p.n===+id)) return false; B.acts.shadOpen({dataset:{n:id}}); return true; }
       if (kind === 'event') return B.calendarView.openReminder(id, date);
       const t = B.task(id);
@@ -124,8 +115,7 @@
       <p class="hint">Для проверки закрой приложение и дождись уведомления.</p>
       <h2>Виджеты рабочего стола</h2>
       <button class="btn" type="button" data-act="androidWidgetColors">Цвета размещённых виджетов</button>
-      <div class="row wrap"><button class="btn" data-act="androidPinForest">Лес фокуса</button><button class="btn" data-act="androidPinMonth">Календарь на месяц</button><button class="btn" data-act="androidPinToday">Дела на сегодня</button><button class="btn" data-act="androidPinAgenda">Ближайшие события</button><button class="btn" data-act="androidPinShadToday">ШАД сегодня</button><button class="btn" data-act="androidPinShadProgress">Прогресс ШАДа</button><button class="btn" data-act="androidPinShadWeek">ШАД на неделю</button><button class="btn" data-act="androidPinAlberts">Альбертс</button><button class="btn" data-act="androidPinBookmark">Закладка Альбертса</button><button class="btn" data-act="androidPinHabits">Привычки</button></div>
-      <p class="hint">Обычные привычки отмечаются на рабочем столе. Чтение и тренировки открывают форму записи. Отметки без сети сохраняются и появляются в привычках при открытии приложения.</p>
+      <div class="row wrap"><button class="btn" data-act="androidPinForest">Лес фокуса</button><button class="btn" data-act="androidPinMonth">Календарь на месяц</button><button class="btn" data-act="androidPinToday">Дела на сегодня</button><button class="btn" data-act="androidPinAgenda">Ближайшие события</button><button class="btn" data-act="androidPinShadToday">ШАД сегодня</button><button class="btn" data-act="androidPinShadProgress">Прогресс ШАДа</button><button class="btn" data-act="androidPinShadWeek">ШАД на неделю</button></div>
     </section>`;
   }
 
@@ -141,10 +131,7 @@
   B.acts.androidPinAgenda = () => send('pinAgenda');
   B.acts.androidPinShadToday = () => send('pinShadToday');
   B.acts.androidPinShadProgress = () => send('pinShadProgress');
-  B.acts.androidPinHabits = () => send('pinHabits');
   B.acts.androidPinShadWeek = () => send('pinShadWeek');
-  B.acts.androidPinBookmark = () => send('pinBookmark');
-  B.acts.androidPinAlberts = () => send('pinAlberts');
   B.acts.androidClearPrivate = () => send('clear');
   B.on('change', queue);
   document.addEventListener('visibilitychange', () => document.hidden ? sync() : refresh());

@@ -78,7 +78,6 @@
   position:fixed;top:0;left:0;z-index:26;pointer-events:none;max-width:35vw;white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis;padding:4px 9px;border-radius:7px;background:var(--accent);color:var(--accent-ink);font-size:12px;
 }
-.bd-nav { grid-template-columns:repeat(6,minmax(0,1fr)) }
 .bd-nav .bn span { max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 @media(max-width:830px) {
   .bd-grid { grid-template-columns:1fr;gap:11px }
@@ -98,7 +97,7 @@
 }
 
 .bd-tabs {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;width:fit-content}
-.bd-tabs a {padding:8px 17px;text-decoration:none;color:var(--ink-2);border-radius:8px}
+.bd-tabs a {display:inline-flex;align-items:center;min-height:44px;padding:8px 17px;text-decoration:none;color:var(--ink-2);border-radius:8px}
 .bd-tabs .on {background:var(--sheet);color:var(--accent);box-shadow:var(--shadow)}
 
 .bd-check {display:grid;place-items:center;flex:none;width:24px;height:24px;margin:3px 4px 0 0;padding:0;border:1.5px solid var(--rule-2);border-radius:8px;background:var(--sheet);color:transparent;cursor:pointer}

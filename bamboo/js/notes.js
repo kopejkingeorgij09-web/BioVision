@@ -11,6 +11,7 @@
   const url = id => '#/notes' + (id ? '/' + encodeURIComponent(id) : '');
   const go = id => { location.hash = url(id); };
   const kindLabel = type => kinds[type]?.name || '';
+  const dayLabel = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'long', year:'numeric'});
 
   function folderList(folders, active) {
     return folders.map(folder => `<a class="notes-folder${folder.id === active ? ' is-active' : ''}" href="${url(folder.id)}"${folder.id === active ? ' aria-current="page"' : ''}>${icon('book')}<span>${esc(folder.name)}</span>${folder.id === library.testFolder()?.id ? `<span class="notes-test-mark" title="Папка тестирования" aria-label="Папка тестирования">${icon('list')}</span>` : ''}</a>`).join('');
@@ -29,9 +30,17 @@
     </button>`;
   }
 
+  function dailyRows(folder) {
+    if (folder?.id !== library.dayFolderId) return '';
+    return B.dailyNoteDates().map(date => `<button type="button" class="notes-row" data-act="dayNotes" data-d="${date}" aria-haspopup="dialog">
+      <span class="notes-type-icon">${icon('cal')}</span><span><b>${dayLabel.format(B.parse(date))}</b></span>${icon('right')}
+    </button>`).join('');
+  }
+
   function folderPage(folder, recovered) {
     const notes = library.notes(folder?.id ?? null);
     const isTesting = !!folder && library.testFolder()?.id === folder.id;
+    const rows = (isTesting ? journalRow() : '') + dailyRows(folder) + noteRows(notes);
     return `<section class="notes-folder-content" aria-labelledby="notes-folder-title">
       <div class="notes-folder-header">
         <h2 id="notes-folder-title">${esc(recovered ? 'Без папки' : folder.name)}</h2>
@@ -40,7 +49,7 @@
           <button type="button" class="icon-btn" data-act="notesFolderActions" data-id="${esc(folder.id)}" aria-label="Действия папки">${icon('dots')}</button>
         </div>` : ''}
       </div>
-      ${notes.length || isTesting ? `<div class="notes-rows">${isTesting ? journalRow() : ''}${noteRows(notes)}</div>` : '<p class="empty notes-empty">Здесь пока нет заметок.</p>'}
+      ${rows ? `<div class="notes-rows">${rows}</div>` : '<p class="empty notes-empty">Здесь пока нет заметок.</p>'}
     </section>`;
   }
 
@@ -256,7 +265,7 @@
     B.sheet(`<div class="notes-dialog"><h2>${esc(folder.name)}</h2><div class="notes-choice-list">
       <button type="button" class="btn" data-act="notesRenameFolder" data-id="${id}">Переименовать</button>
       ${library.testFolder()?.id === folder.id ? '' : `<button type="button" class="btn" data-act="notesSetTestFolder" data-id="${id}">Выбрать для тестирования</button>`}
-      ${library.notes(folder.id).length ? '' : `<button type="button" class="btn danger ghost" data-act="notesRemoveFolder" data-id="${id}">Удалить пустую папку</button>`}
+      ${library.folderHasEntries(folder.id) ? '' : `<button type="button" class="btn danger ghost" data-act="notesRemoveFolder" data-id="${id}">Удалить пустую папку</button>`}
     </div></div>`);
   };
   B.acts.notesRenameFolder = el => {

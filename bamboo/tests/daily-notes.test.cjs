@@ -44,6 +44,25 @@ test('personal notes retain literal legacy text and the time of the first write 
   assert.equal(B.day(date).notebook, text);
 });
 
+test('daily history joins legacy and current dates once, excluding empty and testing entries', () => {
+  const B = client(), today = B.today();
+  const legacy = B.add(today, -1), testing = B.add(today, -2), blank = B.add(today, -3);
+  B.editDay(legacy, day => { day.notebook = 'Запись из прошлого'; });
+  B.editDay(blank, day => { day.notebook = '  '; });
+  B.writeDailyNote(today, {base:B.dailyNote(today)}, {text:'Сегодня',html:'<h3>Сегодня</h3>'});
+  B.writeTestNote(testing, {base:B.testNote(testing)}, 'Только журнал тестирования');
+  assert.deepEqual([...B.dailyNoteDates()], [today, legacy]);
+
+  B.writeDailyNote(legacy, {base:B.dailyNote(legacy)}, 'Прежняя запись с правкой');
+  assert.deepEqual([...B.dailyNoteDates()], [today, legacy]);
+  assert.ok(B.reviewDone(legacy));
+  B.writeDailyNote(legacy, {base:B.dailyNote(legacy)}, '');
+  assert.deepEqual([...B.dailyNoteDates()], [today]);
+  assert.equal(B.day(legacy).notebook, 'Запись из прошлого');
+  assert.equal(B.dailyNote(legacy).text, '');
+  assert.deepEqual([...B.testNoteDates()], [testing]);
+});
+
 test('testing history is separate by date and from the personal notes persisted on the same day', () => {
   const storage = new Map(), B = client(storage), today = B.today(), yesterday = B.add(today, -1);
   B.writeDailyNote(yesterday, {base:B.dailyNote(yesterday)}, 'Личное');

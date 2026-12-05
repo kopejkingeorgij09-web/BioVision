@@ -104,7 +104,7 @@ function render(){
       ${tab==='live'?`<p>Сегодня · ${B.fmtW(today)}</p>`:''}</div>
       ${tab==='live'?`<div class="bd-actions"><a class="btn" href="#/calendar">${icon('cal')} К календарю</a>
       <button class="btn primary" data-act="boardAdd" data-lane="plan">${icon('plus')} Новое дело</button></div>`:''}</header>`}
-    <nav class="toggle bd-tabs" aria-label="Доска">${[['live','Дела'],['history','История'],['focus','Фокус']].map(([id,title])=>
+    <nav class="toggle bd-tabs" aria-label="Доска">${[['live','Дела'],['focus','Фокус'],['history','История']].map(([id,title])=>
       `<a href="#/board${id==='live'?'':'/'+id}" class="${tab===id?'on':''}" ${tab===id?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
     ${tab==='focus' ? B.focus.render() : tab==='history' ? historyView() : `${B.focus.boardSession()}<div class="bd-grid">${columns.map(c=>{
       const items=cards.filter(item=>item.lane===c.id);

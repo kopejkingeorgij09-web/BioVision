@@ -1,0 +1,39 @@
+name: Publish Polya 1.1.2 Windows installer
+on:
+  push:
+    branches: ['release/polya-windows-1.1.2']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: notes
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install NSIS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nsis
+      - name: Build Polya Student for Windows x64
+        run: |
+          export NOTES_VENDOR_CACHE="$RUNNER_TEMP/polya-vendor"
+          mkdir -p "$NOTES_VENDOR_CACHE"
+          bash notes/windows/build-windows.sh notes "$RUNNER_TEMP/polya-windows"
+          payload="$RUNNER_TEMP/polya-windows/PolyaStudent/resources/app"
+          test "$(node -p 'require(process.argv[1]).version' "$payload/package.json")" = '1.1.2'
+          grep -q 'data-edition="student"' "$payload/Web/index.html"
+          test ! -d "$payload/Web/vendor/python"
+          cmp "$payload/Web/js/update.js" notes/js/update.js
+          sha256sum "$RUNNER_TEMP/polya-windows/Polya-Student-Windows-x64-1.1.2.exe"
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view polya-v1.1.2 --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = 'true'
+          gh release upload polya-v1.1.2 --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP/polya-windows/Polya-Student-Windows-x64-1.1.2.exe"

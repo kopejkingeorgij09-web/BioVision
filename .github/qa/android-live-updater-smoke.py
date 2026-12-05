@@ -54,7 +54,7 @@ def nodes(labels, editor=False, content_only=False):
     return sorted(result, key=lambda point: point[1])
 
 
-def wait_for(*labels, timeout=35, scroll=False, editor=False, content_only=False):
+def wait_for(*labels, timeout=35, scroll=False, editor=False, content_only=False, last=False):
     deadline = time.monotonic() + timeout
     tries = 0
     while time.monotonic() < deadline:
@@ -63,7 +63,7 @@ def wait_for(*labels, timeout=35, scroll=False, editor=False, content_only=False
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             visible = []
         if visible:
-            return visible[0]
+            return visible[-1 if last else 0]
         if scroll:
             screen = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
             width, height = map(int, screen[-1])
@@ -126,7 +126,7 @@ wait_for("Обновление приложения", scroll=True)
 wait_for("Проверить обновления", scroll=True, content_only=True)
 capture("before-check")
 tap("Проверить обновления", scroll=True, content_only=True)
-wait_for("Доступна версия " + args.expected_version)
+wait_for("Доступна версия " + args.expected_version, scroll=True)
 capture("offered-update")
 step("Downloading through the app and confirming the Android system installer")
 tap("Скачать и установить", scroll=True, content_only=True)
@@ -136,8 +136,13 @@ while version() != expected:
     if time.monotonic() > deadline:
         raise RuntimeError("The Android system installer did not activate the offered version")
     time.sleep(1)
-step("Opening the upgraded app and verifying the original note")
-adb("shell", "am", "start", "-W", "-n", package + "/.MainActivity")
-tap("Заметки", "Заметки, есть запись за сегодня")
+step("Opening the upgraded app from the Android confirmation screen")
+wait_for("App installed.", "Приложение установлено.")
+capture("system-installed")
+tap("Open", "Открыть")
+tap("Сегодня", last=True)
+step("Verifying the original note in the updated app")
+tap("Заметки", "Заметки, есть запись за сегодня", content_only=True)
 wait_for(marker)
+capture("preserved-note")
 step(f"Verified the live Settings updater from {starting} to {expected}, including system confirmation and the original note")

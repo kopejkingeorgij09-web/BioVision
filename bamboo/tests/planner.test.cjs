@@ -514,8 +514,9 @@ test('ICS import opens the shared calendar choices with the inbox selected', () 
   assert.doesNotMatch(options,/Архив/);
 });
 
-function linkedPlanner() {
+function linkedPlanner({hidden} = {}) {
   const {B,page}=planner();
+  if (hidden) page.localStorage.setItem('bamboo-calendar',JSON.stringify({hidden}));
   Object.assign(page,{TextEncoder,URLSearchParams});
   page.document.querySelector=()=>null;
   for (const name of ['calendar-data','calendar','board-data','board','focus'])
@@ -578,6 +579,36 @@ test('Today combines timetable sources by occurrence and preserves tasks without
   B.calData.toggle({...B.get('e_night'),on:date});
   assert.equal(B.calData.done({...B.get('e_night'),on:date}),true);
   assert.equal(B.calData.done({...B.get('e_night'),on:yesterday}),false);
+});
+
+test('Today keeps hidden calendar events out of the timeline while their time remains occupied',()=>{
+  const {B,page}=linkedPlanner({hidden:['private']});
+  vm.runInContext(fs.readFileSync('bamboo/js/day-plan.js','utf8'),page);
+  const date=B.today();
+  B.put('p_private',{id:'private',name:'Скрытый календарь'});
+  B.put('e_hidden',{id:'hidden',title:'Закрытая встреча',proj:'private',start:date+'T21:00',end:date+'T21:40'});
+  B.saveTask(B.newTask({id:'mine',title:'Обычное дело',proj:'private',due:date}));
+  const html=B.views.today.render();
+  assert.doesNotMatch(html,/Закрытая встреча/);
+  assert.match(html,/data-agenda-key="task:mine:/);
+  assert.match(html,/Свободно 50 мин/);
+  assert.match(html,/value="22:30" data-in="todayPlanningEnd"/);
+});
+
+test('Today shows tasks scheduled from brain dump once, with and without a time',()=>{
+  const {B,page}=linkedPlanner();
+  vm.runInContext(fs.readFileSync('bamboo/js/notes-library.js','utf8'),page);
+  const date=B.today(), library=B.notesLibrary;
+  const note=library.createNote({type:'unload',title:'Разгрузить префронтальную кору'});
+  const timed=library.addDumpItem(note.id,'Задача со временем');
+  const untimed=library.addDumpItem(note.id,'Задача без времени');
+  const timedTask=library.scheduleDumpItem(note.id,timed.id,date,'09:30');
+  const untimedTask=library.scheduleDumpItem(note.id,untimed.id,date);
+  const html=B.views.today.render();
+  const keys=[...html.matchAll(/data-agenda-key="([^"]+)"/g)].map(match=>match[1]);
+  assert.deepEqual(keys,[`task:${timedTask.id}:${date}`,`task:${untimedTask.id}:${date}`]);
+  assert.match(html,/<time>09:30<\/time>/);
+  assert.match(html,/Без времени \(1\)/);
 });
 
 test('Today updates its weekly invitation at Sunday evening and civil midnight without a full render',()=>{

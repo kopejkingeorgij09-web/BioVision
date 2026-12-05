@@ -276,7 +276,7 @@ function dayEntries(date){
 function agendaRow(date,day,e,next,selectable){
   const timed = e.start.includes('T'), featured = next === e;
   const task = e.kind === 'task' ? B.task(e.id) : null;
-  const link = e.kind === 'phagi' ? B.phagiTask(e.id) : e.link;
+  const link = e.kind === 'phagi' ? B.phagiTask(e.id,date) : e.link;
   const detail = e.kind === 'shad' ? [e.part==='hw' ? 'ДЗ' : 'Вебинар',e.course].filter(Boolean).join(' · ')
     : task ? [B.proj(task.proj)?.name,(day.when || {})[e.id]].filter(Boolean).join(' · ') : e.location;
   const title = e.title || 'Без названия', tag = link ? 'a' : 'button';

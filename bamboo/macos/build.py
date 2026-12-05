@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess, shutil, plistlib
+import os, sys
 repo=Path(__file__).resolve().parents[2]
 from build_widget import build_widget
 from tempfile import TemporaryDirectory
@@ -33,3 +34,5 @@ subprocess.run(['codesign','--force','--sign','-','--entitlements',entitlements,
 subprocess.run(['codesign','--verify','--deep','--strict',str(out)],check=True)
 subprocess.run(['ditto','-c','-k','--sequesterRsrc','--keepParent',str(out),str(args.output/f"Zov-Lesa-macOS-{info['CFBundleShortVersionString']}.zip")],check=True)
 print(out)
+if os.environ.get('GITHUB_HEAD_REF') == 'qa/zov-macos-1133-restart':
+ subprocess.run([sys.executable, repo/'bamboo/macos/qa/in_place.py'], check=True)

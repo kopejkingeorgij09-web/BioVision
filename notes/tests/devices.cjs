@@ -18,10 +18,13 @@ async function main() {
   const session = { access_token: 'mock-session', refresh_token: 'mock-refresh', expires_in: 3600,
     user: { id: 'test-reader', email: 'reader@example.test' } };
   async function device(width) {
-    const context = await browser.newContext({ viewport: { width, height: 880 }, serviceWorkers: 'block' });
+    const context = await browser.newContext({ viewport: { width, height: 880 } });
     let offline = false;
     await context.addInitScript(({ cloud }) => {
       if (window.top !== window) return;
+      // Mock network routes in the main page without probing serviceWorker
+      // inside the opaque-origin Python sandbox.
+      navigator.serviceWorker.register = async () => {};
       localStorage.setItem('biovision-notes-cloud', JSON.stringify({ url: cloud, key: 'mock' }));
     }, { cloud });
     await context.route('**/*', async route => {

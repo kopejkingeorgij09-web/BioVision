@@ -15,13 +15,9 @@ enum WidgetKind {
     FOREST("Лес фокуса",ForestWidget.class,0,208,CARD,STATUS,DETAIL,CLOCK,PAUSED_CLOCK,ARROW,REFRESH,REFRESH_BG,
         SKY,CLOUDS,STAR,SUN,RIDGE,GRASS,TREES,SHADE),
     TIMER("Фокус",FocusWidget.class,0,165,BACKGROUND,ICON,TITLE,CLOCK,DETAIL),
-    HABITS("Привычки",HabitWidget.class,0,230,BACKGROUND,ICON,TITLE,DATE,CARD,NAME,CHECK,ENTRY,
-        ACTIVE_CARD,ACTIVE_NAME,HALF,DONE,ACTIVE_ENTRY,EMPTY,LINK),
     SHAD_TODAY("ШАД сегодня",ShadTodayWidget.class,StudyWidget.TODAY,232,study()),
     SHAD_WEEK("ШАД на неделю",ShadWeekWidget.class,StudyWidget.WEEK,232,study()),
-    SHAD_PROGRESS("Прогресс ШАДа",ShadProgressWidget.class,StudyWidget.COURSE,232,study()),
-    READING("Альбертс",AlbertsWidget.class,StudyWidget.ALBERTS,232,study()),
-    BOOKMARK("Закладка Альбертса",BookmarkWidget.class,StudyWidget.BOOKMARK,210,study());
+    SHAD_PROGRESS("Прогресс ШАДа",ShadProgressWidget.class,StudyWidget.COURSE,232,study());
 
     final String label;
     final Class<? extends AppWidgetProvider> provider;
@@ -51,7 +47,7 @@ enum WidgetKind {
         if(this==FOREST)return switch(field){
             case CARD->0xE01B332B;case DETAIL,CLOCK->0xFFF4F7E5;default->field.sample;
         };
-        return (this==BOOKMARK||this==READING)&&field==BACKGROUND?0xFFF1E6D2:field.sample;
+        return field.sample;
     }
 
     RemoteViews preview(Context c,int instance,int width,int height,WidgetPalette colors){
@@ -60,7 +56,6 @@ enum WidgetKind {
             case TODAY_LIST,AGENDA -> ZovWidget.buildViews(c,this==AGENDA,width,height,colors);
             case FOREST -> ForestWidget.views(c,ForestWidget.snapshot(c),System.currentTimeMillis(),width,height,colors);
             case TIMER -> FocusWidget.views(c,height,colors);
-            case HABITS -> HabitWidget.buildViews(c,instance,width,height,colors);
             default -> StudyWidget.buildViews(c,mode,width,height,colors);
         };
     }

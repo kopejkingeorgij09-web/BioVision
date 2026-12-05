@@ -60,21 +60,21 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shad_progress"/>
         </receiver>
-        <receiver android:name=".AlbertsWidget" android:exported="false" android:label="Альбертс">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_alberts"/>
+        <receiver android:name=".AlbertsWidget" android:exported="false" android:label="Зов леса">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_retired_tracker"/>
         </receiver>
-        <receiver android:name=".BookmarkWidget" android:exported="false" android:label="Закладка Альбертса">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_bookmark"/>
+        <receiver android:name=".BookmarkWidget" android:exported="false" android:label="Зов леса">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_retired_tracker"/>
         </receiver>
         <receiver android:name=".ShadWeekWidget" android:exported="false" android:label="ШАД на неделю">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shad_week"/>
         </receiver>
-        <receiver android:name=".HabitWidget" android:exported="false" android:label="Привычки">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_habits"/>
+        <receiver android:name=".HabitWidget" android:exported="false" android:label="Зов леса">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_retired_tracker"/>
         </receiver>
         <provider android:name=".UpdateProvider" android:authorities="org.biovision.zovlesa.updates" android:exported="false" android:grantUriPermissions="true"/>
     </application>

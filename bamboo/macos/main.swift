@@ -260,8 +260,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         attempts+=1
         web.evaluateJavaScript("!!window.B?.alberts?.book && !!B.get('h_read') && B.shad.plan.length > 0 && B.shad.plan.every(p => Number.isInteger(p.n) && p.w.date && p.h.date)"){value,error in
             if value as? Bool != true {if self.attempts<80{DispatchQueue.main.asyncAfter(deadline:.now()+0.25){self.testUI()}}else{fputs("FAIL: bundled Mac UI did not load\n",stderr);exit(1)};return}
-            self.web.evaluateJavaScript("B.emit('change');B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));location.hash='#/tasks/alberts';B.render(true);JSON.stringify({pages:B.alberts.pagesOn(B.today()),habit:B.habitDone(B.get('h_read'),B.today()),study:location.hash==='#/study/alberts'&&!!document.querySelector('.alberts-hero h2'),updates:!!B.nativeUpdates})"){value,error in
-                guard error==nil,let text=value as? String,text.contains("\"pages\":18"),text.contains("\"habit\":true"),text.contains("\"study\":true"),text.contains("\"updates\":true") else{fputs("FAIL: Mac reading/update bridge \(String(describing:value)) \(String(describing:error))\n",stderr);exit(1)}
+            let check = #"""
+            (() => {
+              B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));
+              location.hash='#/tasks/alberts';
+              B.render(true);
+              const history = B.alberts.pagesOn(B.today())===18 && B.habitDone(B.get('h_read'),B.today())
+                && !!B.exportAll().docs.study_alberts && !B.views.habits && !B.views.read
+                && location.hash==='#/study/shad' && !!B.$('.is-shad h1') && !B.$('.alberts-hero');
+              const day = B.add(B.today(), -1);
+              B.saveDay(day,{notebook:'Прежняя личная запись'});
+              B.saveTask(B.newTask({id:'nativetoday',title:'Дело дня',due:B.today()}));
+              location.hash='#/today';
+              B.render(true);
+              const focus = B.$('.day-focus h2')?.textContent==='Фокус дня';
+              const nav = [...B.$('#bottom').children].map(el=>el.textContent.trim()).join('·');
+              B.acts.dayNotes({dataset:{act:'dayNotes',d:day}});
+              const note = B.$('.day-notes-editor .note-editor-input')?.textContent==='Прежняя личная запись';
+              B.closeSheet();
+              B.put('t_nativetoday',null,true);
+              return history && focus && note && nav==='Сегодня·Заметки·Календарь·Доска·Ещё' && !!B.nativeUpdates;
+            })()
+            """#
+            self.web.evaluateJavaScript(check){value,error in
+                guard error==nil, value as? Bool == true else{fputs("FAIL: Mac legacy history/navigation/update bridge \(String(describing:value)) \(String(describing:error))\n",stderr);exit(1)}
                 self.testCalendarLayout()
             }
         }
@@ -348,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             guard value as? Bool == true else {fputs("FAIL: linked board \(String(describing:error))\n",stderr);exit(1)}
             DispatchQueue.main.asyncAfter(deadline:.now()+0.5){self.web.takeSnapshot(with:nil){image,error in
                 if let image=image,let tiff=image.tiffRepresentation,let bitmap=NSBitmapImageRep(data:tiff),let png=bitmap.representation(using:.png,properties:[:]){try? png.write(to:URL(fileURLWithPath:NSTemporaryDirectory()+"Zov-Lesa-macOS-preview.png"))}
-                print("PASS: native macOS WKWebView, linked board, calendar search, bundled assets, Alberts reading log, Molbio habit, update bridge")
+                print("PASS: native macOS WKWebView, linked board, calendar search, bundled assets, retired tracker history, study navigation, update bridge")
                 self.testEntryEditor()
             }}
         }

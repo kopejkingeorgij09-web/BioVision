@@ -27,11 +27,52 @@ function client(storage = new Map(), planning = false){
   load('shad-stage'); load('core'); load('notes-library');
   load('calendar-data');
   if (planning){
-    load('ui'); load('day-plan'); load('today'); load('tasks'); load('calendar'); load('board-data');
+    load('ui'); load('day-plan'); load('today'); load('notes'); load('tasks'); load('calendar'); load('board-data');
   }
   return page.B;
 }
 const merge = (a,b) => a.importAll(copy(b.exportAll()));
+
+test('daily folder starts with the first real entry and shows existing records before any write', () => {
+  const B = client(new Map(), true), L = B.notesLibrary, date = B.today(), past = B.add(date, -1);
+  const id = L.dayFolderId, key = 'libfolder_' + id;
+  B.writeDailyNote(date, {base:B.dailyNote(date)}, ' ');
+  B.writeTestNote(date, {base:B.testNote(date)}, 'Только тестирование');
+  assert.equal(L.folder(id), null);
+  assert.equal(B.get(key), undefined);
+
+  B.editDay(past, day => { day.notebook = 'Существующая запись'; });
+  assert.equal(L.folder(id).name, 'Записи дня');
+  assert.equal(L.removeFolder(id), false);
+  assert.match(B.views.notes.render(id), new RegExp(`data-act="dayNotes" data-d="${past}"`));
+  assert.doesNotMatch(B.views.notes.render(id), /testDayNotes|Только тестирование/);
+  B.writeDailyNote(past, {base:B.dailyNote(past)}, '');
+  assert.ok(B.get(key));
+  assert.equal(L.folderHasEntries(id), false);
+  assert.equal(L.removeFolder(id), true);
+  assert.equal(L.folder(id), null);
+  B.writeDailyNote(date, {base:B.dailyNote(date)}, 'Запись дня');
+  assert.equal(L.folder(id).id, id);
+});
+
+test('two first offline saves keep one daily folder and preserve its renamed caption', () => {
+  const a = client(), b = client(), A = a.notesLibrary, B = b.notesLibrary, date = a.today();
+  const id = A.dayFolderId;
+  a.writeDailyNote(date, {base:a.dailyNote(date)}, {text:'С компьютера',html:'<h3>С компьютера</h3>'});
+  A.renameFolder(id, 'Мой дневник');
+  b.writeDailyNote(date, {base:b.dailyNote(date)}, 'С телефона');
+  merge(a,b);
+  merge(b,a);
+  for (const other of [a,b]){
+    const folders = other.notesLibrary.folders();
+    assert.deepEqual(folders.map(f => `${f.id}/${f.name}`).join(''), id + '/Мой дневник');
+    assert.equal(other.notesLibrary.removeFolder(id), false);
+    assert.deepEqual([...other.dailyNoteDates()], [date]);
+    assert.equal(other.dailyNote(date).versions, 2);
+    assert.ok(other.dailyNote(date).parts.some(part => part.html === '<h3>С компьютера</h3>'));
+    assert.ok(other.dailyNote(date).parts.some(part => part.text === 'С телефона'));
+  }
+});
 
 test('library metadata backs up locally without rewriting the existing personal and test notes', () => {
   const storage = new Map(), B = client(storage), L = B.notesLibrary, date = B.today();

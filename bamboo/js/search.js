@@ -28,7 +28,7 @@ function undatedTasks(){
 }
 function results(){
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return `<p class="muted">Задачи, заметки, книги, цитаты и тренировки.</p>${undatedTasks()}`;
+  if (!words.length) return `<p class="muted">Задачи, заметки и тренировки.</p>${undatedTasks()}`;
   const has = text => { const t = String(text || '').toLowerCase(); return words.every(w => t.includes(w)); };
   const groups = [];
   const tasks = B.tasks().filter(t => has(t.title + ' ' + (t.notes || '') + ' ' + (t.subs || []).map(s => s.t).join(' '))).slice(0, 30);
@@ -42,12 +42,6 @@ function results(){
     if (notes.length === 30) break;
   }
   if (notes.length) groups.push(['Заметки', 'note', notes]);
-  const bk = [];
-  B.books().forEach(b => {
-    if (has(b.title + ' ' + (b.author || ''))) bk.push(`<button class="sr" data-act="bookOpen" data-id="${b.id}"><b>${hl(b.title, words)}</b><span class="muted">${hl(b.author || '', words)}</span></button>`);
-    (b.notes || []).forEach(n => { if (has(n.t)) bk.push(`<button class="sr" data-act="bookOpen" data-id="${b.id}"><b>${esc(b.title)}</b><span class="muted">${n.k === 'q' ? 'цитата' : 'мысль'}: ${hl(snip(n.t, words[0]), words)}</span></button>`); });
-  });
-  if (bk.length) groups.push(['Книги', 'book', bk.slice(0, 30)]);
   const ws = B.workouts().filter(w => has(B.workoutText ? B.workoutText(w) : w.note)).slice(0, 20);
   if (ws.length) groups.push(['Тренировки', 'run', ws.map(w => `<a class="sr" href="#/sport/${encodeURIComponent(w.date)}"><b>${B.fmtW(w.date)}</b><span class="muted">${hl(snip(B.workoutText(w), words[0]), words)}</span></a>`)]);
   if (!groups.length) return '<p class="empty">Ничего не нашлось.</p>';

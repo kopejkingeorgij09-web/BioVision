@@ -611,10 +611,19 @@ B.dailyNote = date => {
   const day = B.day(date);
   return {text:day.notebook || '', first:day.notebookFirst || day.notebookAt || 0, heads:[], versions:1};
 };
+const noteDate = date => date >= '1900-01-01' && date <= '2199-12-31' && B.ymd(B.parse(date)) === date;
+let dailyDatesVersion = -1, dailyDates;
+B.dailyNoteDates = () => {
+  if (dailyDatesVersion !== B.ver){
+    const dates = new Set([...B.dayDates(), ...noteRevisions('daynote_').keys()]);
+    dailyDates = [...dates].filter(date => noteDate(date) && B.dailyNote(date).text.trim()).sort().reverse();
+    dailyDatesVersion = B.ver;
+  }
+  return dailyDates.slice();
+};
 B.testNote = date => currentNote(noteRevisions('testnote_').get(date) || []);
 B.testNoteDates = () => [...noteRevisions('testnote_')]
-  .filter(([date, edits]) => date >= '1900-01-01' && date <= '2199-12-31' &&
-    B.ymd(B.parse(date)) === date && currentNote(edits).text.trim())
+  .filter(([date, edits]) => noteDate(date) && currentNote(edits).text.trim())
   .map(([date]) => date).sort().reverse();
 function writeNote(prefix, date, edit, value){
   // An ID belongs to one open editor only. Revising it keeps one cloud write per
@@ -634,7 +643,12 @@ function writeNote(prefix, date, edit, value){
   B.put(docPrefix + edit.id, revision, true);
   return noteHead(revision);
 }
-B.writeDailyNote = (date, edit, value) => writeNote('daynote_', date, edit, value);
+B.writeDailyNote = (date, edit, value) => {
+  const head = writeNote('daynote_', date, edit, value);
+  const text = typeof value === 'string' ? value : value.text;
+  if (head && (text.trim() || edit.base.text.trim())) B.emit('daily-note-saved');
+  return head;
+};
 B.writeTestNote = (date, edit, value) => writeNote('testnote_', date, edit, value);
 B.toggleHabitMark = (id, date) => {
   const on = !B.day(date).h?.[id];

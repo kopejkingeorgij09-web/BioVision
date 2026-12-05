@@ -1,49 +1,18 @@
-/* Зов леса: экран «Сегодня».
-   Дела на сегодня, привычки, вебы ШАДа, дедлайны, шаг большого дела и вечерний разбор. */
+/* Зов леса: фокус дня, расписание, быстрые заметки и итоги. */
 (function(){
 const {esc, icon} = B;
 B.views = B.views || {};
 B.acts.reloadTeaching = () => B.refreshTeaching();
 
-/* редактор плана на любой день: главное дело и «если-то» к каждому (когда и где) */
-/* список дел на день с коронами: коронованные (главные) наверху, остальные ниже, по важности.
-   Используется на «Сегодня» и в вечернем разборе для завтрашнего дня. */
 let qCrown = false, qPri = 4;
-B.dayList = (date, opts = {}) => {
-  const d = B.day(date), ids = d.top || [], t = B.today();
-  const ord = d.order || [], oi = x => { const i = ord.indexOf(x.id); return i < 0 ? 1e6 : i; };
-  const crowned = ids.map(B.task).filter(x => x && !x.deleted).sort((a, b) => oi(a) - oi(b));
-  const cset = new Set(crowned.map(x => x.id));
-  const rest = B.tasks().filter(x => !cset.has(x.id) && !x.done && x.due && x.due <= date)
-    .sort((a, b) => oi(a) - oi(b) || (a.pri || 4) - (b.pri || 4) || a.due.localeCompare(b.due) || (a.time || '99').localeCompare(b.time || '99'));
-  const doneDay = date === t ? B.tasks().filter(x => x.done && x.doneAt && B.dayOf(x.doneAt) === t && !cset.has(x.id)) : [];
-  const all = crowned.concat(rest), nAll = all.length + doneDay.length, nDone = all.filter(x => x.done).length + doneDay.length;
-  const row = x => B.taskRow(x, {crownDate: date, when: (d.when || {})[x.id], cls: cset.has(x.id) ? 'crowned' : '', grip: true});
-  return `<div class="daylist" data-d="${date}">
-    ${nAll ? `<div class="crown-meter ${nDone && nDone === nAll ? 'ok' : nDone ? 'set' : ''}">${icon('check')}<span>Сделано ${nDone} из ${nAll}</span>${B.bar(nDone / nAll)}</div>` : ''}
-    <div class="add-line quick">
-      <button class="icon-btn qcrown ${qCrown ? 'on' : ''}" data-act="qCrown" title="Сразу главным">${icon('crown')}</button>
-      <button class="icon-btn qflag p${qPri}" data-act="qPri" title="Важность: ${B.PRI[qPri]}">${icon('flag')}</button>
-      <input class="day-new" placeholder="${opts.ph || 'Новое дело'}" data-enter="dayNew" data-d="${date}" autocomplete="off">
-      <button class="btn sm" data-act="dayNew" data-d="${date}">${icon('plus')}</button></div>
-    <div class="tasks">${crowned.map(row).join('')}${rest.map(row).join('')}</div>
-    ${!crowned.length && !rest.length ? `<p class="empty sm">${opts.empty || 'Дел на этот день пока нет.'}</p>` : ''}
-    ${doneDay.length ? `<details class="done-fold" data-fold="done-today"><summary>Ещё сделано сегодня: ${doneDay.length}</summary><div class="tasks">${doneDay.map(x => B.taskRow(x)).join('')}</div></details>` : ''}
-  </div>`;
-};
-B.planPicker = date => B.dayList(date, {ph: 'Дело на завтра', empty: 'На завтра пока ничего.'});
-
-function dayCard(c, scheduledShad){
-  const late = B.tasks().filter(x => !x.done && x.due && x.due < c.today).length;
-  const today = c.today;
-  const study = B.shadOn(today).filter(it=>!scheduledShad.has('shad:'+it.kind+':'+it.p.n));
-  return `<section class="card plan">
-    <div class="row between"><h2>${icon('list')}Дела на сегодня</h2>${late ? `<span class="tag late">${late} просрочено</span>` : ''}</div>
-    ${study.map(it=>B.shadRow(it,today)).join('')}
-    ${B.dayList(c.today,{empty: study.length ? 'Других дел пока нет.' : ''})}
-  </section>`;
+function quickTask(date){
+  return `<div class="add-line quick today-quick" data-d="${date}">
+      <button type="button" class="icon-btn qcrown${qCrown ? ' on' : ''}" data-act="qCrown" aria-label="Сразу сделать главным" aria-pressed="${qCrown}">${icon('crown')}</button>
+      <button type="button" class="icon-btn qflag p${qPri}" data-act="qPri" aria-label="Важность: ${B.PRI[qPri]}">${icon('flag')}</button>
+      <input class="day-new" placeholder="Новое дело" aria-label="Новое дело" data-enter="dayNew" data-d="${date}" autocomplete="off">
+      <button type="button" class="btn sm" data-act="dayNew" data-d="${date}" aria-label="Добавить дело">${icon('plus')}</button>
+    </div>`;
 }
-
 
 B.shadRow = (it, date) => {
   const p = it.p, s = B.shadStage(p.n), course = B.shad.courses[p.c] || {};
@@ -80,8 +49,8 @@ function phagiCard(c){
   const soon = Object.values(B.phx.dl).filter(x => !x.done && x.due && x.due <= B.add(c.today, 7) && (!x.shad || x.fix)).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 4);
   const day = B.phxDay(c.today), cards = day ? day.cards || 0 : 0;
   const week = B.teaching;
-  const lesson = l => `<a class="ph-dl" href="${esc(B.phagiLink({lesson:l.id,date:l.day,role:'teacher',...(l.occurrence&&l.occurrence!==l.day?{occ:l.occurrence}:{})}))}"><b>${esc(B.fmtW(l.day))} ${esc(l.start || '')}</b><span>${esc(l.title)}<br><small>${esc(l.names)} · ${l.files || l.tasks ? [l.files && 'есть материалы', l.tasks && ('ДЗ: '+l.tasks)].filter(Boolean).join(', ') : 'Подготовить урок'}</small></span></a>`;
-  const upcoming = (week?.lessons || []).filter(l => l.day >= c.today);
+  const lesson = l => `<a class="ph-dl" href="${esc(phagiLessonLink(l))}"><b>${esc(B.fmtW(l.day))} ${esc(l.start || '')}</b><span>${esc(l.title)}<br><small>${esc(l.names)} · ${l.files || l.tasks ? [l.files && 'есть материалы', l.tasks && ('ДЗ: '+l.tasks)].filter(Boolean).join(', ') : 'Подготовить урок'}</small></span></a>`;
+  const upcoming = (week?.lessons || []).filter(l => l.day > c.today);
   const recent = (week?.lessons || []).filter(l => l.day < c.today);
   const reviews = week?.reviews || [];
   return `<section class="card ph-card">
@@ -130,123 +99,144 @@ B.acts.stepDone = el => {
   B.xpToast(B.XP.sub, 'шаг сделан');
 };
 
-B.habitChip = (h, date) => {
-  const val = B.habitVal(h, date), done = val > 0;
-  let sub = '';
-  if (h.auto === 'molbio'){ sub = `${B.alberts?.pagesOn(date) || 0} стр. сегодня`; }
-  else if (h.auto === 'read'){ const m = B.readMin(date); sub = `${m}/${h.min || 30} мин`; }
-  else if (h.kind === 'weekly'){ const ws = B.weekStart(date); let k = 0; for (let i = 0; i < 7; i++) if (B.habitDone(h, B.add(ws, i))) k++; sub = `${k}/${h.target || 3} за неделю`; }
-  const act = h.auto === 'molbio' ? 'data-act="albertsLog"' : h.auto === 'read' ? 'data-act="readQuick"' : h.auto === 'sport' ? 'data-act="sportQuick"' : '';
-  if (val === 0.5) sub = 'минимум' + (h.mini ? ': ' + esc(h.mini) : '');
-  else if (!done && h.mini && !h.auto) sub = 'хотя бы: ' + esc(h.mini);
-  return `<${act.startsWith('href') ? 'a' : 'button'} class="hchip ${done ? 'on' : ''} ${val === 0.5 ? 'half' : ''}" style="--hc:var(--c-${B.habitColor ? B.habitColor(h) : 'green'})" ${act || `data-act="habitToggle" data-id="${h.id}" data-d="${date}"`}>
-    <i>${done ? icon('check') : icon(h.icon || 'habit')}</i><span><b>${esc(h.name)}</b>${sub ? `<small>${sub}</small>` : ''}</span></${act.startsWith('href') ? 'a' : 'button'}>`;
-};
-/* чтение одним нажатием: дописывает минуты до цели дня (по умолчанию 30) к книге, которую читаешь */
-B.acts.readQuick = async () => {
-  const t = B.today(), h = B.get('h_read') || {}, goal = h.min || B.cfg().readGoal || 30;
-  if (B.readMin(t) >= goal){
-    // второе нажатие отменяет: сначала убираем минуты, добавленные этой кнопкой, иначе последнюю запись
-    let gone = 0;
-    B.editDay(t, d => { const r = d.read || [], q = r.filter(x => x.quick); const drop = q.length ? q : r.slice(-1); gone = drop.reduce((a, x) => a + (x.min || 0), 0); d.read = r.filter(x => !drop.includes(x)); });
-    B.toast(`Чтение отменено: −${gone} мин`);
-    return;
-  }
-  const add = Math.max(1, goal - B.readMin(t)), reading = B.books().filter(b => b.status === 'reading');
-  const log = book => {
-    B.editDay(t, d => { d.read = (d.read || []).concat({book: book ? book.id : null, min: add, at: Date.now(), quick: true}); });
-    B.toast(`<b class="pos">+${add} мин чтения</b>${book ? ' · ' + esc(book.title) : ''}`);
-  };
-  if (reading.length <= 1) return log(reading[0]);
-  const pick = await B.dialog(`<h3>Что читал?</h3><div class="pick-list">${reading.map(b => `<button class="pick" data-act="readPick" data-id="${b.id}"><span class="grow">${esc(b.title)}</span><span class="muted">${esc(b.author || '')}</span></button>`).join('')}
-    <button class="pick" data-act="readPick" data-id="">Другое</button></div>
-    <div class="row end"><button class="btn ghost" data-act="dlgNo">Отмена</button></div>`);
-  if (pick === false || pick == null) return;
-  log(pick ? B.get('b_' + pick) : null);
-};
-B.acts.readPick = el => B.closeDialog(el.dataset.id);
-/* тренировка одним нажатием, второе нажатие снимает */
-B.acts.sportQuick = () => B.toggleSport(B.today());
-/* нажатие: нет ↔ сделано; долгое нажатие ставит минимальную версию (если она задана) */
-let lpT = 0, lpDone = false;
-document.addEventListener('pointerdown', e => {
-  const el = e.target.closest('.hchip[data-act=habitToggle],.habit-mark[data-act=habitToggle]'); if (!el) return;
-  lpDone = false; clearTimeout(lpT);
-  lpT = setTimeout(() => {
-    const h = B.get('h_' + el.dataset.id) || {}; if (!h.mini) return;
-    lpDone = true;
-    B.editDay(el.dataset.d, d => { d.h = Object.assign({}, d.h, {[h.id]: 0.5}); });
-    try { navigator.vibrate && navigator.vibrate(30); } catch (er) {}
-    B.toast('Минимальная версия: серия держится, опыт вдвое меньше');
-  }, 550);
-});
-['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => document.addEventListener(ev, () => clearTimeout(lpT), true));
-document.addEventListener('contextmenu', e => { if (e.target.closest('.hchip,.habit-mark')) e.preventDefault(); });
-B.acts.habitToggle = el => {
-  if (lpDone){ lpDone = false; return; }
-  const id = el.dataset.id, date = el.dataset.d;
-  if (B.toggleHabitMark(id, date)) B.xpToast(B.XP.habit, 'привычка'); else B.toast('Отметка снята');
-};
-
-function habitsCard(c){
-  const hs = B.habits(); if (!hs.length) return '';
-  return `<section class="card">
-    <div class="row between"><h2>${icon('habit')}Привычки</h2><a class="muted" href="#/habits">все →</a></div>
-    <div class="hchips">${hs.map(h => B.habitChip(h, c.today)).join('')}</div>
-  </section>`;
+function weekInvitation(date, now){
+  const cur = B.get('wk_' + B.weekStart(date));
+  if (now.getDay() !== 0 || now.getHours() < 18 || (cur?.change || '').trim()) return '';
+  return `<a class="card week-cta" href="#/stats">${icon('chart')}<span class="grow"><b>Подведи итоги недели</b><small>5 минут: что мешало и что меняешь</small></span>${icon('right')}</a>`;
 }
-
-
 function weekCard(c){
-  const ws = B.weekStart(c.today), prev = B.get('wk_' + B.add(ws, -7)), cur = B.get('wk_' + ws);
-  let html = '';
-  if (prev && (prev.change || '').trim()) html += `<section class="card week-note"><div class="eyebrow">На этой неделе меняю</div><p>${esc(prev.change)}</p></section>`;
-  if (B.wd(c.today) >= 5 && !(cur && (cur.change || '').trim())) html += `<a class="card week-cta" href="#/stats">${icon('chart')}<span class="grow"><b>Подведи итоги недели</b><small>5 минут: что мешало и что меняешь</small></span>${icon('right')}</a>`;
-  return html;
+  const prev = B.get('wk_' + B.add(B.weekStart(c.today), -7));
+  const cta = weekInvitation(c.today,new Date());
+  return `${(prev?.change || '').trim() ? `<section class="card week-note"><div class="eyebrow">На этой неделе меняю</div><p>${esc(prev.change)}</p></section>` : ''}
+    <div data-week-invitation${cta ? '' : ' hidden'}>${cta}</div>`;
 }
 
 function agendaKey(e){
-  return e.kind==='shad' ? 'shad:'+e.part+':'+e.id : e.kind+':'+e.id;
+  return e.kind === 'shad' ? 'shad:' + e.part + ':' + e.id : e.kind + ':' + e.id;
 }
-const occurrenceKey=e=>agendaKey(e)+':'+e.on;
-function crownButton(date,key,label){
-  const day=B.day(date), task=key.startsWith('task:'), id=task?key.slice(5):key;
-  const on=task?(day.top||[]).includes(id):day.focus===key;
-  const title=(on?'Снять корону':'Сделать главным')+' · '+label;
-  return `<button class="icon-btn sm crown ${on?'on':''}" data-act="${task?'crown':'crownItem'}" data-d="${date}" data-id="${esc(id)}" aria-pressed="${on}" aria-label="${esc(title)}" title="${esc(title)}">${icon('crown')}</button>`;
+const occurrenceKey = e => agendaKey(e) + ':' + e.on;
+const cardIdFor = e => e.kind === 'event' ? B.boardData?.eventId?.(e,e.on) : agendaKey(e);
+const cardKey = card => card.source === 'event' ? 'event:' + card.ref : card.id;
+function isCrowned(day, id, key){
+  return key.startsWith('task:') ? (day.top || []).includes(key.slice(5))
+    : day.focus === key && (!day.focusOccurrence || day.focusOccurrence === id);
 }
-B.acts.crownItem=el=>B.editDay(el.dataset.d,d=>{
-  d.focus=d.focus===el.dataset.id?'':el.dataset.id;
-  d.top=[];
+function crownButton(date,key,label,id = key){
+  const task = key.startsWith('task:');
+  const on = isCrowned(B.day(date),id,key);
+  const title = (on ? 'Снять корону' : 'Сделать главным') + ' · ' + label;
+  return `<button type="button" class="icon-btn sm crown ${on ? 'on' : ''}" data-act="${task ? 'crown' : 'crownItem'}" data-d="${date}" data-id="${esc(task ? key.slice(5) : key)}" data-card="${esc(id)}" aria-pressed="${on}" aria-label="${esc(title)}" title="${esc(title)}">${icon('crown')}</button>`;
+}
+function pickMain(day, card){
+  day.top = card?.source === 'task' ? [card.ref] : [];
+  day.focus = card && card.source !== 'task' ? cardKey(card) : '';
+  day.focusOccurrence = card?.source === 'event' ? card.id : '';
+  if (card){
+    day.focusHidden = (day.focusHidden || []).filter(id => id !== card.id);
+    day.focusExtras = (day.focusExtras || []).filter(id => id !== card.id);
+    day.planAt = day.planAt || Date.now();
+  }
+}
+function findFocusCards(date){
+  const cards = (B.boardData?.all?.(date) || []).filter(card => card.lane !== 'done');
+  const priority = card => (card.source === 'task' ? B.task(card.ref)?.pri : undefined) || 4;
+  return cards.sort((a,b) => priority(a) - priority(b));
+}
+function crownedCard(day,cards){
+  for (const id of day.top || []){
+    const card = cards.find(candidate=>candidate.id==='task:'+id);
+    if (card) return card;
+  }
+  return cards.find(card=>card.source!=='task' && isCrowned(day,card.id,cardKey(card)));
+}
+function dayFocus(date, day, cards){
+  const byId = new Map(cards.map(card=>[card.id,card]));
+  const hidden = new Set(day.focusHidden || []);
+  const explicit = crownedCard(day,cards);
+  const manual = [...new Set(day.focusExtras || [])].map(id=>byId.get(id)).filter(card=>card && card !== explicit && !hidden.has(card.id));
+  const reserved = new Set(manual);
+  const available = cards.filter(card=>!hidden.has(card.id) && !reserved.has(card));
+  const main = explicit || available.find(card=>card.source === 'shad' && card.part === 'hw')
+    || available.find(card=>card.source === 'shad') || available[0] || manual[0];
+  if (!cards.length) return '';
+  const selected = [main, ...[...manual,...available].filter(card=>card!==main).slice(0,2)].filter(Boolean);
+  const rows = selected.map((card,index)=>{
+    const title = card.title || 'Без названия';
+    const started = B.focus?.current?.()?.timer;
+    const live = started?.card === card.id && started.phase === 'work' && B.focus.remaining(started,Date.now()) > 0;
+    return `<article class="day-focus-item" data-focus-card="${esc(card.id)}" data-focus-role="${index ? 'extra' : 'main'}">
+      <div class="day-focus-item-content"><small>${index ? 'Дополнительное' : icon('crown') + ' Главное дело'}</small><h3>${esc(title)}</h3>
+        ${card.context ? `<span class="muted">${esc(card.context)}</span>` : ''}</div>
+      <div class="day-focus-actions">
+        <button type="button" class="btn ${index ? '' : 'primary '}sm" data-act="focusStartCard" data-id="${esc(card.id)}" data-open="studio" aria-label="${live ? 'Открыть фокус' : 'Начать фокус'} · ${esc(title)}">${icon(live ? 'timer' : 'play')}${live ? 'Открыть фокус' : 'Начать фокус'}</button>
+        <button type="button" class="icon-btn" data-act="todayFocusRemove" data-id="${esc(card.id)}" data-d="${date}" aria-label="Убрать из фокуса · ${esc(title)}">${icon('x')}</button>
+      </div></article>`;
+  }).join('');
+  return `<section class="card day-focus"><div class="row between day-focus-head"><h2>Фокус дня</h2>
+    <button type="button" class="btn ghost sm" data-act="todayFocusConfigure">Выбрать дела</button></div>
+    ${rows || '<p class="muted">Дела для фокуса не выбраны.</p>'}</section>`;
+}
+B.acts.crownItem = el => B.editDay(el.dataset.d,day=>{
+  const {id:key,card:id} = el.dataset;
+  const remove = isCrowned(day,id,key);
+  day.top = [];
+  day.focus = remove ? '' : key;
+  day.focusOccurrence = !remove && key.startsWith('event:') && id ? id : '';
+  day.focusHidden = remove && id ? [...new Set([...(day.focusHidden || []),id])] : (day.focusHidden || []).filter(x=>x!==id);
+  if (!remove) day.focusExtras = (day.focusExtras || []).filter(x=>x!==id);
 });
+B.acts.todayFocusRemove = el => {
+  const {id,d:date} = el.dataset;
+  const card = date === B.today() && findFocusCards(date).find(candidate=>candidate.id===id);
+  if (!card) return;
+  B.editDay(date,day=>{
+    if (isCrowned(day,id,cardKey(card))) pickMain(day,null);
+    day.focusExtras = (day.focusExtras || []).filter(x=>x!==id);
+    day.focusHidden = [...new Set([...(day.focusHidden || []),id])];
+  });
+};
+B.acts.todayFocusConfigure = () => {
+  const date = B.today(), day = B.day(date), cards = findFocusCards(date);
+  if (!cards.length) return;
+  const byId = new Map(cards.map(card=>[card.id,card]));
+  const main = crownedCard(day,cards);
+  const keep = 'keep';
+  const oldMain = main?.id || ((day.top || []).length || day.focus ? keep : '');
+  const extras = (day.focusExtras || []).filter(id=>id!==oldMain && byId.has(id));
+  const field = (name,label,value,legacy)=>`<label class="field">${label}<select name="${name}">
+    <option value="">Автоматически</option>${legacy ? `<option value="${keep}" selected>Сохранить прежнюю корону</option>` : ''}
+    ${cards.map(card=>`<option value="${esc(card.id)}"${card.id===value ? ' selected' : ''}>${esc([card.title,card.context].filter(Boolean).join(' · '))}</option>`).join('')}
+  </select></label>`;
+  B.sheet(`<form id="day-focus-form" class="day-focus-form"><h2>Выбрать дела для фокуса</h2>
+    ${field('main','Главное дело',oldMain,oldMain===keep)}
+    ${field('extra1','Первое дополнительное',extras[0])}
+    ${field('extra2','Второе дополнительное',extras[1])}
+    <p class="day-focus-error" role="alert" hidden></p>
+    <div class="row end"><button type="button" class="btn ghost" data-act="closeSheet">Отмена</button><button type="submit" class="btn primary">Сохранить</button></div></form>`);
+  B.$('#day-focus-form').addEventListener('submit',event=>{
+    event.preventDefault();
+    if (date !== B.today()) return B.closeSheet();
+    const form = event.currentTarget, id = form.elements.main.value;
+    const extra = [form.elements.extra1.value,form.elements.extra2.value].filter(Boolean);
+    const picked = [id===keep ? '' : id,...extra].filter(Boolean);
+    const fresh = new Map(findFocusCards(date).map(card=>[card.id,card]));
+    if (new Set(picked).size !== picked.length || picked.some(key=>!fresh.has(key))){
+      const error = form.querySelector('.day-focus-error');
+      error.textContent = new Set(picked).size !== picked.length ? 'Выберите разные дела.' : 'Список дел изменился. Откройте выбор заново.';
+      error.hidden = false;
+      return;
+    }
+    B.editDay(date,current=>{
+      if (id!==keep) pickMain(current,fresh.get(id));
+      current.focusExtras = extra;
+      current.focusHidden = (current.focusHidden || []).filter(key=>!picked.includes(key));
+    });
+    B.closeSheet();
+    requestAnimationFrame(()=>B.$('.day-focus [data-act=todayFocusConfigure]')?.focus({preventScroll:true}));
+  });
+};
 function agendaAttrs(e){
   return `data-act="acOpen" data-k="${e.kind}" data-id="${esc(e.id)}" data-on="${e.on}" data-start="${e.start}" data-end="${e.end}" data-part="${e.part || ''}"`;
-}
-function focusCard(today, day, rows){
-  const crown = (day.top || []).map(B.task).find(t => t && !t.deleted && !t.done);
-  const study = B.shadOn(today).filter(it => B.shadStage(it.p.n) < it.need);
-  const chosen = study.find(it => day.focus==='shad:'+it.kind+':'+it.p.n);
-  const event = rows.find(e => e.kind==='event' && !e.done && day.focus===agendaKey(e));
-  const item = chosen || study.find(it => it.kind==='hw') || study[0];
-  const task = crown || B.tasks().filter(t => !t.done && t.due===today)
-    .sort((a,b)=>(a.pri||4)-(b.pri||4))[0];
-  let title, detail, button;
-  if(event){
-    title=event.title;
-    detail=[event.start.slice(11),event.location].filter(Boolean).join(' · ');
-    button=`<button ${agendaAttrs(event)}>${event.calendarTask?'Открыть задачу':'Открыть событие'} →</button>`;
-  } else if(crown || (task && !item)){
-    title=task.title;
-    detail=[B.proj(task.proj)?.name,task.time,task.est?B.mins(task.est):''].filter(Boolean).join(' · ');
-    button=`<button data-act="openTask" data-id="${esc(task.id)}">Открыть дело →</button>`;
-  } else if(item){
-    title=item.p.t;
-    detail=[item.kind==='hw'?'Домашняя работа':'Вебинар', B.shad.courses[item.p.c]?.name].filter(Boolean).join(' · ');
-    button=item.kind==='hw'?`<a href="${esc(B.phagiLink({shadHw:item.p.n,backDay:today}))}">Открыть домашку →</a>`:
-      `<button data-act="shadOpen" data-n="${item.p.n}">Открыть вебинар →</button>`;
-  } else return '';
-  return `<section class="card day-focus"><small>${icon('crown')} Главное дело${event||chosen||crown?'':' · по плану'}</small><h2>${esc(title)}</h2>
-    ${detail?`<p>${esc(detail)}</p>`:''}<div>${button}</div></section>`;
 }
 function agendaShadAction(e, date){
   if (e.kind!=='shad') return '';
@@ -264,27 +254,65 @@ function agendaShadAction(e, date){
   }
   return '';
 }
-function agendaRow(date,e,next,timed){
-  const featured=next===e;
-  const detail=e.kind==='shad'
-    ? [e.part==='hw'?'ДЗ':'Вебинар', e.course].filter(Boolean).join(' · ')
-    : e.location;
-  return `<div class="agenda-entry ${timed?'':'agenda-untimed'}${featured?' agenda-upcoming':''}">
-    <button class="agenda-line" ${agendaAttrs(e)}>
-      ${timed?`<time>${e.start<date?'00:00':e.start.slice(11,16)}</time>`:''}${icon(e.kind==='shad'?'book':e.calendarTask?'list':'cal')}
-      <span>${featured?'<small class="agenda-upcoming-label">Дальше</small>':''}<b>${esc(e.title||'Без названия')}</b>${detail?`<small>${esc(detail)}</small>`:''}</span></button>
-    <div class="agenda-actions">${e.calendarTask?B.calendarView.calendarCheck(e,true):agendaShadAction(e,date)}
-      ${e.done?'':crownButton(date,agendaKey(e),e.title)}</div>
-  </div>`;
+function phagiLessonLink(lesson){
+  const {id,day,occurrence} = lesson;
+  return B.phagiLink({lesson:id,date:day,role:'teacher',...(occurrence && occurrence!==day ? {occ:occurrence} : {})});
 }
-function dayAgenda(today,rows,untimed){
-  const now=new Date(), at=B.ymd(now)+'T'+B.hm(now.getTime());
-  const next=rows.find(e=>!e.done&&e.start>=at);
-  return `<section class="card day-agenda"><div class="row between"><h2>Расписание</h2>
-    <button class="agenda-link" data-act="todayCalendar" data-d="${today}">В календарь ${icon('right')}</button></div>
-    ${rows.map(e=>agendaRow(today,e,next,true)).join('')||'<p class="empty sm">Сегодня нет записей со временем.</p>'}
-    ${untimed.length?`<div class="agenda-without-time"><h3>Без времени</h3>${untimed.map(e=>agendaRow(today,e,null,false)).join('')}</div>`:''}
-  </section>`;
+function dayEntries(date){
+  const entries = B.calendarView?.itemsBetween(date,date) || [];
+  const personal = B.calendarView?.itemsBetween(date,date,{includeHidden:true}).filter(item=>item.kind==='task') || [];
+  const lessons = (B.teaching?.lessons || []).filter(lesson=>lesson.day===date).map(lesson=>({
+    kind:'phagiLesson', id:lesson.id, on:lesson.occurrence || date,
+    start:/^\d{2}:\d{2}/.test(lesson.start || '') ? date + 'T' + lesson.start.slice(0,5) : date,
+    title:lesson.title, location:lesson.names, link:phagiLessonLink(lesson),
+  }));
+  const unique = new Map();
+  for (const item of entries.concat(personal,lessons)){
+    const key = occurrenceKey(item);
+    if (!item.ghost && !unique.has(key)) unique.set(key,item);
+  }
+  return [...unique.values()].sort((a,b)=>a.start.localeCompare(b.start));
+}
+function agendaRow(date,day,e,next,selectable){
+  const timed = e.start.includes('T'), featured = next === e;
+  const task = e.kind === 'task' ? B.task(e.id) : null;
+  const link = e.kind === 'phagi' ? B.phagiTask(e.id) : e.link;
+  const detail = e.kind === 'shad' ? [e.part==='hw' ? 'ДЗ' : 'Вебинар',e.course].filter(Boolean).join(' · ')
+    : task ? [B.proj(task.proj)?.name,(day.when || {})[e.id]].filter(Boolean).join(' · ') : e.location;
+  const title = e.title || 'Без названия', tag = link ? 'a' : 'button';
+  const body = `<${tag} class="agenda-line" ${link ? `href="${esc(link)}"` : `type="button" ${agendaAttrs(e)}`}>
+      ${timed ? `<time>${e.start<date ? '00:00' : e.start.slice(11,16)}</time>` : ''}${icon(e.kind==='shad' ? 'book' : task || e.calendarTask ? 'list' : 'cal')}
+      <span>${featured ? '<small class="agenda-upcoming-label">Дальше</small>' : ''}<b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</span></${tag}>`;
+  const id = cardIdFor(e), key = agendaKey(e);
+  const complete = task ? `<button type="button" class="ac-check${e.done ? ' done' : ''}" data-act="toggleTask" data-id="${esc(e.id)}" aria-pressed="${!!e.done}" aria-label="${e.done ? 'Вернуть' : 'Выполнить'} · ${esc(title)}">${e.done ? '✓' : '○'}</button>`
+    : e.calendarTask ? B.calendarView.calendarCheck(e,true) : agendaShadAction(e,date);
+  const crown = !e.done && selectable.has(id) ? crownButton(date,key,title,id)
+    : isCrowned(day,id,key) ? `<span class="agenda-saved-crown" title="Главное дело" aria-label="Главное дело">${icon('crown')}</span>` : '';
+  const actions = complete + crown;
+  return `<div class="agenda-entry${timed ? '' : ' agenda-untimed'}${featured ? ' agenda-upcoming' : ''}${e.done ? ' agenda-done' : ''}" data-agenda-key="${esc(occurrenceKey(e))}">
+    ${body}${actions ? `<div class="agenda-actions">${actions}</div>` : ''}</div>`;
+}
+function dayAgenda(date, day, entries, cards){
+  const now = new Date(), at = B.ymd(now) + 'T' + B.hm(now.getTime());
+  const timed = entries.filter(e=>e.start.includes('T'));
+  const allDay = entries.filter(e=>!e.start.includes('T') && (e.kind==='event' && !e.calendarTask || e.kind==='phagiLesson'));
+  const withoutTime = entries.filter(e=>!e.start.includes('T') && !allDay.includes(e));
+  const next = timed.find(e=>!e.done && e.start>=at);
+  const selectable = new Set(cards.map(card=>card.id));
+  const row = e => agendaRow(date,day,e,next,selectable);
+  const shown = new Set(entries.filter(e=>e.kind==='task').map(e=>e.id));
+  const overdue = B.tasks().filter(task=>!shown.has(task.id) && !task.done && task.due && task.due<date)
+    .sort((a,b)=>(a.pri||4)-(b.pri||4) || a.due.localeCompare(b.due) || B.compareTasks(a,b));
+  const completed = B.tasks().filter(task=>!shown.has(task.id) && task.done && task.doneAt && B.dayOf(task.doneAt)===date);
+  const fold = (id,label,rows,render) => rows.length ? `<details class="agenda-fold" data-fold="${id}"><summary>${label} (${rows.length})</summary>${rows.map(render).join('')}</details>` : '';
+  return `<section class="card day-agenda">
+    <div class="row between"><h2>Расписание</h2><button type="button" class="agenda-link" data-act="todayCalendar" data-d="${date}">В календарь ${icon('right')}</button></div>
+    ${quickTask(date)}
+    ${allDay.length ? `<div class="agenda-all-day"><h3>Весь день</h3>${allDay.map(row).join('')}</div>` : ''}
+    ${timed.map(row).join('') || '<p class="empty sm">Сегодня нет записей со временем.</p>'}
+    ${fold('today-without-time','Без времени',withoutTime,row)}
+    ${fold('today-overdue','Просрочено',overdue,task=>B.taskRow(task,{crownDate:date,when:(day.when || {})[task.id]}))}
+    ${fold('today-completed','Завершено сегодня',completed,task=>B.taskRow(task))}</section>`;
 }
 
 const dayEndDefault='22:30';
@@ -313,8 +341,8 @@ function dayPlanning(date, estimates=new Map()){
   const work=entries.filter(e=>!e.done&&e.start===date&&e.end===B.add(date,1)&&
     (e.kind==='task'||e.kind==='shad'||e.calendarTask)).map(item=>{
     const key=occurrenceKey(item), task=item.kind==='task'?B.task(item.id):null;
-    const chosen=d.focus===agendaKey(item)||(d.top||[]).includes(task?.id);
-    const priority=chosen?0:task?.pri||4;
+    const id=cardIdFor(item);
+    const priority=isCrowned(d,id,agendaKey(item))?0:(d.focusExtras||[]).includes(id)?1:(task?.pri||4)+1;
     const base=taskMinutes(item,task);
     return {item,key,priority,base,minutes:estimates.get(key)||base};
   }).sort((a,b)=>a.priority-b.priority);
@@ -322,18 +350,14 @@ function dayPlanning(date, estimates=new Map()){
 }
 function dayPlanningCard(plan){
   if(!plan) return '';
-  const {free,required,unknown,overlap,endAt,work}=plan, shortage=required-free;
-  return `<section class="card day-planning">
-    <div class="day-planning-head"><h2>${icon('clock')} Остаток дня</h2>
-      <label class="day-planning-end">До <input type="time" aria-label="Планировать до" value="${endAt}" data-in="todayPlanningEnd"></label>
+  const {free,required,unknown,overlap,endAt,work}=plan;
+  return `<section class="card day-planning" aria-label="Остаток дня">
+    <div class="day-planning-head">
+      <div class="day-planning-free">${icon('clock')}<strong>Свободно ${B.mins(free)}</strong>
+        <label class="day-planning-end">до <input type="time" aria-label="Планировать до" value="${endAt}" data-in="todayPlanningEnd"></label></div>
+      ${free&&work.length ? `<button type="button" class="btn sm" data-act="todayPlanSlots">Подобрать время</button>`
+        : required>free || overlap || unknown ? `<button type="button" class="icon-btn day-planning-details" data-act="todayPlanSlots" aria-label="Подробности остатка дня" title="Подробности остатка дня">${icon('flag')}</button>` : ''}
     </div>
-    <dl class="day-planning-metrics">
-      <div><dt>Свободно по календарю</dt><dd>${B.mins(free)}</dd></div>
-      <div><dt>Дела без времени</dt><dd>${required?B.mins(required):unknown?'—':'0 мин'}${unknown?` <small>${unknown} без оценки</small>`:''}</dd></div>
-    </dl>
-    ${shortage>0?`<p class="day-planning-warning">${icon('flag')} Не хватает ${B.mins(shortage)} для дел с оценкой</p>`:''}
-    ${overlap?`<p class="day-planning-warning">${icon('cal')} Есть пересечения в расписании</p>`:''}
-    ${free&&work.length?`<button class="btn sm" data-act="todayPlanSlots">${icon('cal')} Подобрать время</button>`:''}
   </section>`;
 }
 B.inputs.todayPlanningEnd=(el,event)=>{
@@ -354,6 +378,9 @@ function renderSlots(plan, selected, changed=false){
   section.replaceChildren();
   section.insertAdjacentHTML('beforeend',`
     ${changed?'<p class="day-planning-warning" role="status">Расписание изменилось. Проверь новые варианты.</p>':''}
+    <p>Дела без времени: ${B.mins(plan.required)}${plan.unknown ? ` · ${plan.unknown} без оценки` : ''}</p>
+    ${plan.required>plan.free ? `<p class="day-planning-warning">${icon('flag')} Не хватает ${B.mins(plan.required-plan.free)} для дел с оценкой</p>` : ''}
+    ${plan.overlap ? `<p class="day-planning-warning">${icon('cal')} Есть пересечения в расписании</p>` : ''}
     ${plan.slots.length?`<div class="day-slot-list">${plan.slots.map((slot,i)=>`
       <label class="day-slot">
         <input type="checkbox" data-in="todaySlotCheck" value="${i}" ${!selected||selected.has(slot.key)?'checked':''}>
@@ -387,7 +414,7 @@ function slotSheet(plan){
 }
 B.acts.todayPlanSlots=()=>{
   const plan=dayPlanning(B.today());
-  if(!plan?.free||!plan.work.length) return;
+  if(!plan) return;
   slotsPreview={plan,estimates:new Map()};
   slotSheet(plan);
   renderSlots(plan);
@@ -493,7 +520,7 @@ function updateNoteStatus(){
 function openDayNotes(el, testing){
   const date = el.dataset.d;
   if (!B.calData.validDate(date)) return;
-  const action = el.dataset.act;
+  const action = testing ? 'testDayNotes' : 'dayNotes';
   noteEdit?.destroy();
   B.sheet(`<section class="day-notes-editor">
     <h2>${testing ? 'Журнал тестирования' : 'Заметки дня'}</h2>
@@ -511,7 +538,9 @@ function openDayNotes(el, testing){
     session.destroy();
     if (noteEdit === session) noteEdit = null;
     requestAnimationFrame(() => {
-      if (!B.$('#scrim').classList.contains('on')) B.$(`#main [data-act="${action}"]`)?.focus({preventScroll:true});
+      if (B.$('#scrim').classList.contains('on')) return;
+      const source = `#main [data-act="${action}"]`;
+      (B.$(`${source}[data-d="${date}"]`) || B.$(source))?.focus({preventScroll:true});
     });
   });
   const sheet = B.$('#sheet');
@@ -577,10 +606,7 @@ B.views.today = {
   title: 'Сегодня',
   render(){
     const c = B.calc(), d = B.day(c.today);
-    const entries=(B.calendarView?.itemsBetween(c.today,c.today)||[]).filter(e=>!e.ghost);
-    const rows=entries.filter(e=>e.start.includes('T'));
-    const untimed=entries.filter(e=>e.start.length===10&&(e.kind==='event'||e.kind==='shad'));
-    const scheduledShad=new Set(entries.filter(e=>e.kind==='shad'&&e.on===c.today).map(agendaKey));
+    const entries = dayEntries(c.today), cards = findFocusCards(c.today);
     const plan=dayPlanning(c.today);
     const date = B.parse(c.today), r = c.days[c.today] || {};
     return `<div class="page today">
@@ -598,14 +624,11 @@ B.views.today = {
       ${weekCard(c)}
       <div class="cols">
         <div class="col">
-          ${focusCard(c.today, d, entries)}
-          ${B.alberts?.card() || ''}
+          ${dayFocus(c.today,d,cards)}
           ${dayPlanningCard(plan)}
-          ${dayAgenda(c.today, rows, untimed)}
-          ${dayCard(c, scheduledShad)}
+          ${dayAgenda(c.today,d,entries,cards)}
         </div>
         <div class="col">
-          ${habitsCard(c)}
           ${shadCard(c)}
           ${phagiCard(c)}
           ${deadlineCard(c)}
@@ -613,8 +636,28 @@ B.views.today = {
         </div>
       </div>
     </div>`;
-  }
+  },
+  mount: refreshWeekInvitation,
 };
+
+let weekInvitationTimer;
+function refreshWeekInvitation(){
+  clearTimeout(weekInvitationTimer);
+  const slot = B.$?.('[data-week-invitation]');
+  if (!slot) return;
+  const now = new Date(), cta = weekInvitation(B.today(),now);
+  if (slot.hidden === Boolean(cta)){
+    slot.innerHTML = cta;
+    slot.hidden = !cta;
+  }
+  const afterSix = now.getDay() === 0 && now.getHours() >= 18;
+  const daysUntilSunday = (7 - now.getDay()) % 7;
+  const boundary = new Date(now.getFullYear(),now.getMonth(),now.getDate() + (afterSix ? 1 : daysUntilSunday),afterSix ? 0 : 18);
+  weekInvitationTimer = setTimeout(refreshWeekInvitation,Math.max(1,boundary.getTime()-now.getTime()));
+}
+document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshWeekInvitation(); });
+addEventListener('focus',refreshWeekInvitation);
+addEventListener('zov-clock-resume',refreshWeekInvitation);
 
 function refreshTodayPlanning(){
   if(!document.hidden&&B.$('.page.today')&&!B.sheetOpen()&&document.activeElement===document.body) B.render();
@@ -623,76 +666,51 @@ setInterval(refreshTodayPlanning,60000);
 addEventListener('focus',refreshTodayPlanning);
 addEventListener('zov-clock-resume',refreshTodayPlanning);
 
-/* перетаскивание дел за ручку: порядок хранится в дне (d.order) */
-let drag = null;
-function cancelDrag(){
-  if (!drag) return;
-  const {row, list} = drag; drag = null;
-  row.classList.remove('dragging'); row.style.transform = '';
-  [...(list?.children || [])].forEach(x => x.classList.remove('drop-before'));
-}
-document.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || !e.isPrimary) return;
-  const g = e.target.closest('.grip'); if (!g) return;
-  const row = g.closest('.task'), list = row && row.parentElement, box = row && row.closest('.daylist'); if (!box) return;
-  e.preventDefault();
-  cancelDrag();
-  const r = row.getBoundingClientRect();
-  drag = {pointerId: e.pointerId, row, grip: g, list, date: box.dataset.d, y0: e.clientY, h: r.height, id: row.dataset.tid, before: null};
-  row.classList.add('dragging');
-  try { g.setPointerCapture?.(e.pointerId); } catch (_) {}
-});
-document.addEventListener('pointermove', e => {
-  if (!drag || e.pointerId !== drag.pointerId) return;
-  const dy = e.clientY - drag.y0; drag.row.style.transform = `translateY(${dy}px)`;
-  const sibs = [...drag.list.children].filter(x => x !== drag.row && x.classList.contains('task'));
-  const mid = drag.row.getBoundingClientRect().top + drag.h / 2;
-  const before = sibs.find(x => { const b = x.getBoundingClientRect(); return mid < b.top + b.height / 2; });
-  sibs.forEach(x => x.classList.toggle('drop-before', x === before));
-  drag.before = before ? before.dataset.tid : null;
-});
-document.addEventListener('pointerup', e => {
-  if (!drag || e.pointerId !== drag.pointerId) return;
-  const {row, list, date, id, before} = drag; drag = null;
-  row.classList.remove('dragging'); row.style.transform = '';
-  [...list.children].forEach(x => x.classList.remove('drop-before'));
-  const ids = [...list.children].filter(x => x.classList.contains('task')).map(x => x.dataset.tid).filter(x => x !== id);
-  const i = before ? ids.indexOf(before) : ids.length; ids.splice(i < 0 ? ids.length : i, 0, id);
-  B.editDay(date, d => { d.order = ids; });
-  B.render(true);
-});
-document.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.pointerId) cancelDrag(); });
-document.addEventListener('lostpointercapture', e => { if (drag && e.target === drag.grip) cancelDrag(); });
-addEventListener('blur', cancelDrag);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && drag){ e.preventDefault(); cancelDrag(); } }, true);
-
 /* план дня */
 const pdate = el => el.dataset.d || B.today();
 /* корона: сделать дело главным на день или снять */
 B.acts.crown = async el => {
   const t = pdate(el), id = el.dataset.id, d = B.day(t);
-  if ((d.top || []).includes(id)){ B.editDay(t, x => { x.top = (x.top || []).filter(i => i !== id); }); return; }
+  if ((d.top || []).includes(id)){
+    B.editDay(t, day => {
+      day.top = (day.top || []).filter(key=>key!==id);
+      day.focusHidden = [...new Set([...(day.focusHidden || []),'task:'+id])];
+    });
+    return;
+  }
   const tk = B.task(id); if (!tk) return;
   // просроченное дело главным на более поздний день — это перенос, нужна причина
   if (!tk.done && tk.due && tk.due < B.today() && t > tk.due){
     const why = await B.askReason(tk, t); if (!why) return;
     B.updTask(tk.id, {due: t, postpones: (tk.postpones || []).concat({from: tk.due, to: t, why, at: Date.now()})}, true);
   }
-  B.editDay(t, x => { x.top = [id]; x.focus = ''; x.planAt = x.planAt || Date.now(); });
+  B.editDay(t, day => pickMain(day,{id:'task:'+id,ref:id,source:'task'}));
   const k = B.task(id); if (k && (!k.due || k.due > t)) B.updTask(id, {due: t});
   B.toast('Главное дело выбрано');
 };
-B.acts.topAdd = el => B.acts.crown(el);
-B.acts.qCrown = () => { qCrown = !qCrown; B.render(true); };
-B.acts.qPri = () => { qPri = qPri === 1 ? 4 : qPri - 1; B.render(true); };
+function quickControls(box){
+  const crown = box.querySelector('.qcrown'), flag = box.querySelector('.qflag');
+  crown.classList.toggle('on',qCrown);
+  crown.setAttribute('aria-pressed',String(qCrown));
+  flag.className = 'icon-btn qflag p' + qPri;
+  flag.setAttribute('aria-label','Важность: '+B.PRI[qPri]);
+}
+B.acts.qCrown = el => { qCrown = !qCrown; quickControls(el.closest('.today-quick')); };
+B.acts.qPri = el => { qPri = qPri===1 ? 4 : qPri-1; quickControls(el.closest('.today-quick')); };
 B.acts.dayNew = el => {
-  const box = el.closest('.daylist'), inp = box && box.querySelector('.day-new'), t = pdate(el);
-  const v = inp ? inp.value.trim() : ''; if (!v) return;
-  const tk = B.addQuick(v, {due: t, pri: qPri}); if (!tk) return;
-  if (tk.pri === 4 && qPri !== 4) B.updTask(tk.id, {pri: qPri}, true);
-  if (qCrown) B.acts.crown({dataset: {id: tk.id, d: t}});
-  qCrown = false; qPri = 4;
-  setTimeout(() => { const i = B.$(`.daylist[data-d="${t}"] .day-new`); if (i) i.focus(); }, 30);
+  const box = el.closest('.today-quick'), input = box?.querySelector('.day-new'), date = pdate(el);
+  if (!input?.value.trim()) return;
+  const task = B.addQuick(input.value.trim(),{due:date,pri:qPri});
+  if (!task) return;
+  if (task.pri===4 && qPri!==4) B.updTask(task.id,{pri:qPri},true);
+  if (qCrown) B.acts.crown({dataset:{id:task.id,d:date}});
+  qCrown = false;
+  qPri = 4;
+  input.value = '';
+  quickControls(box);
+  // Refresh both the focus choices and the selected timetable, including Enter while the input has focus.
+  B.render(true);
+  B.$(`.today-quick[data-d="${date}"] .day-new`)?.focus({preventScroll:true});
 };
 B.acts.whenEdit = async el => {
   const t = pdate(el), id = el.dataset.id, cur = (B.day(t).when || {})[id] || '';

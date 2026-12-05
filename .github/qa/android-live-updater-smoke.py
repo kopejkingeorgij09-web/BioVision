@@ -25,26 +25,41 @@ def hierarchy():
     return ET.fromstring(adb("exec-out", "cat", "/sdcard/zov-updater-smoke.xml", timeout=8))
 
 
-def nodes(labels, editor=False):
+def bounds(node):
+    return list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+
+
+def nodes(labels, editor=False, content_only=False):
+    ui = hierarchy()
+    accepted = {label.casefold() for label in labels}
+    web = next((node for node in ui.iter("node") if node.get("class") == "android.webkit.WebView"), None)
+    if web is not None and content_only:
+        _, top, _, bottom = bounds(web)
+        visible_top = top + (bottom - top) // 10
+        visible_bottom = bottom - (bottom - top) // 7
+    else:
+        visible_top, visible_bottom = 0, float("inf")
     result = []
-    for node in hierarchy().iter("node"):
-        named = any(node.get(attr, "").strip() in labels for attr in ("text", "content-desc"))
+    for node in ui.iter("node"):
+        named = any(node.get(attr, "").strip().casefold() in accepted for attr in ("text", "content-desc"))
         editable = editor and node.get("class") == "android.widget.EditText"
         if not named and not editable:
             continue
-        coords = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        coords = bounds(node)
         if len(coords) == 4:
             left, top, right, bottom = coords
-            if right > left and bottom > top:
-                result.append(((left + right) // 2, (top + bottom) // 2))
+            center_y = (top + bottom) // 2
+            if right > left and bottom > top and visible_top < center_y < visible_bottom:
+                result.append(((left + right) // 2, center_y))
     return sorted(result, key=lambda point: point[1])
 
 
-def wait_for(*labels, timeout=35, scroll=False, editor=False):
+def wait_for(*labels, timeout=35, scroll=False, editor=False, content_only=False):
     deadline = time.monotonic() + timeout
+    tries = 0
     while time.monotonic() < deadline:
         try:
-            visible = nodes(labels, editor)
+            visible = nodes(labels, editor, content_only)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             visible = []
         if visible:
@@ -52,13 +67,25 @@ def wait_for(*labels, timeout=35, scroll=False, editor=False):
         if scroll:
             screen = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
             width, height = map(int, screen[-1])
-            adb("shell", "input", "swipe", width // 2, 3 * height // 4, width // 2, height // 3, 340)
+            lower, upper = 3 * height // 4, height // 3
+            if tries % 6 >= 3:
+                lower, upper = upper, lower
+            adb("shell", "input", "swipe", width // 2, lower, width // 2, upper, 340)
+        tries += 1
         time.sleep(0.7)
     raise RuntimeError(f"No visible control among {labels!r}")
 
 
 def tap(*labels, **kwargs):
-    adb("shell", "input", "tap", *wait_for(*labels, **kwargs))
+    point = wait_for(*labels, **kwargs)
+    print(f"Tapping {labels[0]} at {point}", flush=True)
+    adb("shell", "input", "tap", *point)
+
+
+def capture(name):
+    path = Path("/tmp/widget-previews/update-smoke") / (name + ".xml")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(ET.tostring(hierarchy(), encoding="unicode"))
 
 
 def version():
@@ -95,10 +122,14 @@ tap("Готово")
 step("Using the old Settings UI to look up the live update")
 tap("Ещё")
 tap("Настройки")
-tap("Проверить обновления", scroll=True)
+wait_for("Обновление приложения", scroll=True)
+wait_for("Проверить обновления", scroll=True, content_only=True)
+capture("before-check")
+tap("Проверить обновления", scroll=True, content_only=True)
 wait_for("Доступна версия " + args.expected_version)
+capture("offered-update")
 step("Downloading through the app and confirming the Android system installer")
-tap("Скачать и установить")
+tap("Скачать и установить", scroll=True, content_only=True)
 tap("Update", "Install", "Обновить", "Установить", timeout=110)
 deadline = time.monotonic() + 85
 while version() != expected:

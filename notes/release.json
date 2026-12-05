@@ -1,0 +1,18 @@
+{
+  "assets" : {
+    "macos" : {
+      "sha256" : "6dd90c7ad54ba34f9b63caf5f8e24d6a3ef8dddfd9af7d470726a65fa85ec99a",
+      "signature" : "ol1lUStnav\/Yrq3cqGgFq\/8UiCdRkOL+7llAXDK+OsU\/7M43+2bHNzfUByA8lk+MQuCbdc\/yuloAd12bLdoWBw=="
+    },
+    "studentAndroid" : {
+      "sha256" : "ef40d5477fc27c8efd6ac725d59e05a27e82a9c67857b91ddc042b6c640842c8",
+      "signature" : "2Oh0xZrCY+7W4aidtaJ13hzcaFCz8dNWvtNPHy0IgrpLFR5agG5akY\/5n7ni8VhtqA71itebuNMjg760o4HRDg=="
+    },
+    "studentWindows" : {
+      "sha256" : "1d2ff505cdf708e7fbb53b884c414f838e29d091ae7ee969f5870e6c3a897a83",
+      "signature" : "iWyt\/ln0A0bBgrfwO1QhCzmaPZLHtoFAlTAqMDEN4Y5W9XTUuPScSI\/q+3XrceddJLMaNQ6bY63cMELkL1ZNDg=="
+    }
+  },
+  "code" : 19,
+  "version" : "1.1.2"
+}

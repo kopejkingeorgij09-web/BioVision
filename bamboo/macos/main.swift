@@ -491,7 +491,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         $('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
         B.render(true);
         click('.gr-actions [data-act=focusToggle]');
-        const linked=B.focus.current().timer.id;
+        const linked=B.focus.current().timer.id, treeId=B.focus.current().timer.target.id;
+        const continueTree=()=>{
+          B.acts.focusOpenPlant({dataset:{id:treeId}});
+          click('#sheet [data-act=focusContinueTree]');
+        };
         check(B.focus.current().timer.target.variant==='abies','linked spruce');
         location.hash='#/board';B.render(true);
         check($('.bd-active .bd-in-focus') && $('.bd-focus-session').textContent.includes('Дело для фокуса'),'linked board session');
@@ -507,6 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         await reset();
         for (const mode of ['timer', 'pomo']) {
           click('[data-mode="' + mode + '"]');
+          continueTree();
           click('[data-act=focusToggle]');
           check(B.focus.current()?.timer.mode === mode && B.focus.current().timer.running, mode + ' start');
           click('[data-act=focusToggle]');
@@ -535,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         } finally { await ctx.close(); }
         check(typeof window.ZovFocus?.postMessage==='function','macOS focus bridge');
         B.put('focuspref_strict',{value:true});
+        continueTree();
         B.focus.append('start');
         check(B.focus.current()?.timer.target && B.focus.strictSince()===0,'old strict setting leaves new timer running in background');
         return B.focus.current().timer.id;

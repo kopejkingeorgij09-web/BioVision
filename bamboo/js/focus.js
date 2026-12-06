@@ -323,7 +323,7 @@ function append(action,selectedCard){
   const op={id,parent:head?.id || '',at:now,timer};
   if(old?.phase==='work' && !finished && old.id!==timer?.id)op.abandoned=old.id;
   B.put('focusop_'+id,op,false,true);
-  if(timer?.target && (!old || timer.id!==old.id || !chosenPlant))chosenPlant={id:timer.target.id};
+  if(timer?.target && timer.id!==old?.id)chosenPlant=null;
   B.persistLocal();
   B.androidReminders?.focusChanged?.();
   tick();
@@ -1011,7 +1011,7 @@ B.acts.focusGroveFit=()=>groveHandle?.fit();
 function frameFor(forest){
   const draft=chosenPlant?.draft;
   return {plants:visibleTrees(forest),totalTrees:forest.trees.length,active:visibleTrees(forest).find(t=>t.active),
-    selectedId:chosenPlant?.id,placing:!!placement,preview:draft?{...draft,species:spruceByVariant(draft.variant)?.id}:null,
+    selectedId:chosenPlant?.id||current()?.timer?.target?.id,placing:!!placement,preview:draft?{...draft,species:spruceByVariant(draft.variant)?.id}:null,
     location:B.groveLocation?.current()};
 }
 function unmountGrove(){

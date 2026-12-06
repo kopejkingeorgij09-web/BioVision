@@ -66,20 +66,44 @@ test('both timer modes notify once, pauses postpone the deadline, a reset cancel
     assert.deepEqual(messages,[label]);assert.deepEqual(notifications,[label]);
     assert.equal(sources.filter(s=>s.name==='chime').length,1);
     assert.equal(B.focus.sessions().length,1);
-    await B.acts.focusReset();B.acts.focusToggle();await B.acts.focusReset();advance(20*60000);
+    const treeId=B.focus.current().timer.target.id;
+    await B.acts.focusReset();B.acts.focusContinueTree({dataset:{id:treeId}});
+    B.acts.focusToggle();await B.acts.focusReset();advance(20*60000);
     assert.equal(messages.length,1);assert.equal(B.focus.widgetSnapshot().until,0);
     pref('chimeVolume',0);assert.equal(B.focus.widgetSnapshot().chime,false);
   }
 });
 test('Pomodoro rotation gives the selected short and long breaks and returns to work',()=>{
-  const {B,pref,advance,choose}=studio();choose();
+  const {B,pref,advance,choose}=studio();
   pref('mode','pomo');pref('work',20);pref('short',2);pref('long',4);pref('every',2);
   for(const n of [2,4]){
+    choose('spruce',n*3,2);
     B.focus.append('toggle');assert.equal(B.focus.current().timer.phase,'work');advance(20*60000);
     B.focus.append('toggle');assert.equal(B.focus.current().timer.phase,'break');assert.equal(B.focus.current().timer.total,n*60000);
     advance(n*60000);
   }
   assert.equal(B.focus.sessions().length,2);
+});
+
+test('each new work interval needs a fresh planting choice after expiration or an early reset; pausing keeps the running interval',async()=>{
+  for(const early of [false,true]){
+    const {B,advance,choose}=studio(),f=B.focus;
+    let dialog='';B.sheet=html=>{dialog=html;};
+    choose('blue-spruce');B.acts.focusToggle();
+    const first=f.current().timer,treeId=first.target.id;
+    advance(minute);B.acts.focusToggle();advance(minute);B.acts.focusToggle();
+    assert.equal(f.current().timer.id,first.id);assert.equal(f.current().timer.target.id,treeId);
+    if(early)await B.acts.focusReset();else advance(24*minute);
+    const head=f.current(),count=B.list('focusop_').length,account=f.planting.model();
+    assert.equal(f.append('start'),false);dialog='';B.acts.focusToggle();
+    assert.match(dialog,/Питомник елового леса/);
+    assert.equal(f.current(),head);assert.equal(B.list('focusop_').length,count);
+    assert.equal(f.planting.model().coins,account.coins);assert.equal(f.planting.model().trees[0].paid,account.trees[0].paid);
+    B.acts.focusContinueTree({dataset:{id:treeId}});B.acts.focusToggle();
+    const second=f.current().timer;
+    assert.notEqual(second.id,first.id);assert.equal(second.target.id,treeId);
+    assert.equal(f.planting.model().trees.length,1);assert.equal(f.planting.model().trees[0].history.length,2);
+  }
 });
 test('reload within a minute of completion cannot repeat the same notification; stale deadlines stay silent',()=>{
   const storage=new Map(),first=studio(storage);
@@ -171,9 +195,9 @@ test('history attributes actual work across pauses, switches, restarts and deadl
   const a={id:'event:e:2026-11-26',lane:'active',title:'Урок'};
   const b={...a,id:'event:e:2026-11-27'};
   focus.append('start',a);advance(10000);focus.append('toggle');advance(60000);
-  focus.append('toggle');advance(7000);focus.append('start',b);
+  focus.append('toggle');advance(7000);choose('spruce',7,2);focus.append('start',b);
   advance(33000);focus.append('reset');advance(40000);
-  focus.append('start',a);advance(26*60000);focus.append('break',a);advance(4*60000);
+  choose('spruce',14,2);focus.append('start',a);advance(26*60000);focus.append('break',a);advance(4*60000);
   const totals=focus.timeByCard();
   assert.equal(totals.size,2);
   assert.equal(totals.get(a.id),25*60000+17000);
@@ -183,7 +207,7 @@ test('history attributes actual work across pauses, switches, restarts and deadl
 test('new work is 20–120 min; upgrading keeps legacy minutes and starts with an empty meadow',()=>{
   const {B,advance,pref,page,choose}=studio(),f=B.focus,minute=60000;choose();
   pref('work',1);f.append('start');assert.equal(f.current().timer.total,20*minute);
-  f.append('reset');pref('work',180);f.append('start');assert.equal(f.current().timer.total,120*minute);
+  f.append('reset');pref('work',180);choose('spruce',7,2);f.append('start');assert.equal(f.current().timer.total,120*minute);
   const legacy=studio(),start=page.Date.now();
   let sheet;legacy.B.sheet=html=>{sheet=html;};
   const old=(id,parent,at,minutes)=>({id,parent,at,timer:{id,total:minutes*minute,until:at+minutes*minute,running:true,phase:'work'}});
@@ -199,7 +223,8 @@ test('a late review is offered once and recomputes only that work interval inclu
   const {B,advance,tick,page,choose,rate}=studio(),f=B.focus,sheets=[];
   choose();f.append('start');const first=f.current().timer,treeId=first.target.id;
   B.sheet=html=>sheets.push(html);page.document.hidden=true;
-  advance(26*minute);assert.equal(sheets.length,0);f.append('start');
+  advance(26*minute);assert.equal(sheets.length,0);
+  B.acts.focusContinueTree({dataset:{id:treeId}});f.append('start');
   page.document.hidden=false;B.sheetOpen=()=>true;tick();assert.equal(sheets.length,0);
   B.sheetOpen=()=>false;tick();tick();assert.equal(sheets.length,1);
   assert.match(sheets[0],/Как прошёл фокус/);

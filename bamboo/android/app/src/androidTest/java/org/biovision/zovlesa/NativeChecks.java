@@ -155,6 +155,7 @@ public final class NativeChecks extends Instrumentation {
                 +"location.hash='#/board/focus';B.render(true);true");
         for (String mode : new String[]{"timer","pomo"}) {
             js("document.querySelector('[data-act=focusMode][data-mode="+mode+"]').click();"
+                    +"B.acts.focusContinueTree({dataset:{id:backgroundTree}});"
                     +"document.querySelector('[data-act=focusToggle]').click();true");
             check("true".equals(js("B.focus.current().timer.mode==='"+mode+"'")), "Timer mode selection");
             expectFocusAlarm(context, visibleFocusDeadline(), "Start " + mode);
@@ -200,7 +201,8 @@ public final class NativeChecks extends Instrumentation {
                 +"document.querySelector('.gr-actions [data-act=focusNursery]').click();"
                 +"document.querySelector('#sheet [data-act=focusSpecies][data-species=spruce]').click();"
                 +"document.querySelector('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));"
-                +"B.focus.append('start');window.backgroundSession=B.focus.current().timer.id;true");
+                +"B.focus.append('start');window.backgroundSession=B.focus.current().timer.id;"
+                +"window.backgroundTree=B.focus.current().timer.target.id;true");
         long backgroundDeadline = visibleFocusDeadline();
         expectFocusAlarm(activity, backgroundDeadline, "Before leaving the app");
         PowerManager power = activity.getSystemService(PowerManager.class);

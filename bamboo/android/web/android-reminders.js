@@ -123,7 +123,7 @@
   }
 
   const enable = () => { if (!status?.enabled) send('enable'); };
-  B.androidReminders = {refresh, queue, enable, settings};
+  B.androidReminders = {refresh, queue, enable, settings, focusChanged:sync};
   B.acts.androidEnableReminders = enable;
   B.acts.androidExactReminders = () => send('exact');
   B.acts.androidTestReminder = () => { send('test'); B.toast('Уведомление через 15 секунд. Можно закрыть приложение.'); };

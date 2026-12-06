@@ -84,6 +84,8 @@ final class ReminderScheduler {
     }
 
     static boolean validTarget(String kind, String id, String date) {
+        // The calendar projects advanced planner records as events addressed by their original task ID.
+        if ("event".equals(kind) && id != null && id.startsWith("planner/")) id = id.substring("planner/".length());
         return id != null && (("page".equals(kind) && java.util.Arrays.asList("today", "board/focus", "calendar", "study/shad", "study/alberts", "habits", "read",
                 "tasks/week", "tasks/calendar", "tasks/shad", "tasks/alberts").contains(id))
                 || ("albertsLog".equals(kind) && "book".equals(id))

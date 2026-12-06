@@ -324,7 +324,9 @@ function append(action,selectedCard){
   if(old?.phase==='work' && !finished && old.id!==timer?.id)op.abandoned=old.id;
   B.put('focusop_'+id,op,false,true);
   if(timer?.target && (!old || timer.id!==old.id || !chosenPlant))chosenPlant={id:timer.target.id};
-  B.persistLocal();tick();
+  B.persistLocal();
+  B.androidReminders?.focusChanged?.();
+  tick();
   return true;
 }
 const format=ms=>{const sec=Math.ceil(ms/1000);return B.pad(Math.floor(sec/60))+':'+B.pad(sec%60);};

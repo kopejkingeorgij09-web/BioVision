@@ -36,11 +36,12 @@ public final class NativeChecks extends Instrumentation {
         // WebView can serialize epoch milliseconds in scientific notation.
         return new java.math.BigDecimal(js("B.focus.current().timer.until")).longValueExact();
     }
-    private void expectFocusAlarm(Context context, long deadline) throws Exception {
+    private void expectFocusAlarm(Context context, long deadline, String step) throws Exception {
+        long scheduled = 0;
         for (int attempt = 0; attempt < 50; attempt++) {
             JSONArray items = new JSONArray(context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
                     .getString("schedule", "[]"));
-            long scheduled = 0;
+            scheduled = 0;
             for (int i = 0; i < items.length(); i++) {
                 org.json.JSONObject item = items.getJSONObject(i);
                 if ("board/focus".equals(item.optString("id"))) scheduled = item.getLong("start");
@@ -48,7 +49,9 @@ public final class NativeChecks extends Instrumentation {
             if (scheduled == deadline) return;
             Thread.sleep(100);
         }
-        throw new AssertionError("Native focus deadline differs from the visible timer");
+        throw new AssertionError(step + ": expected native focus deadline " + deadline + ", got " + scheduled
+                + "; WebView state " + js("({notifications:B.focus.notifications(),running:B.focus.current()?.timer?.running,"
+                +"until:B.focus.current()?.timer?.until,visibility:document.visibilityState})"));
     }
 
     private void expectTaskAlarm(Context context, String id, String day, boolean present) throws Exception {
@@ -154,9 +157,9 @@ public final class NativeChecks extends Instrumentation {
             js("document.querySelector('[data-act=focusMode][data-mode="+mode+"]').click();"
                     +"document.querySelector('[data-act=focusToggle]').click();true");
             check("true".equals(js("B.focus.current().timer.mode==='"+mode+"'")), "Timer mode selection");
-            expectFocusAlarm(context, visibleFocusDeadline());
+            expectFocusAlarm(context, visibleFocusDeadline(), "Start " + mode);
             js("document.querySelector('[data-act=focusToggle]').click();true");
-            expectFocusAlarm(context, 0);
+            expectFocusAlarm(context, 0, "Pause " + mode);
             if ("timer".equals(mode)) {
                 js("document.querySelector('[data-act=focusReset]').click();"
                         +"document.querySelector('[data-act=dlgYes]').click();true");
@@ -166,7 +169,7 @@ public final class NativeChecks extends Instrumentation {
                 js("(()=>{const op=B.focus.current();"
                         +"B.put('focusop_'+op.id,{...op,timer:{...op.timer,left:60000}});"
                         +"document.querySelector('[data-act=focusToggle]').click();return true;})()");
-                expectFocusAlarm(context, visibleFocusDeadline());
+                expectFocusAlarm(context, visibleFocusDeadline(), "Resume " + mode);
             }
         }
     }
@@ -199,7 +202,7 @@ public final class NativeChecks extends Instrumentation {
                 +"document.querySelector('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));"
                 +"B.focus.append('start');window.backgroundSession=B.focus.current().timer.id;true");
         long backgroundDeadline = visibleFocusDeadline();
-        expectFocusAlarm(activity, backgroundDeadline);
+        expectFocusAlarm(activity, backgroundDeadline, "Before leaving the app");
         PowerManager power = activity.getSystemService(PowerManager.class);
         shell("input keyevent KEYCODE_SLEEP");
         try {
@@ -224,7 +227,7 @@ public final class NativeChecks extends Instrumentation {
                 "Returning from the launcher did not deliver the original departure time");
         check("true".equals(js("B.focus.current()?.timer?.id===backgroundSession && B.focus.strictSince()===0")),
                 "Switching apps interrupted the focus timer");
-        expectFocusAlarm(activity, backgroundDeadline);
+        expectFocusAlarm(activity, backgroundDeadline, "After returning from the launcher");
         js("B.focus.append('reset');B.put('focuspref_strict',{value:false});B.render(true);true");
     }
     private String visibleText(View v){
@@ -507,6 +510,12 @@ public final class NativeChecks extends Instrumentation {
             check(focus,"Focus completion was not delivered after the WebView closed");
             ZovWidget.clear(c);ReminderScheduler.replace(c,new JSONArray());
             check(!ReminderScheduler.validTarget("page","bad/page",""),"Invalid navigation accepted");
+            check(ReminderScheduler.validTarget("event","planner/native_task-42",date),
+                "A converted planner task cannot receive a calendar reminder");
+            check(!ReminderScheduler.validTarget("event","planner/../native_task",date),
+                "Invalid planner event identifier accepted");
+            check(!ReminderScheduler.validTarget("task","planner/native_task-42",date),
+                "Planner event identifier accepted as an ordinary task");
             check(!ReminderScheduler.validTarget("shad","../5",date),"Invalid SHAD id accepted");
             result.putString("stream","PASS: WebView bridge, task/event background notifications, native widgets, live forest and offline habit actions, private snapshot cleanup\n");
             finish(Activity.RESULT_OK,result);

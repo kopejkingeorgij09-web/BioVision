@@ -72,6 +72,7 @@ B.removeCalendarTask = t => {
     if (next && origin !== t.id) B.saveTask({...previous, repNext:next},true);
   }
   B.delTask(t.id);
+  B.calendarView?.pruneFiles?.(t.calendarEntry?.attachments||t.entryExtras?.attachments);
   B.list('f_').filter(f=>f.task===t.id).forEach(f=>B.put('f_'+f.id,null));
 };
 

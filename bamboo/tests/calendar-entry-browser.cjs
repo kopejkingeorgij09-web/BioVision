@@ -63,6 +63,7 @@ async function run() {
     await field('title').fill('После смены типа');
     await save();
     await page.reload();
+    await page.waitForFunction(() => window.B?.render && document.querySelector('.ac'));
     await open('planner/legacy');
     assert.equal(await form.locator('[data-v=event]').getAttribute('aria-pressed'),'true');
     await form.locator('[data-v=task]').click();

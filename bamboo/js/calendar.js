@@ -579,7 +579,7 @@ function anchorEditor(selector){
 function plannerRepeat(t){
   if(!t.rep)return null;
   const f=t.rep.f, map={day:'daily',n:'daily',wd:'weekly',week:'weekly','2week':'weekly',month:'monthly',year:'yearly'};
-  return map[f]?{freq:map[f],every:f==='n'?t.rep.n||1:f==='2week'?2:1,...(f==='wd'?{days:[0,1,2,3,4]}:{})}:null;
+  return map[f]?{freq:map[f],...(t.repUntil?{until:t.repUntil}:{}),every:f==='n'?t.rep.n||1:f==='2week'?2:1,...(f==='wd'?{days:[0,1,2,3,4]}:{})}:null;
 }
 function plannerEntry(t){
   if(t.calendarEntry)return {...t.calendarEntry,title:t.title,notes:t.notes||'',proj:t.proj};
@@ -912,7 +912,7 @@ function plannerFormat(ctx,draft){
 }
 function savePlannerDraft(ctx,draft,patch,asPlanner){
   const t=ctx.planner?B.task(ctx.planner.id):B.newTask({});
-  const next={...updatePlannerSchedule(t,draft,ctx.original),...patch};
+  const next={...updatePlannerSchedule(t,draft,ctx.original),...(!ctx.original?ctx.e.taskDetails:{}),...patch};
   if(asPlanner){
     if(ctx.repeatEdited)next.rep=null;
     delete next.calendarEntry;
@@ -964,7 +964,7 @@ async function submitEditor(form){
       throw Error('Для переноса без даты выбери одно вхождение серии.');
     if(ctx.e.reminderDraft && !f.absoluteReminder.value && !draft.alerts.length)throw Error('Укажи время напоминания.');
     const asPlanner=plannerFormat(ctx,draft);
-    const newPlanner=!ctx.original && (ctx.e.reminderDraft || (asPlanner && !draft.location && !draft.url && !draft.attachments.length));
+    const newPlanner=!ctx.original && (ctx.e.reminderDraft || ctx.e.duplicatePlanner || (asPlanner && !draft.location && !draft.url && !draft.attachments.length));
     B.historyStep(()=>{
       files.forEach(file=>B.put('ef_'+file.id,file));
       if(ctx.predicted){
@@ -992,6 +992,7 @@ async function submitEditor(form){
       }
       pruneFiles(removed);
     });
+    B.persistLocal();
     if((f.androidAlert.value && f.androidAlert.value!==f.androidAlert.dataset.current) || patch.remind?.at)B.eventAlerts.enable();
     B.closeSheet();B.render(true);
     B.toast(draft.type==='task'?'Задача сохранена':'Событие сохранено');
@@ -1153,7 +1154,10 @@ function shadEditor(id,part,week){
 B.acts.acDuplicate=()=>{
   const ctx=editContext; if(!ctx) return;
   const e=ctx.e;
-  editor({...newDraft(e.start,e.end),title:e.title,proj:e.proj,type:e.type,activity:e.activity,habitId:e.habitId,notes:e.notes,location:e.location,url:e.url,alerts:e.alerts,attachments:e.attachments});
+  const {subs,pri,color,big,dl}=ctx.details;
+  const taskDetails={subs:(subs||[]).map(s=>({id:B.uid(),t:s.t,done:false})),pri,color,big,dl};
+  editor({...newDraft(e.start,e.end),title:e.title,proj:e.proj,type:e.type,activity:e.activity,habitId:e.habitId,notes:e.notes,
+    location:e.location,url:e.url,alerts:e.alerts,attachments:e.attachments,repeat:e.repeat,taskDetails,duplicatePlanner:!!ctx.planner});
 };
 function deleteEvent(master,on,scope){
   const first=C.dateOf(master.start);
@@ -1887,7 +1891,7 @@ function openReminder(id,on){
 }
 B.views = B.views || {};
 B.views.calendar = {title: 'Календарь', render, mount, unmount};
-B.calendarView={openPlannerTask,updateStep(card,stepId,done){
+B.calendarView={openPlannerTask,pruneFiles,updateStep(card,stepId,done){
     const event=get(card.ref);
     if(!event)return;
     const patch=subs=>subs.map(s=>s.id===stepId?{...s,done,doneAt:done?Date.now():null}:s);

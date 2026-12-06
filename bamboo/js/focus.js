@@ -147,6 +147,10 @@ const spruceKinds=[
 ];
 const forestId='spruce-1', ruleVersion=1;
 const spruceByVariant=variant=>spruceKinds.find(kind=>kind.variant===variant);
+function growthForProgress(progress){
+  const {sproutProgress,matureGrowth}=window.GroveLedger.rules;
+  return Math.max(0,(progress-sproutProgress)/(1-sproutProgress)*matureGrowth);
+}
 let chosenPlant=null, placement=null;
 function scaleFor(minutes,depth=null){
   return (.48+.67*B.clamp((minutes-20)/100,0,1))*(depth>=4?1.32:1);
@@ -240,7 +244,7 @@ function forestModel(now=Date.now()){
     legacy.push({...tree,...treePosition(tree,old.trees.length)});
   }
   const inherited=legacy.filter(tree=>!tree.withered && tree.species==='spruce').map(tree=>({
-    ...tree,variant:'abies',forestId,price:0,baseGrowth:Math.max(0,(tree.progress-.06)/.94*600),
+    ...tree,variant:'abies',forestId,price:0,baseGrowth:growthForProgress(tree.progress),
     history:[byId.get(tree.id)].filter(Boolean).map(s=>({
       sessionId:s.id,startedAt:s.startedAt,endedAt:s.endedAt,title:s.title,card:s.card,day:B.dayOf(s.startedAt),
       activeMinutes:spent(s.active,now)/minute,pauseMinutes:spent(s.pauses,now)/minute,depth:tree.depth
@@ -256,7 +260,14 @@ function forestModel(now=Date.now()){
   const grafted=new Map(legacy.map(t=>[t.id,t]));
   const managed=replay.trees.map(t=>{
     const prior=grafted.get(t.id), ongoing=t.history.some(h=>h.sessionId===s?.id && !expired(s,now));
-    const progress=prior && !t.history.some(h=>h.sessionId!==prior.id) ? prior.progress : t.progress;
+    const adoption=adoptions.get(t.id);
+    let progress=prior && !t.history.some(h=>h.sessionId!==prior.id) ? prior.progress : t.progress;
+    if(Number.isFinite(adoption?.progress)){
+      const baseline=adoption.baseGrowth+adoption.activeMinutes;
+      const available=window.GroveLedger.rules.matureGrowth-baseline;
+      const fraction=available>0?B.clamp((t.growth-baseline)/available,0,1):1;
+      progress=adoption.progress+(1-adoption.progress)*fraction;
+    }
     grafted.delete(t.id);
     return {...prior,...t,species:spruceByVariant(t.variant)?.id||'spruce',day:B.dayOf(t.plantedAt),
       at:t.plantedAt,progress,active:ongoing || !!prior?.active,scale:prior?.scale ?? .84};
@@ -1223,6 +1234,7 @@ addEventListener('zov-focus-leave',event=>{
   if(strictAvailable() && Number.isSafeInteger(at))window.ZovFocus.postMessage('ack:'+at);
 });
 B.onReady?.(()=>{
+  operationIndex=null;cacheVersion=-1;intervalCache=null;
   const head=current(), timer=head?.timer, now=Date.now();
   const adoptable=timer?.phase==='work' && timer.species==='spruce' && !timer.target &&
     !expired(timer,now) && !operations().adoptions.has(timer.id);
@@ -1232,9 +1244,10 @@ B.onReady?.(()=>{
     const session=workIntervals().find(row=>row.id===timer.id);
     if(session){
       const shape=B.clamp(1-remaining(timer,now)/timer.total,0,1);
-      const baseGrowth=Math.max(0,(shape-.06)/.94*600-spent(session.active,now)/minute);
+      const activeMinutes=spent(session.active,now)/minute;
+      const baseGrowth=Math.max(0,growthForProgress(shape)-activeMinutes);
       const point=treePosition(timer,legacyForest(now).trees.length);
-      entry.adopt={id:timer.id,plantedAt:session.startedAt,baseGrowth,
+      entry.adopt={id:timer.id,plantedAt:session.startedAt,baseGrowth,activeMinutes,progress:shape,
         target:{id:timer.id,forestId,variant:'abies',price:0,rulesVersion:ruleVersion,...point}};
     }
   }

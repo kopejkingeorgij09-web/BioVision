@@ -5,7 +5,7 @@
   'use strict';
   const MINUTE = 60000;
   const rules = Object.freeze({
-    version:1, forestId:'spruce-1', msPerCoin:5*MINUTE, matureGrowth:600, sproutProgress:.06,
+    version:1, forestId:'spruce-1', msPerCoin:5*MINUTE, matureGrowth:600, sproutProgress:.20,
     factors:Object.freeze([1,.6,.8,1,1.1,1.2])
   });
   const stamp = value => Number.isSafeInteger(value) && value >= 0;

@@ -615,6 +615,17 @@ const coinMark='<span class="gr-coin" aria-hidden="true"></span>';
 function speciesMark(id){
   return `<span class="gr-species-mark" data-species="${esc(id)}" aria-hidden="true">${icon(bySpecies(id).conifer?'tree':'leaf')}</span>`;
 }
+const spruceSilhouettes={
+  abies:{color:'#39714c',crown:'M20 3C18 10 16 13 13 16L17 16Q12 23 8 24L13 24Q8 31 4 33Q11 35 17 33L17 40H23V33Q29 36 36 33Q31 31 27 24L32 24Q27 21 23 16L27 17Q23 12 20 3Z'},
+  pungens:{color:'#568b81',crown:'M20 5Q17 12 13 16L15 17Q10 24 7 26L12 26Q8 31 3 35Q10 38 17 35V41H23V35Q31 38 37 35Q31 31 28 26L33 26Q29 22 25 17L28 17Q24 12 20 5Z'},
+  omorika:{color:'#2d6352',crown:'M20 2Q19 11 15 16L18 15Q15 23 13 24L17 23Q12 30 10 34Q14 36 18 35V42H22V35Q26 37 31 34Q27 30 23 23L27 24Q23 20 22 15L25 16Q22 10 20 2Z'}
+};
+function spruceThumbnail(kind){
+  const silhouette=spruceSilhouettes[kind?.variant];
+  if(!silhouette)return speciesMark(kind?.id||'spruce');
+  return `<span class="gr-species-mark gr-spruce-thumb" data-species="${kind.id}" aria-hidden="true"><svg viewBox="0 0 40 44" width="32" height="34">
+    <path d="${silhouette.crown}" fill="${silhouette.color}"/><path d="M20 8v33M20 30l-9-3M20 24l7-3M20 18l-4-3" stroke="#fff" stroke-opacity=".27" stroke-linecap="round" fill="none"/></svg></span>`;
+}
 B.acts.focusGroveScope=el=>{
   groveDay=el.dataset.scope==='day'?(lastGroveDay||B.today()):'';
   B.render(true);
@@ -665,7 +676,7 @@ B.acts.focusNursery=()=>{
     <p class="hint">За 5 минут активного фокуса начисляется одна монета. Выбирай любую ель и место для неё.</p>
     <div class="gr-species-list">${spruceKinds.map(kind=>
       `<button class="gr-choice" type="button" data-act="focusSpecies" data-species="${kind.id}">
-        ${speciesMark(kind.id)}<span><b>${kind.name}</b><small>${kind.latin} · ${kind.rarity}</small></span>${kind.price} ${coinMark}</button>`
+        ${spruceThumbnail(kind)}<span><b>${kind.name}</b><small>${kind.latin} · ${kind.rarity}</small></span>${kind.price} ${coinMark}</button>`
     ).join('')}</div>
   </section>`);
 };
@@ -892,7 +903,7 @@ function studio(){
         ${live?`<progress class="gr-progress" aria-label="Выполнено времени" data-focus-progress max="1" value="${level}"></progress>`:
           `<button type="button" class="gr-duration" data-act="focusDuration" aria-label="Изменить длительность сеанса, ${pref('work')} минут">${icon('timer')} ${pref('work')} мин ${symbol('sliders')}</button>`}
       </div>
-      <div class="gr-choices"><button class="gr-species" type="button" data-act="${selected?'focusOpenPlant':'focusNursery'}" ${selected?`data-id="${esc(selected.id)}"`:''}>${speciesMark(kind?.id||'spruce')}<span>
+      <div class="gr-choices"><button class="gr-species" type="button" data-act="${selected?'focusOpenPlant':'focusNursery'}" ${selected?`data-id="${esc(selected.id)}"`:''}>${spruceThumbnail(kind)}<span>
         <small>${planted?'Дерево сеанса':draft?'Место выбрано':selected?'Продолжение посадки':'Дерево для фокуса'}</small>
         <b>${kind?esc(kind.name):'Выбрать ель'}</b></span>${icon('right')}</button>
         ${kind?`<div class="gr-funding">

@@ -16,7 +16,7 @@
       if (at >= now - C.DAY * C.MIN)
         items.push({at, kind, id, date, start, before, title: String(title || '').slice(0, 160)});
     };
-    for (const t of B.tasks()){
+    for (const t of B.allPlannerTasks()){
       const start = t.remind?.at;
       if (!t.done && C.valid(start) && start.length === 16)
         add('task', t.id, t.due || '', start, 0, t.title);
@@ -28,7 +28,10 @@
       const occurrences = e.repeat ? C.occurrences(e, B.add(today, -1), until) : [e];
       for (const x of occurrences){
         const date = C.dateOf(x.start), start = x.start.length === 10 ? x.start + 'T09:00' : x.start;
-        for (const minutes of alerts) add('event', e.id, date, start, minutes, x.title);
+        for (const minutes of alerts){
+          if(!C.sharesPlannerReminder(x,new Date(start).getTime()-minutes*C.MIN))
+            add('event',e.id,date,start,minutes,x.title);
+        }
       }
     }
     const focus=B.focus?.current()?.timer;

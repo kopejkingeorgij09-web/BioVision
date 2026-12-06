@@ -2,7 +2,7 @@
 (function(){
 const C = B.calData;
 const taskId = id => 'task:' + id;
-const eventId = (e, day) => 'event:' + e.id + ':' + (e.repeat ? day : 'single');
+const eventId = (e, day) => e.plannerId && !e.repeat ? taskId(e.plannerId) : 'event:' + e.id + ':' + (e.repeat ? day : 'single');
 const task = t => t && !t.deleted ? {
   id:taskId(t.id), source:'task', ref:t.id, completedAt:t.doneAt, ord:t.ord, created:t.created, title:t.title, notes:t.notes, on:t.due, time:t.time || '',
   lane:t.done?'done':t.boardLane==='active'?'active':'plan',
@@ -10,7 +10,7 @@ const task = t => t && !t.deleted ? {
   steps:(t.subs || []).map(s=>({id:s.id,title:s.t,done:!!s.done}))
 } : null;
 // A calendar slot in the SHAD project can represent coursework even without a task type.
-const isShadEvent = e => (e.kind==='event'?B.get('e_'+e.id)?.proj:e.proj)==='shad';
+const isShadEvent = e => (e.kind==='event'?C.getEvent(e.id)?.proj:e.proj)==='shad';
 const boardEvent = e => C.isTask(e) || isShadEvent(e);
 function liveEvent(e){
   if(!boardEvent(e))return false;
@@ -20,10 +20,11 @@ function liveEvent(e){
 }
 function event(e,meta=B.get('boardlane_'+eventId(e,e.on)),day=e.on){
   const id = eventId(e,e.on), time=e.start.startsWith(day+'T')?e.start.slice(11):'';
+  const owner=e.plannerId && B.task(e.plannerId);
   const label=!time && e.start<day && e.end.startsWith(day+'T')?'До '+e.end.slice(11):time || 'Весь день';
   return {id,source:'event',ref:e.id,on:e.on,habitId:e.habitId,start:e.start,end:e.end,time,title:e.title,
     notes:e.notes,context:[label,isShadEvent(e)?'ШАД':''].filter(Boolean).join(' · '),
-    lane:C.done(e)?'done':meta?.lane==='active'?'active':'plan',steps:[]};
+    lane:C.done(e)?'done':(meta?.lane==='active' || (owner && !e.repeat && owner.boardLane==='active'))?'active':'plan',steps:(owner?.subs || e.taskDetails?.subs || []).map(s=>({id:s.id,title:s.t,done:!!s.done}))};
 }
 const sourceOrder={event:0,task:1,shad:2,phagi:3};
 function bySchedule(a,b){
@@ -73,8 +74,8 @@ function get(id,meta=B.get('boardlane_'+id)){
   }
   if (id.startsWith('task:')) return task(B.task(id.slice(5)));
   if (!id.startsWith('event:')) return null;
-  const split=id.lastIndexOf(':'), day=id.slice(split+1), e=B.get('e_'+id.slice(6,split));
-  if(!e || !boardEvent(e) || !C.valid(e.start) || !C.valid(e.end) || B.calendarView.plannerOrigin(e)!=='personal')return null;
+  const split=id.lastIndexOf(':'), day=id.slice(split+1), e=C.getEvent(id.slice(6,split));
+  if(!e || !C.valid(e.start) || !C.valid(e.end) || B.calendarView.plannerOrigin(e)!=='personal')return null;
   if(day==='single')return e.repeat?null:event({...e,on:C.dateOf(e.start)},meta);
   if(!e.repeat || !C.validDate(day))return null;
   const occ = C.occurrences(e,day,day).find(x=>x.on===day);
@@ -111,7 +112,7 @@ function track(key,before,after){
       for(const occ of C.occurrences(e,day,day))if(occ.on===day)calendarMark(occ,!!oldMarks[e.habitId],!!newMarks[e.habitId]);
     }
   } else if(key.startsWith('ec_cal_') || key.startsWith('w_cal_')){
-    const mark=after || before, e=mark && B.get('e_'+mark.calendarId);
+    const mark=after || before, e=mark && C.getEvent(mark.calendarId);
     const other=B.get((key.startsWith('ec_')?'w_':'ec_')+mark?.id);
     if(e && boardEvent(e) && !e.habitId && !other && B.calendarView.plannerOrigin(e)==='personal'){
       const occ=C.occurrences(e,mark.date,mark.date).find(x=>x.on===mark.date);
@@ -141,7 +142,7 @@ function move(card,lane){
     if (!!t.done!==(lane==='done')) B.setDone({...t,boardLane:lane==='done'?t.boardLane:lane},lane==='done');
     else B.saveTask({...t,boardLane:lane});
   } else if (card.source==='event'){
-    const e={...B.get('e_'+card.ref),on:card.on};
+    const e={...C.getEvent(card.ref),on:card.on};
     if (!!C.done(e)!==(lane==='done') && C.toggle(e) === false){
       B.toast('Тренировку можно отметить в день плана');
       return;

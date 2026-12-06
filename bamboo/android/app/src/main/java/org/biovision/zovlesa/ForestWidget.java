@@ -62,10 +62,13 @@ public final class ForestWidget extends AppWidgetProvider {
         alarms.set(AlarmManager.RTC,(now/SKY_INTERVAL+1)*SKY_INTERVAL,broadcast(c,TICK));
         PendingIntent deadline=broadcast(c,DEADLINE);
         if(session.running){
+            JSONObject active=snapshot.optJSONObject("session");
+            long sprout=active==null?0:active.optLong("visualFrom");
+            long refreshAt=sprout>now?Math.min(session.until,sprout):session.until;
             if(Build.VERSION.SDK_INT<31||alarms.canScheduleExactAlarms()){
-                try {alarms.setExact(AlarmManager.RTC,session.until,deadline);}
-                catch(SecurityException ignored){alarms.set(AlarmManager.RTC,session.until,deadline);}
-            }else alarms.set(AlarmManager.RTC,session.until,deadline);
+                try {alarms.setExact(AlarmManager.RTC,refreshAt,deadline);}
+                catch(SecurityException ignored){alarms.set(AlarmManager.RTC,refreshAt,deadline);}
+            }else alarms.set(AlarmManager.RTC,refreshAt,deadline);
         }else alarms.cancel(deadline);
     }
 

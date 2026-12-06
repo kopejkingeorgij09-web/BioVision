@@ -542,3 +542,9 @@ body:has(#main > .ac[data-day-fullscreen]) #main {margin:0}
 .ac-year .ac-mini-days button.has::after {bottom:2px}
 .ac-year .ac-mini-days button.now {background:var(--ac-today);color:var(--ac-bg)}
 @media(max-width:560px){.ac-year {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}.ac-year-month {padding:6px}}
+
+.ac-task-fields, .ac-subtasks [data-subs] { display:grid; gap:8px }
+.ac-subtasks { display:grid; gap:8px; min-width:0; padding:10px; border:1px solid var(--rule); border-radius:10px }
+.ac-subtasks legend { padding:0 4px }
+.ac-sub { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px; align-items:center }
+.ac-subtasks [data-add-sub] { justify-self:start }

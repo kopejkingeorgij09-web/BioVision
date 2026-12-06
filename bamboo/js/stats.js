@@ -163,10 +163,10 @@ B.inputs.wkChange = el => B.put('wk_' + el.dataset.w, {change: el.value, at: Dat
 
 function focusCard(period){
   const sessions=B.focus.sessions().filter(s=>s.day>=period.from && s.day<=period.to);
-  const trees=B.focus.planting.model().trees.filter(t=>!t.withered && t.day>=period.from && t.day<=period.to);
+  const trees=B.focus.planting.model().trees.filter(t=>!t.withered && !t.pending && t.day>=period.from && t.day<=period.to);
   return `<section class="card"><h2>${icon('timer')}Фокус</h2>
     <div class="kpis"><div class="kpi"><b>${sessions.length}</b><span>сеансов</span></div>
-      <div class="kpi"><b>${B.mins(sessions.reduce((sum,s)=>sum+s.minutes,0))}</b><span>в фокусе</span></div>
+      <div class="kpi"><b>${B.mins(Math.round(sessions.reduce((sum,s)=>sum+s.minutes,0)))}</b><span>в фокусе</span></div>
       <div class="kpi"><b>${trees.length}</b><span>посадок</span></div></div>
     <a class="btn sm ghost" href="#/board/focus/studio">${icon('tree')}Открыть поляну</a></section>`;
 }

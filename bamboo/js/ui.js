@@ -120,9 +120,9 @@ B.historyToast = (message, action) => B.historyStep(action, undo => {
 B.xpToast = (n, why) => B.toast(`<b class="${n < 0 ? 'neg' : 'pos'}">${n > 0 ? '+' : ''}${n} XP</b> ${esc(why || '')}`);
 
 /* ---------- лист снизу и диалог ---------- */
-let sheetClose = null, sheetGen = 0;
-B.sheet = (html, onClose) => {
-  sheetGen++;
+let sheetClose = null, sheetDismiss = null, sheetGen = 0;
+B.sheet = (html, onClose, onDismiss) => {
+  const g=++sheetGen;
   const s = $('#sheet'); s.innerHTML = `<div class="sheet-grip"></div><button class="icon-btn sheet-x" data-act="closeSheet" aria-label="Закрыть">${icon('x')}</button>${html}`;
   const heading = s.querySelector('h1,h2,h3');
   if (heading) {
@@ -132,15 +132,15 @@ B.sheet = (html, onClose) => {
     s.removeAttribute('aria-labelledby');
   }
   $('#scrim').hidden = false; document.body.classList.add('locked');
-  sheetClose = onClose || null;
-  requestAnimationFrame(() => $('#scrim').classList.add('on'));
-  const f = s.querySelector('[autofocus]'); if (f && matchMedia('(pointer:fine)').matches) setTimeout(() => f.focus(), 60);
+  sheetClose = onClose || null;sheetDismiss=onDismiss||null;
+  requestAnimationFrame(() => {if(g===sheetGen)$('#scrim').classList.add('on');});
+  const f = s.querySelector('[autofocus]'); if (f && matchMedia('(pointer:fine)').matches) setTimeout(() => {if(g===sheetGen && f.isConnected)f.focus();}, 60);
 };
 B.closeSheet = () => {
   const sc = $('#scrim'); if (sc.hidden) return;
   sc.classList.remove('on'); document.body.classList.remove('locked');
-  const g = ++sheetGen;
-  setTimeout(() => { if (g !== sheetGen) return; sc.hidden = true; $('#sheet').innerHTML = ''; }, 180);
+  const g = ++sheetGen, dismissed=sheetDismiss;sheetDismiss=null;
+  setTimeout(() => { if (g !== sheetGen) return; sc.hidden = true; $('#sheet').innerHTML = ''; dismissed?.(); }, 180);
   const f = sheetClose; sheetClose = null; if (f) f();
   if (B.render) B.render();
 };
@@ -309,7 +309,7 @@ B.projectOptions = (project='inbox') => {
 
 /* The calendar and planner share the same fields and layout. Each record keeps its
    own backing document, recurrence semantics and source-specific actions. */
-B.entryEditor = (o, onClose) => {
+B.entryEditor = (o, onClose, onDismiss) => {
   const project = o.project || 'inbox';
   const projectDot = id => 'pdot c-' + (B.proj(id)?.color || 'ink');
   B.sheet(`<form id="${o.id}" class="entry-editor ${o.classes || ''}" ${o.attrs || ''}>
@@ -317,7 +317,7 @@ B.entryEditor = (o, onClose) => {
     <div class="entry-title-row"><label class="field entry-title">Название
       <textarea rows="1" name="title" ${o.titleAttrs || ''} placeholder="${esc(o.placeholder || 'Название')}" required>${esc(o.title || '')}</textarea></label>${o.complete || ''}</div>
     <div class="entry-grid">${o.schedule}</div>
-    <label class="field entry-project"><span><i class="${esc(projectDot(project))}" aria-hidden="true"></i> Календарь</span><select name="project" ${o.projectAttrs || ''}>${B.projectOptions(project)}</select></label>
+    <label class="field entry-project"><span><i class="${esc(projectDot(project))}" aria-hidden="true"></i> Календарь</span>${o.fixedProject?`<input value="${esc(o.fixedProject)}" readonly>`:`<select name="project" ${o.projectAttrs || ''}>${B.projectOptions(project)}</select>`}</label>
     ${o.scope || ''}
     <label class="field entry-notes">Заметки<textarea name="notes" rows="2" ${o.noteAttrs || ''}>${esc(o.notes || '')}</textarea></label>
     ${o.body || ''}
@@ -325,7 +325,7 @@ B.entryEditor = (o, onClose) => {
     <p class="ac-error" role="alert" hidden></p>
     <footer class="entry-actions">${o.actions || ''}${o.live?'<small class="entry-save-status" role="status">Автосохранение</small>':''}
       <button type="submit" class="btn primary">${o.live?'Готово':'Сохранить'}</button></footer>
-  </form>`, onClose);
+  </form>`, onClose, onDismiss);
   const form = $('#'+o.id);
   form.querySelectorAll('button:not([type])').forEach(button => { button.type = 'button'; });
   form.addEventListener('change', ev => {

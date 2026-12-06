@@ -78,7 +78,7 @@ public final class NativeChecks extends Instrumentation {
                 + "if(!cell.querySelector('.ac-all-new'))B.$('.ac-axis-label').click();"
                 +"B.$('[data-all=\"'+day+'\"] .ac-all-new').click();"
                 +"B.$('.ac-create-menu [data-kind=reminder]').click();"
-                +"const form=B.$('#taskEditor');form.elements.title.value=title;form.requestSubmit();"
+                +"const form=B.$('#acEditor');form.elements.title.value=title;form.requestSubmit();"
                 +"const task=B.tasks().find(t=>t.title===title);return [task.id,day,task.due,task.time];})()");
         check(created != null && created.startsWith("["), "All-day menu did not create a reminder");
         JSONArray result = new JSONArray(created);
@@ -149,7 +149,11 @@ public final class NativeChecks extends Instrumentation {
 
     private void checkFocusAlarms(Context context) throws Exception {
         js("B.put('focuspref_notify',{value:true});B.put('focuspref_work',{value:20});"
-                +"location.hash='#/board/focus';B.render(true);true");
+                +"location.hash='#/board/focus';B.render(true);"
+                +"document.querySelector('.gr-actions [data-act=focusNursery]').click();"
+                +"document.querySelector('#sheet [data-act=focusSpecies][data-species=spruce]').click();"
+                +"document.querySelector('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));"
+                +"B.render(true);true");
         for (String mode : new String[]{"timer","pomo"}) {
             js("document.querySelector('[data-act=focusMode][data-mode="+mode+"]').click();"
                     +"document.querySelector('[data-act=focusToggle]').click();true");
@@ -193,9 +197,9 @@ public final class NativeChecks extends Instrumentation {
         check("true".equals(js("typeof window.ZovFocus?.postMessage === 'function'")), "Focus bridge missing");
         js("window.nativeFocusLeaves=[];addEventListener('zov-focus-leave',e=>nativeFocusLeaves.push(e.detail.at));"
                 +"B.put('focuspref_notify',{value:true});B.put('focuspref_strict',{value:true});"
-                +"B.focus.append('start');window.strictSapling=B.focus.current().timer.id;true");
-        long strictDeadline = visibleFocusDeadline();
-        expectFocusAlarm(activity, strictDeadline);
+                +"B.focus.append('start');window.backgroundSession=B.focus.current().timer.id;true");
+        long backgroundDeadline = visibleFocusDeadline();
+        expectFocusAlarm(activity, backgroundDeadline);
         PowerManager power = activity.getSystemService(PowerManager.class);
         shell("input keyevent KEYCODE_SLEEP");
         try {
@@ -208,7 +212,7 @@ public final class NativeChecks extends Instrumentation {
         }
         expectWindowVisible(true);
         check("0".equals(js("nativeFocusLeaves.length")), "Locking the screen was reported as an app switch");
-        check("true".equals(js("B.focus.current()?.timer?.id===strictSapling")), "Sleep interrupted the strict focus session");
+        check("true".equals(js("B.focus.current()?.timer?.id===backgroundSession")), "Sleep interrupted the focus session");
 
         long beforeHome = System.currentTimeMillis();
         shell("input keyevent KEYCODE_HOME");
@@ -218,12 +222,9 @@ public final class NativeChecks extends Instrumentation {
         for (int attempt = 0; attempt < 50 && "0".equals(js("nativeFocusLeaves.length")); attempt++) Thread.sleep(100);
         check("true".equals(js("nativeFocusLeaves.some(at=>at>=" + beforeHome + " && at<=Date.now())")),
                 "Returning from the launcher did not deliver the original departure time");
-        check("true".equals(js("!B.focus.current()?.timer && B.focus.planting.model().trees"
-                +".some(tree=>tree.id===strictSapling && tree.withered && tree.coins===0)")),
-                "Switching apps did not wither the strict sapling");
-        JSONObject handled = new JSONObject(activity.getSharedPreferences("reminders", Context.MODE_PRIVATE)
-                .getString("delivered", "{}"));
-        check(handled.has("page/board/focus/" + strictDeadline + "/0"), "Strict session left a completion alarm armed");
+        check("true".equals(js("B.focus.current()?.timer?.id===backgroundSession && B.focus.strictSince()===0")),
+                "Switching apps interrupted the focus timer");
+        expectFocusAlarm(activity, backgroundDeadline);
         js("B.put('focuspref_strict',{value:false});true");
     }
     private String visibleText(View v){
@@ -266,7 +267,7 @@ public final class NativeChecks extends Instrumentation {
         long day=java.time.Instant.parse("2026-06-10T09:30:00Z").toEpochMilli();
         long night=java.time.Instant.parse("2026-06-10T22:00:00Z").toEpochMilli();
         JSONArray trees=new JSONArray(js("Array.from({length:48},(_,i)=>FocusGrove.widgetTree({id:'tree'+i,"
-            +"species:B.focus.planting.species[i%12].id,scale:.6+(i%6)*.18},i))"));
+            +"species:B.focus.planting.species[i%B.focus.planting.species.length].id,scale:.6+(i%6)*.18},i))"));
         check(trees.length()==48&&trees.getJSONArray(0).getDouble(0)==0,"Meadow coordinates absent");
         check(context.getSharedPreferences("widgets",0).contains("grove"),"Forest snapshot absent");
         check(ForestPanorama.sun(day).up()>.6&&ForestPanorama.sun(night).up()<0,"Solar position");

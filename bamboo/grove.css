@@ -270,3 +270,41 @@
 .fr-sound-settings .fr-mixer-foot {margin:0;justify-content:space-between}
 .fr-custom .fr-channel-grid {gap:12px 20px}
 @container(max-width:680px){.focus-room .fr-custom{grid-template-columns:1fr}.fr-custom .fr-channel-grid{gap:9px 12px}}
+
+.gr-forest-actions,.gr-placement,.gr-funding {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gr-forest-actions {padding:0 18px 10px}
+.gr-forest-level {display:inline-flex;align-items:center;gap:5px;color:var(--ink-2);font-size:12px}
+.gr-forest-level .ic {width:13px;height:13px}
+.gr-viewport[data-placing=true] canvas {cursor:crosshair}
+.gr-placement {position:absolute;z-index:2;top:10px;left:12px;right:58px;max-width:max-content;padding:6px 8px 6px 12px;
+  color:#fff;background:#1a2e24ed;border:1px solid #ffffff36;border-radius:12px}
+.gr-placement .btn {color:inherit;border-color:#ffffff36}
+.gr-funding {padding:0 0 8px;color:var(--gr-muted);font-size:13px}
+.gr-funding span {display:inline-flex;align-items:center;gap:4px}
+.gr-funding .gr-coin,.gr-nursery .gr-coin {width:14px;height:14px}
+.gr-plant-card header {display:flex;align-items:center;gap:12px;padding-right:24px}
+.gr-plant-card h2,.gr-forest-history h2 {margin-top:0}
+.gr-plant-card header p,.gr-plant-card dl {margin:0;color:var(--ink-2)}
+.gr-plant-card dl {margin-top:14px}
+.gr-plant-card dl div {display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px solid var(--rule)}
+.gr-plant-card dd {margin:0;text-align:right}
+.gr-plant-card .fr-sheet-foot {flex-wrap:wrap}
+.gr-plant-log {padding:0;list-style:none;margin:10px 0 16px}
+.gr-plant-log li {display:flex;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--rule)}
+.gr-plant-log li>div,.gr-plant-log li>button {flex:1;min-width:0}
+.gr-plant-log li time,.gr-plant-log li small {color:var(--ink-2);font-size:12px}
+.gr-plant-log li small {display:block}
+.gr-plant-log li>button {justify-content:flex-start;text-align:left}
+.gr-plant-log li>button>span {flex:1}
+.gr-review-form,.gr-review-row {display:grid;gap:8px}
+.gr-review-row {grid-template-columns:repeat(2,minmax(0,1fr))}
+.gr-review-row .field input {min-width:0}
+.gr-pauses {margin:4px 0 12px}
+@media (max-width:620px) {
+  .gr-forest-actions {padding:0 12px 8px}
+  .gr-plant-log li {flex-wrap:wrap;gap:4px 12px}
+}
+
+.gr-fit {position:absolute;top:10px;right:60px;padding:7px 10px;border:1px solid #ffffff36;border-radius:20px;
+  color:#fff;background:#1a2e24ed;font:inherit;font-size:12px;cursor:pointer}
+.gr-viewport[data-placing=true] .gr-fit {visibility:hidden}

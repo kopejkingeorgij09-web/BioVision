@@ -4,7 +4,7 @@
 const {esc,icon}=B, minute=60000;
 const channels={rain:'Дождь',fireplace:'Камин',forest:'Лес',brown:'Коричневый шум',white:'Белый шум',ocean:'Океан',wind:'Ветер',cafe:'Кофейня',stream:'Лесной ручей'};
 const defaults={mode:'timer',work:25,short:5,long:15,every:4,masterVolume:70,warmth:56,card:'',sound:false,chime:true,notify:false,chimeVolume:70,rain:35,fireplace:20,
-  species:'mixed',strict:false};
+  species:'mixed'};
 function pref(k){
   const base=defaults[k] ?? 0,raw=B.get('focuspref_'+k)?.value ?? B.cfg().pomo?.[k] ?? base;
   if(k==='mode')return raw==='pomo'?'pomo':'timer';
@@ -17,28 +17,45 @@ function pref(k){
 }
 const set=(k,value)=>B.put('focuspref_'+k,{value});
 const duration=k=>Math.max(1,Math.min(180,Number(pref(k))||defaults[k]))*minute;
-let cacheVersion=-1, path=[];
-function chain(){
-  if(cacheVersion===B.ver)return path;
-  const children=new Map();
+const loadedAt=Date.now();
+let cacheVersion=-1, path=[], operationIndex;
+function operations(){
+  if(operationIndex?.version===B.ver)return operationIndex;
+  const children=new Map(), starts=[];
+  const upgrades=B.list('groveupgrade_').filter(item=>Number.isSafeInteger(item?.at))
+    .sort((a,b)=>a.at-b.at || (a.id||'').localeCompare(b.id||''));
+  const cutover=Math.min(loadedAt,upgrades[0]?.at??Infinity);
+  const adoptions=new Map();
+  for(const entry of upgrades)if(entry.adopt && !adoptions.has(entry.adopt.id))adoptions.set(entry.adopt.id,entry.adopt);
+
   for(const op of B.list('focusop_')){
     if(!op || typeof op.id!=='string' || !op.id || typeof op.parent!=='string' || !Number.isFinite(op.at))continue;
     const sibling=children.get(op.parent);
     if(!sibling || op.at<sibling.at || op.at===sibling.at && op.id<sibling.id)children.set(op.parent,op);
+    if(op.timer?.phase==='work' && op.timer.id===op.id)starts.push(op);
   }
+  operationIndex={version:B.ver,children,starts,cutover,adoptions};
+  return operationIndex;
+}
+function historicalLeave(op,next,cutover){
+  const s=op.timer, leave=s?.strictOwner && !operations().adoptions.has(s.id) && B.get('focusleave_'+op.id);
+  if(leave && leave.owner===s.strictOwner && s.running && Number.isSafeInteger(leave.at)
+      && leave.at>=op.at && leave.at<Math.min(s.until,next?.at??Infinity,cutover))return leave.at;
+  return null;
+}
+function chain(){
+  if(cacheVersion===B.ver)return path;
+  const {children,cutover}=operations();
   path=[];
   const stopped=new Set(),visited=new Set();
   for(let op=children.get('');op && !visited.has(op.id);op=children.get(op.id)){
     visited.add(op.id);
     const s=op.timer;
     if(stopped.has(s?.id)){path.push({...op,timer:null});continue;}
-    const leave=s?.strictOwner && B.get('focusleave_'+op.id);
-    // The native callback may arrive after a restart or after another device advanced the chain.
-    // A leave cuts only the running segment that actually contained its timestamp.
-    if(leave && leave.owner===s.strictOwner && s.running && leave.at>=op.at && leave.at<s.until
-       && leave.at<(children.get(op.id)?.at ?? Infinity)){
+    const leftAppAt=historicalLeave(op,children.get(op.id),cutover);
+    if(leftAppAt!=null){
       stopped.add(s.id);
-      path.push({...op,leftAppAt:leave.at});
+      path.push({...op,leftAppAt});
     }else path.push(op);
   }
   cacheVersion=B.ver;
@@ -50,24 +67,54 @@ function current(){
 }
 const remaining=(s,now)=>s?.running ? Math.max(0,s.until-now) : s?.left || 0;
 const expired=(s,now)=>!!s?.running && s.until<=now;
-function sessions(now=Date.now()){
-  const ops=chain(), out=[];
-  ops.forEach((op,i)=>{
-    const s=op.timer;
-    if(s?.phase==='work' && expired(s,Math.min(now,ops[i+1]?.at ?? now,op.leftAppAt ?? now)))
-      out.push({id:s.id,day:B.dayOf(s.until),at:s.until,minutes:s.total/minute,title:s.title,card:s.card || ''});
-  });
-  return out;
+let intervalCache;
+function workIntervals(){
+  if(intervalCache?.version===B.ver)return intervalCache.sessions;
+  const {children,starts,cutover,adoptions}=operations();
+  const result=[];
+  // Each work start has a persistent ID. A separate offline start can contribute its
+  // own elapsed time even if another branch wins the controls for the live clock.
+  for(const first of starts){
+    const s=first.timer;
+    if(!Number.isFinite(s.total) || s.total<=0)continue;
+    const active=[],pauses=[],visited=new Set();
+    let endedAt=null,until=null;
+    for(let op=first;op && !visited.has(op.id);op=children.get(op.id)){
+      visited.add(op.id);
+      const t=op.timer,next=children.get(op.id);
+      const edge=next && next.at>=op.at ? next.at : Infinity;
+      const leave=historicalLeave(op,next,cutover);
+      const deadline=t.running && Number.isSafeInteger(t.until)?t.until:Infinity;
+      const at=Math.min(edge,deadline,leave??Infinity);
+      const segment=t.running?active:pauses;
+      if(at>op.at)segment.push([op.at,at===Infinity?null:at]);
+      if(at===deadline && t.running && at<Infinity || next && next.timer?.id!==s.id || leave!=null){
+        endedAt=at===Infinity?null:at;
+        break;
+      }
+      if(!next){
+        if(t.running && deadline<Infinity)until=deadline;
+        break;
+      }
+    }
+    result.push({id:s.id,startedAt:first.at,endedAt,until,active,pauses,card:s.card||'',title:s.title||'',
+      target:s.target||adoptions.get(s.id)?.target||null,totalMs:s.total,species:s.target?.variant?null:s.species});
+  }
+  intervalCache={version:B.ver,sessions:result};
+  return result;
 }
-// Charge each running work segment until the next command or its deadline.
+const spent=(intervals,now)=>intervals.reduce((sum,[from,to])=>sum+Math.max(0,Math.min(now,to??now)-from),0);
+function sessions(now=Date.now()){
+  return workIntervals().filter(s=>s.endedAt!=null && s.endedAt<=now).map(s=>({
+    id:s.id,day:B.dayOf(s.endedAt),at:s.endedAt,minutes:spent(s.active,now)/minute,title:s.title,card:s.card
+  })).filter(s=>s.minutes>0).sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id));
+}
 function timeByCard(now=Date.now()){
-  const ops=chain(), totals=new Map();
-  ops.forEach((op,i)=>{
-    const timer=op.timer;
-    if(!timer?.running || timer.phase!=='work' || !timer.card)return;
-    const end=Math.min(now,timer.until,ops[i+1]?.at ?? now,op.leftAppAt ?? now);
-    if(end>op.at)totals.set(timer.card,(totals.get(timer.card) || 0)+end-op.at);
-  });
+  const totals=new Map();
+  for(const s of workIntervals())if(s.card){
+    const used=spent(s.active,now);
+    if(used>0)totals.set(s.card,(totals.get(s.card)||0)+used);
+  }
   return totals;
 }
 function activity(day){
@@ -92,33 +139,27 @@ const seedlingPrice=25;
 const sounds=[{id:'stream',name:'Лесной ручей',price:18}];
 const stock=new Map([...species,...sounds].map(item=>[item.id,item]));
 const strictAvailable=()=>typeof window.ZovFocus?.postMessage==='function';
-let deviceId='';
-function strictDevice(){
-  if(!strictAvailable())return '';
-  try{
-    if(!deviceId){
-      deviceId=localStorage.getItem('bamboo-focus-device') || window.crypto?.randomUUID?.() || B.uid();
-      localStorage.setItem('bamboo-focus-device',deviceId);
-    }
-    return deviceId;
-  }catch{return '';}
-}
-function strictSince(){
-  const op=current(),s=op?.timer;
-  return s?.phase==='work' && s.running && s.strictOwner && s.strictOwner===strictDevice()?op.at:0;
-}
+const strictSince=()=>0;
+const spruceKinds=[
+  {id:'spruce',variant:'abies',name:'Ель обыкновенная',latin:'Picea abies',rarity:'Обычная',price:1,conifer:true},
+  {id:'blue-spruce',variant:'pungens',name:'Ель колючая',latin:'Picea pungens',rarity:'Необычная',price:5,conifer:true},
+  {id:'serbian-spruce',variant:'omorika',name:'Ель сербская',latin:'Picea omorika',rarity:'Редкая',price:12,conifer:true}
+];
+const forestId='spruce-1', ruleVersion=1;
+const spruceByVariant=variant=>spruceKinds.find(kind=>kind.variant===variant);
+let chosenPlant=null, placement=null;
 function scaleFor(minutes,depth=null){
   return (.48+.67*B.clamp((minutes-20)/100,0,1))*(depth>=4?1.32:1);
 }
 // Only intervals started with a seed can plant. Pre-grove timers remain in focus history.
 let forestCache;
-function forestModel(now=Date.now()){
+function legacyForest(now=Date.now()){
   if(forestCache?.ver===B.ver && forestCache.at<=now && now<forestCache.next)return forestCache.model;
-  const ops=chain(),trees=[],pending=[],seen=new Set();
+  const ops=chain(),trees=[],seen=new Set(),{adoptions}=operations();
   let next=Infinity;
   for(let i=0;i<ops.length;i++){
     const op=ops[i],s=op.timer;
-    if(s?.phase!=='work' || !s.species || typeof s.id!=='string' || !Number.isFinite(s.total) || s.total<20*minute || seen.has(s.id))continue;
+    if(s?.phase!=='work' || s.target || adoptions.has(s.id) || !s.species || typeof s.id!=='string' || !Number.isFinite(s.total) || s.total<20*minute || seen.has(s.id))continue;
     const successor=ops[i+1];
     // Older clients do not annotate a reset or replacement of a newly planted tree.
     const replaced=successor && (successor.abandoned===s.id || s.species && successor.timer?.id!==s.id);
@@ -133,7 +174,6 @@ function forestModel(now=Date.now()){
       scale:completed?scaleFor(minutes,depth):.30,
       coins:completed?Math.floor(minutes/5):0};
     trees.push(tree);seen.add(s.id);
-    if(completed && s.species && depth===null)pending.push(tree);
   }
   trees.sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id));
   // Replay purchases against coins earned by that moment. Two offline purchases
@@ -141,36 +181,107 @@ function forestModel(now=Date.now()){
   const purchases=B.list('focusbuy_').filter(p=>p && typeof p.id==='string' && stock.has(p.item) && Number.isFinite(p.at))
     .sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id));
   const owned=new Set(species.filter(item=>item.price===0).map(item=>item.id)), extraTrees=[];
+  const walletEvents=[];
   let coins=0,earned=0;
+  function earn(tree){
+    if(tree.coins>0){
+      coins+=tree.coins;
+      walletEvents.push({id:'legacy:'+tree.id,at:tree.at,coins:tree.coins});
+    }
+  }
   for(const p of purchases){
     if(p.at>now){next=Math.min(next,p.at);break;}
-    while(earned<trees.length && trees[earned].at<=p.at)coins+=trees[earned++].coins;
+    while(earned<trees.length && trees[earned].at<=p.at)earn(trees[earned++]);
     const item=stock.get(p.item);
     if(p.kind==='seedling'){
       if(!owned.has(item.id) || !species.includes(item) || coins<seedlingPrice)continue;
       coins-=seedlingPrice;
+      walletEvents.push({id:'legacy-purchase:'+p.id,at:p.at,coins:-seedlingPrice});
       extraTrees.push({id:'seed-'+p.id,day:p.day || B.dayOf(p.at),at:p.at,minutes:0,coins:0,depth:null,
         purchased:true,species:item.id,scale:.65,withered:false});
-    }else if(!owned.has(item.id) && coins>=item.price){owned.add(item.id);coins-=item.price;}
+    }else if(!owned.has(item.id) && coins>=item.price){
+      owned.add(item.id);coins-=item.price;
+      if(item.price>0)walletEvents.push({id:'legacy-purchase:'+p.id,at:p.at,coins:-item.price,
+        ...(sounds.includes(item)?{purchase:true,item:item.id}:{})});
+    }
   }
-  while(earned<trees.length)coins+=trees[earned++].coins;
-  const unlocked=species.filter(item=>owned.has(item.id)).map(item=>item.id);
+  while(earned<trees.length)earn(trees[earned++]);
   const allTrees=trees.concat(extraTrees).sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id));
-  const counts=new Map(unlocked.map(id=>[id,0]));
-  for(const tree of allTrees){
-    if(!tree.withered && counts.has(tree.species))counts.set(tree.species,counts.get(tree.species)+1);
-  }
-  const choice=pref('species'), mixed=!unlocked.includes(choice);
-  const selected=mixed?unlocked.reduce((a,b)=>counts.get(a)<=counts.get(b)?a:b):choice;
-  const model={trees:allTrees,pending:pending.reverse(),coins,unlocked,selected,mixed,
-    unlockedSounds:sounds.filter(item=>owned.has(item.id)).map(item=>item.id),strict:pref('strict'),strictAvailable:strictAvailable()};
+  const model={trees:allTrees,walletEvents};
   forestCache={ver:B.ver,at:now,next,model};
   return model;
 }
-const planting={species,sounds,model:forestModel,scaleFor,summary(now){
-  const {trees,coins}=forestModel(now),grown=trees.filter(t=>!t.withered);
-  return {count:grown.length,withered:trees.length-grown.length,minutes:grown.reduce((sum,t)=>sum+t.minutes,0),coins};
+function treePosition(tree,index){
+  if(Number.isFinite(tree.x) && Number.isFinite(tree.z))return {x:tree.x,z:tree.z};
+  const xyz=window.FocusGrove?.plantPosition(index,tree.id);
+  return xyz?{x:xyz[0],z:xyz[2]}:{x:0,z:0};
+}
+function hiddenLegacyIds(legacy,active){
+  const migrations=B.list('grovecleanup_');
+  const present=new Set(legacy.map(t=>t.id));
+  if(active)present.add(active.id);
+  return new Set(migrations.filter(m=>m?.version===1 && present.has(m.keepId) && Array.isArray(m.removeIds))
+    .flatMap(m=>m.removeIds.filter(id=>typeof id==='string' && id!==m.keepId)));
+}
+let meadowCache;
+function forestModel(now=Date.now()){
+  if(meadowCache?.version===B.ver && meadowCache.now<=now && now<meadowCache.next)return meadowCache.model;
+  const old=legacyForest(now), s=current()?.timer,{adoptions}=operations();
+  const activeOld=s?.phase==='work' && !s.target && !adoptions.has(s.id) && s.species && !expired(s,now) ? s : null;
+  const hidden=hiddenLegacyIds(old.trees.concat(Array.from(adoptions.values())),activeOld);
+  const intervals=workIntervals(), byId=new Map(intervals.map(session=>[session.id,session]));
+  const legacy=old.trees.map((tree,index)=>({...tree,...treePosition(tree,index),legacy:true,
+    progress:tree.withered?0:1,plantedAt:byId.get(tree.id)?.startedAt??tree.at,sproutedAt:tree.at})).filter(tree=>!hidden.has(tree.id));
+  if(activeOld){
+    const startedAt=byId.get(activeOld.id)?.startedAt??current().at;
+    const tree={id:activeOld.id,legacy:true,day:B.dayOf(startedAt),at:startedAt,plantedAt:startedAt,sproutedAt:startedAt,active:true,
+      title:activeOld.title,species:activeOld.species,scale:scaleFor(activeOld.total/minute),withered:false,
+      progress:B.clamp(1-remaining(activeOld,now)/activeOld.total,0,1)};
+    legacy.push({...tree,...treePosition(tree,old.trees.length)});
+  }
+  const inherited=legacy.filter(tree=>!tree.withered && tree.species==='spruce').map(tree=>({
+    ...tree,variant:'abies',forestId,price:0,baseGrowth:Math.max(0,(tree.progress-.06)/.94*600),
+    history:[byId.get(tree.id)].filter(Boolean).map(s=>({
+      sessionId:s.id,startedAt:s.startedAt,endedAt:s.endedAt,title:s.title,card:s.card,day:B.dayOf(s.startedAt),
+      activeMinutes:spent(s.active,now)/minute,pauseMinutes:spent(s.pauses,now)/minute,depth:tree.depth
+    }))
+  }));
+  for(const adopted of adoptions.values())if(byId.has(adopted.id)&&!hidden.has(adopted.id))inherited.push({
+    ...adopted.target,plantedAt:adopted.plantedAt,sproutedAt:adopted.plantedAt,baseGrowth:adopted.baseGrowth
+  });
+  const reviews=B.list('grovereview_');
+  const running=intervals.filter(row=>row.target && !hidden.has(row.target.id));
+  const replay=window.GroveLedger.replay({now,sessions:running,inherited,reviews,dayOf:B.dayOf,
+    walletEvents:old.walletEvents.concat(B.list('grovesound_'))});
+  const grafted=new Map(legacy.map(t=>[t.id,t]));
+  const managed=replay.trees.map(t=>{
+    const prior=grafted.get(t.id), ongoing=t.history.some(h=>h.sessionId===s?.id && !expired(s,now));
+    const progress=prior && !t.history.some(h=>h.sessionId!==prior.id) ? prior.progress : t.progress;
+    grafted.delete(t.id);
+    return {...prior,...t,species:spruceByVariant(t.variant)?.id||'spruce',day:B.dayOf(t.plantedAt),
+      at:t.plantedAt,progress,active:ongoing || !!prior?.active,scale:prior?.scale ?? .84};
+  });
+  const declined=new Set(replay.walletHistory.filter(row=>row.accepted===false).map(row=>row.id));
+  const trees=[...grafted.values(),...managed].filter(t=>!t.purchased || !declined.has('legacy-purchase:'+t.id.slice(5)))
+    .sort((a,b)=>a.plantedAt-b.plantedAt || a.id.localeCompare(b.id));
+  const reviewed=new Set(reviews.filter(Boolean).map(r=>r.sessionId));
+  const pending=running.filter(row=>row.endedAt!=null && row.endedAt<=now &&
+    spent(row.active,now)>0 && !reviewed.has(row.id)).sort((a,b)=>b.endedAt-a.endedAt);
+  const model={...replay,trees,pending,unlockedSounds:replay.unlockedItems};
+  meadowCache={version:B.ver,now,next:Math.min(replay.nextAt,forestCache.next,activeOld?now+500:Infinity),model};
+  return model;
+}
+const planting={species:spruceKinds,sounds,model:forestModel,scaleFor,summary(now){
+  const {trees,coins}=forestModel(now),grown=trees.filter(t=>!t.withered&&!t.pending);
+  return {count:grown.length,withered:trees.filter(t=>t.withered).length,minutes:sessions(now).reduce((sum,t)=>sum+t.minutes,0),coins};
 }};
+function plantingTarget(){
+  if(!chosenPlant)return null;
+  if(chosenPlant.draft)return chosenPlant.draft;
+  const tree=forestModel().trees.find(t=>t.id===chosenPlant.id);
+  if(!tree || tree.withered || !tree.variant)return null;
+  return {id:tree.id,forestId,variant:tree.variant,price:tree.price,x:tree.x,z:tree.z,rulesVersion:ruleVersion};
+}
 function append(action,selectedCard){
   const head=current(), now=Math.max(Date.now(),head?.at || 0), old=head?.timer, finished=expired(old,now);
   if(finished)tick();
@@ -178,7 +289,7 @@ function append(action,selectedCard){
   let timer;
   if(action==='toggle' && old && !finished){
     timer=old.running ? {...old,running:false,left:remaining(old,now)} : {...old,running:true,until:now+old.left};
-    if(!old.running && old.strict)timer.strictOwner=strictDevice();
+    delete timer.strict;delete timer.strictOwner;
   } else if(action==='reset')timer=null;
   else{
     const advance=finished && mode==='pomo' && old.mode==='pomo' && old.phase==='work' && action==='toggle';
@@ -189,17 +300,21 @@ function append(action,selectedCard){
     timer={id,phase,count:mode==='pomo'?count:0,mode,card:card?.id || '',title:card?.title || '',
       total,left:total,running:true,until:now+total};
     if(phase==='work'){
-      timer.species=forestModel(now).selected;
+      timer.target=plantingTarget();
+      if(!timer.target){
+        B.toast('Выбери ель и место посадки перед началом фокуса');
+        return false;
+      }
       if(groveDay)lastGroveDay=groveDay=B.today();
-      timer.strict=pref('strict') && strictAvailable();
-      if(timer.strict)timer.strictOwner=strictDevice();
     }
     if(card && phase==='work' && card.lane==='plan')B.boardData.move(card,'active');
   }
   const op={id,parent:head?.id || '',at:now,timer};
   if(old?.phase==='work' && !finished && old.id!==timer?.id)op.abandoned=old.id;
   B.put('focusop_'+id,op,false,true);
+  if(timer?.target && (!old || timer.id!==old.id || !chosenPlant))chosenPlant={id:timer.target.id};
   B.persistLocal();tick();
+  return true;
 }
 const format=ms=>{const sec=Math.ceil(ms/1000);return B.pad(Math.floor(sec/60))+':'+B.pad(sec%60);};
 
@@ -314,22 +429,20 @@ function widgetSnapshot(){
     plan:activeCards().slice(0,3).map(c=>c.title.slice(0,150)),
     week:Array.from({length:7},(_,i)=>list.filter(x=>x.day===B.add(day,i-6)).reduce((n,x)=>n+x.minutes,0))};
 }
-let widgetForest,widgetTrees;
 function groveSnapshot(){
   const scene=window.FocusGrove;
   if(!scene)return null;
   const now=Date.now(), forest=forestModel(now), s=current()?.timer;
-  if(widgetForest!==forest.trees){
-    widgetForest=forest.trees;
-    widgetTrees=forest.trees.map(scene.widgetTree);
-  }
-  const active=s&&!expired(s,now);
-  const seed=active && s.phase==='work' && s.species
-    ? scene.widgetTree({id:s.id,species:s.species,scale:scaleFor(s.total/minute)},forest.trees.length) : null;
-  return {place:B.groveLocation?.current(),trees:widgetTrees,
-    // At the deadline the last sapling can grow locally even if the WebView is asleep.
+  const active=forest.trees.find(t=>t.active);
+  const trees=forest.trees.filter(t=>!t.pending && t!==active).map((t,index)=>
+    [...scene.widgetTree(t,index),t.withered?1:t.progress]);
+  const sprout=active?.pending?active.forecast?.sproutAt:null;
+  const seed=active && (!active.pending || sprout!=null)?scene.widgetTree(active,forest.trees.length):null;
+  const visual=seed && !active.legacy?{visualFrom:sprout??now,visualProgress:active.pending?window.GroveLedger.rules.sproutProgress:active.progress,
+    visualPerMs:(1-window.GroveLedger.rules.sproutProgress)/(window.GroveLedger.rules.matureGrowth*minute)}:{};
+  return {place:B.groveLocation?.current(),trees,
     session:s?{title:typeof s.title==='string'?s.title.slice(0,120):'',phase:s.phase,until:s.running?s.until:0,
-      left:s.running?0:s.left,total:s.total,strictSince:strictSince(),seed}:null};
+      left:s.running?0:s.left,total:s.total,strictSince:strictSince(),seed,...visual}:null};
 }
 function syncWidget(){
   if(!window.ZovDesktop)return;
@@ -369,29 +482,62 @@ function announceCompletion(s){
   else claim();
 }
 const offeredDepth=new Set();
-function openDepth(tree){
-  if(!tree || tree.purchased || tree.withered || tree.depth!=null || !B.sheet)return;
-  offeredDepth.add(tree.id);
-  const kind=stock.get(tree.species);
-  B.sheet(`<section class="gr-rating" data-focus-rating="${esc(tree.id)}">
-    <h2>Насколько глубокий был фокус?</h2>
-    <p>В лесу новое дерево · ${esc(kind.name)} · ${tree.minutes} мин${tree.title?' · '+esc(tree.title):''} · Монеты +${tree.coins}</p>
-    <div class="gr-rating-choices" role="group" aria-label="Глубина фокуса от 1 до 5">
-      ${[1,2,3,4,5].map(n=>`<button type="button" class="btn" data-act="focusDepth" data-id="${esc(tree.id)}" data-depth="${n}" aria-label="Глубина фокуса ${n} из 5">${n}</button>`).join('')}
-    </div><p class="hint">1 — часто отвлекался, 5 — полностью погрузился. При оценке 4 или 5 дерево станет крупнее.</p>
-    <button type="button" class="btn ghost" data-act="closeSheet">Оценить позже</button></section>`);
+function openDepth(sessionId){
+  const session=workIntervals().find(row=>row.id===sessionId && row.target);
+  const now=Date.now();
+  if(!session || session.endedAt==null || session.endedAt>now || !B.sheet)return;
+  const entry=forestModel(now).trees.flatMap(t=>t.history||[]).find(h=>h.sessionId===sessionId);
+  if(!entry)return;
+  const recorded=B.list('grovereview_').filter(r=>r?.sessionId===sessionId)
+    .sort((a,b)=>a.at-b.at || a.id.localeCompare(b.id)).at(-1);
+  const offsets=recorded?.distractions?.map(pair=>pair.map(at=>(at-session.startedAt)/minute))||[];
+  offeredDepth.add(sessionId);
+  const recordedPauses=session.pauses.filter(([start,end])=>end>start);
+  B.sheet(`<section class="gr-rating" data-focus-rating="${esc(sessionId)}">
+    <h2>Как прошёл фокус?</h2>
+    <p>${esc(session.title||'Сеанс фокуса')} · ${forestTime(entry.activeMinutes)} активной работы</p>
+    <p class="hint">Паузы таймера · ${forestTime(entry.pauseMinutes)}</p>
+    ${recordedPauses.length?`<ul class="gr-pauses">${recordedPauses.map(([start,end])=>`<li>${B.hm(start)}–${B.hm(end)}</li>`).join('')}</ul>`:''}
+    <form class="gr-review-form" id="grove-review">
+      <label class="field">Оценка<select name="depth">${options({'':'Без оценки',1:'1 · часто отвлекался',2:'2',3:'3',4:'4',5:'5 · полностью погрузился'},String(recorded?.depth??''))}</select></label>
+      <details class="entry-extra"${offsets.length?' open':''}><summary>Указать отвлечения</summary>
+        <p class="hint">Введи начало и конец в минутах от старта сеанса. Время, уже попавшее в паузу, будет исключено только один раз.</p>
+        ${Array.from({length:Math.max(3,offsets.length)},(_,i)=>`<div class="gr-review-row">
+          <label class="field">Начало<input type="number" step="any" min="0" name="from" value="${offsets[i]?.[0]??''}"></label>
+          <label class="field">Конец<input type="number" step="any" min="0" name="to" value="${offsets[i]?.[1]??''}"></label>
+        </div>`).join('')}
+      </details>
+      <p class="hint">Зачтено ${forestTime(entry.creditedMinutes)} · прирост ${B.num(entry.growth,1)} · монеты +${coinValue(entry.earned)}</p>
+      <p role="alert" data-review-error hidden></p>
+      <div class="fr-sheet-foot"><button type="button" class="btn ghost" data-act="closeSheet">Оценить позже</button>
+        <button type="submit" class="btn primary">Сохранить</button></div>
+    </form></section>`);
+  document.querySelector('#grove-review')?.addEventListener('submit',event=>{
+    event.preventDefault();
+    const form=event.currentTarget, values=new FormData(form), from=values.getAll('from'), to=values.getAll('to');
+    const distractions=[];
+    for(let i=0;i<from.length;i++){
+      if(!from[i]&&!to[i])continue;
+      const a=Number(from[i])*minute,b=Number(to[i])*minute;
+      if(!from[i] || !to[i] || !Number.isFinite(a) || !Number.isFinite(b) || a<0 || b<=a || Math.round(b)>session.endedAt-session.startedAt){
+        const error=form.querySelector('[data-review-error]');
+        error.textContent='Укажи начало и конец отвлечения в пределах сеанса.';
+        error.hidden=false;
+        return;
+      }
+      distractions.push([session.startedAt+Math.round(a),session.startedAt+Math.round(b)]);
+    }
+    const id=B.uid(), depth=Number(values.get('depth'))||null;
+    B.put('grovereview_'+id,{id,sessionId,at:Date.now(),depth,distractions},false,true);
+    B.persistLocal();B.closeSheet();B.toast('Оценка сохранена');
+  });
 }
 function offerDepth(now){
-  if(document.hidden || !B.sheet)return;
-  if(B.sheetOpen?.()){
-    const rating=document.querySelector('#sheet [data-focus-rating]');
-    if(rating && !forestModel(now).pending.some(t=>t.id===rating.dataset.focusRating))B.closeSheet();
-    return;
-  }
+  if(document.hidden || !isStudio() || !B.sheet || B.sheetOpen?.())return;
   if(document.querySelector('#dlgScrim:not([hidden])'))return;
   if(document.activeElement?.matches('input,textarea,select,[contenteditable=true]'))return;
-  const tree=forestModel(now).pending.find(t=>!offeredDepth.has(t.id));
-  if(tree)openDepth(tree);
+  const session=forestModel(now).pending.find(row=>!offeredDepth.has(row.id));
+  if(session)openDepth(session.id);
 }
 function tick(){
   const s=current()?.timer,now=Date.now(),done=expired(s,now);
@@ -399,12 +545,7 @@ function tick(){
   const clock=document.querySelector('[data-focus-clock]');if(clock && clock.textContent!==time)clock.textContent=time;
   const line=document.querySelector('[data-focus-progress]');
   if(line)line.value=s?B.clamp(1-remaining(s,now)/s.total,0,1):0;
-  const stage=document.querySelector('[data-growth-stage]');
-  if(stage && s){
-    const label=window.FocusGrove?.growthStage?.(1-remaining(s,now)/s.total)?.label;
-    if(label && stage.textContent!==label)stage.textContent=label;
-  }
-  if(isStudio())updateGrowingTree(now);
+  if(isStudio() && !document.hidden)updateGrowingTree(now);
   if(window.ZovDesktop && widgetDay!==B.today())syncWidget();
   updateNative(s&&!done?(s.running?'':'Ⅱ ')+time:'');
   offerDepth(now);
@@ -449,9 +590,16 @@ function miniPlayer(){
     ${iconButton('focusAudioReset','Сбросить фон к началу','repeat')}</div>`;
 }
 let groveDay='', lastGroveDay='', groveExpanded=false;
-const bySpecies=id=>planting.species.find(species=>species.id===id) || planting.species[0];
-const visibleTrees=forest=>groveDay?forest.trees.filter(tree=>tree.day===groveDay):forest.trees;
-const forestTime=minutes=>minutes<60?minutes+' мин':Math.floor(minutes/60)+' ч'+(minutes%60?' '+minutes%60+' мин':'');
+const bySpecies=id=>spruceKinds.find(kind=>kind.id===id)||stock.get(id)||spruceKinds[0];
+const visibleTrees=forest=>groveDay?forest.trees.filter(tree=>tree.day===groveDay ||
+  tree.history?.some(row=>row.day===groveDay || row.endedAt!=null && B.dayOf(row.endedAt)===groveDay)):forest.trees;
+const coinValue=coins=>B.num(Math.floor(Math.max(0,coins||0)*100)/100,2);
+function forestTime(minutes=0){
+  const rounded=Math.round(minutes*10)/10;
+  if(rounded<60)return `${B.num(rounded,1)} мин`;
+  const hours=Math.floor(rounded/60), rest=rounded-hours*60;
+  return `${hours} ч${rest?' '+B.num(rest,1)+' мин':''}`;
+}
 const coinMark='<span class="gr-coin" aria-hidden="true"></span>';
 function speciesMark(id){
   return `<span class="gr-species-mark" data-species="${esc(id)}" aria-hidden="true">${icon(bySpecies(id).conifer?'tree':'leaf')}</span>`;
@@ -485,39 +633,148 @@ B.acts.focusMinutes=el=>{
   if(!Number.isInteger(minutes) || minutes<20 || minutes>120)return;
   set('work',minutes);B.closeSheet();
 };
+function placeKind(kind,x,z){
+  const draft={id:B.uid(),forestId,variant:kind.variant,price:kind.price,x,z,rulesVersion:ruleVersion};
+  chosenPlant={id:draft.id,draft};
+  placement=null;
+  B.render(true);
+}
+function pickFromGrove(hit){
+  if(hit.kind==='tree')return openPlant(hit.id);
+  if(hit.kind!=='ground' || !placement || !Number.isFinite(hit.x) || !Number.isFinite(hit.z))return;
+  const x=Math.round(hit.x*100)/100,z=Math.round(hit.z*100)/100;
+  const occupied=forestModel().trees.some(t=>Math.hypot(x-t.x,z-t.z)<2.5);
+  if(occupied){B.toast('Выбери место чуть дальше от дерева');return;}
+  placeKind(placement,x,z);
+}
 B.acts.focusNursery=()=>{
   const forest=planting.model();
-  B.sheet(`<section class="gr-nursery"><h2>Питомник</h2>
-    <p class="gr-purse">${coinMark} Баланс <strong>${forest.coins}</strong></p>
-    <p class="hint">Каждые 5 минут завершённого сеанса приносят одну монету. Открытый вид можно выращивать в любом следующем сеансе.</p>
-    <div class="gr-bonus"><span><small>Дополнительная посадка</small><b>${esc(bySpecies(forest.selected).name)}</b></span>
-      <button class="btn" type="button" data-act="focusBuySeedling" data-species="${esc(forest.selected)}" ${forest.coins<seedlingPrice?'disabled':''}>
-        ${coinMark} Посадить за ${seedlingPrice}</button></div>
-    <button class="gr-choice gr-mixed" type="button" data-act="focusMixed" aria-pressed="${forest.mixed}">
-      ${icon('tree')}<span><b>Смешанный лес</b><small>Чередовать хвойные и лиственные виды</small></span>${forest.mixed?icon('check'):''}</button>
-    <div class="gr-species-list">${planting.species.map(species=>{
-      const owned=forest.unlocked.includes(species.id), chosen=!forest.mixed && forest.selected===species.id;
-      return `<button class="gr-choice" type="button" data-act="focusSpecies" data-species="${esc(species.id)}" aria-pressed="${chosen}" ${!owned && species.price>forest.coins?'disabled':''}>
-        ${speciesMark(species.id)}<span><b>${esc(species.name)}</b><small>${chosen?'Для следующей посадки':owned?'Доступно для посадки':`Открыть за ${species.price} монет`}</small></span>
-        ${chosen?icon('check'):owned?icon('right'):icon('lock')}</button>`;
-    }).join('')}</div>
-</section>`);
+  B.sheet(`<section class="gr-nursery"><h2>Питомник елового леса</h2>
+    <p class="gr-purse">${coinMark} Доступно <strong>${coinValue(forest.coins)}</strong></p>
+    <p class="hint">За 5 минут активного фокуса начисляется одна монета. Выбирай любую ель и место для неё.</p>
+    <div class="gr-species-list">${spruceKinds.map(kind=>
+      `<button class="gr-choice" type="button" data-act="focusSpecies" data-species="${kind.id}">
+        ${speciesMark(kind.id)}<span><b>${kind.name}</b><small>${kind.latin} · ${kind.rarity}</small></span>${kind.price} ${coinMark}</button>`
+    ).join('')}</div>
+  </section>`);
 };
-B.acts.focusMixed=()=>{set('species','mixed');B.persistLocal();B.acts.focusNursery();};
-let buyingSeedling=false;
-B.acts.focusBuySeedling=async el=>{
-  const item=species.find(s=>s.id===el.dataset.species);
-  if(!item || buyingSeedling)return;
-  const affordable=()=>{const m=forestModel();return m.unlocked.includes(item.id) && m.coins>=seedlingPrice;};
-  if(!affordable())return;
-  buyingSeedling=true;
-  try{
-    if(!await B.confirm('Посадить саженец «'+item.name+'» на поляне за '+seedlingPrice+' монет?', 'Посадить'))return;
-    if(!affordable()){B.toast('Монет уже недостаточно');return;}
-    const id=B.uid(),at=Date.now();
-    B.put('focusbuy_'+id,{id,item:item.id,kind:'seedling',at,day:B.dayOf(at)},false,true);
-    B.persistLocal();B.closeSheet?.();B.toast('Новая посадка · '+item.name);
-  }finally{buyingSeedling=false;}
+B.acts.focusSpecies=el=>{
+  const kind=spruceKinds.find(x=>x.id===el.dataset.species);
+  if(!kind)return;
+  placement=kind;
+  chosenPlant=null;
+  groveDay='';
+  B.closeSheet();
+  if(!isStudio())location.hash='#/board/focus/studio';
+  B.render(true);
+};
+B.acts.focusPlacementCancel=()=>{
+  placement=null;
+  chosenPlant=null;
+  B.render(true);
+};
+function dateAndTime(at){
+  if(!Number.isFinite(at))return '';
+  return B.fmt(B.dayOf(at))+' · '+B.hm(at);
+}
+function plantStage(tree){
+  return tree.pending?'Ожидает посадки':tree.withered?'Засохла':
+    window.FocusGrove?.growthStage(tree.progress)?.label||'Растёт';
+}
+function contribution(row,tree){
+  const label=tree.sproutedBy===row.sessionId?'Появился росток':row.live?'В процессе':'';
+  const spending=[];
+  if(row.deposit>0)spending.push('Из кошелька '+coinValue(row.deposit));
+  if(row.invested>0)spending.push('В посадку '+coinValue(row.invested));
+  if(row.freeEarned>0)spending.push('В кошелёк +'+coinValue(row.freeEarned));
+  const before=(row.activeMinutes||0)-(row.postSproutMinutes||0);
+  return `<li><time>${dateAndTime(row.startedAt)}</time>
+    <div><b>${esc(row.title||'Фокус без дела')}</b><small>${forestTime(row.activeMinutes)}${label?' · '+label:''}${row.depth?' · '+row.depth+'/5':''}</small>
+      ${row.invested>0?`<small>До всхода · ${forestTime(before)}</small>`:''}
+      ${row.postSproutMinutes>0?`<small>После всхода · ${forestTime(row.postSproutMinutes)} · прирост ${B.num(row.growth,1)}</small>`:''}
+      ${spending.length?`<small>${spending.join(' · ')}</small>`:''}</div>
+    ${row.endedAt!=null && workIntervals().some(s=>s.id===row.sessionId&&s.target)?
+      `<button type="button" class="btn sm" data-act="focusRate" data-id="${esc(row.sessionId)}" aria-label="Оценка сеанса ${esc(row.title||'фокуса')}">${icon('pen')}</button>`:''}
+  </li>`;
+}
+function stageHistory(tree){
+  if(tree.legacy || !tree.sproutedAt || !window.FocusGrove)return [];
+  const rules=window.GroveLedger.rules;
+  let previous=plantStage({...tree,progress:rules.sproutProgress}),growth=0;
+  const rows=[];
+  for(const entry of tree.history){
+    if(entry.endedAt==null || !entry.growth)continue;
+    growth+=entry.growth;
+    const progress=Math.min(1,rules.sproutProgress+(1-rules.sproutProgress)*growth/rules.matureGrowth);
+    const stage=plantStage({...tree,progress});
+    if(stage!==previous)rows.push({at:entry.endedAt,stage});
+    previous=stage;
+  }
+  return rows;
+}
+function openPlant(id){
+  const tree=forestModel().trees.find(t=>t.id===id);
+  if(!tree)return;
+  const kind=bySpecies(tree.species), history=tree.history||[], stages=stageHistory(tree);
+  const totals=new Map();
+  for(const row of history){
+    const name=row.title||'Фокус без дела',key=row.card||name, prior=totals.get(key)||{name,minutes:0,count:0};
+    totals.set(key,{name,minutes:prior.minutes+row.activeMinutes,count:prior.count+1});
+  }
+  const eligible=!tree.withered && !!tree.variant, origin=history.find(row=>row.sessionId===tree.sproutedBy);
+  B.sheet(`<section class="gr-plant-card">
+    <header>${speciesMark(kind.id)}<div><h2>${esc(kind.name)}</h2><p>${plantStage(tree)}${kind.latin?' · '+kind.latin:''}</p></div></header>
+    <dl><div><dt>Посадка</dt><dd>${dateAndTime(tree.plantedAt)}</dd></div>
+      ${tree.pending?`<div><dt>Внесено</dt><dd>${coinValue(tree.paid)} из ${tree.price} ${coinMark}</dd></div>`:
+        `<div><dt>Первый росток</dt><dd>${dateAndTime(tree.sproutedAt)}${origin?.title?' · '+esc(origin.title):''}</dd></div>`}
+      <div><dt>В фокусе</dt><dd>${forestTime(history.reduce((total,row)=>total+row.activeMinutes,0))}</dd></div></dl>
+    ${history.length?`<h3>История роста</h3><ol class="gr-plant-log">${history.map(row=>contribution(row,tree)).join('')}</ol>`:''}
+    ${stages.length?`<details class="entry-extra"><summary>Стадии к концу сеанса</summary><ul>${stages.map(row=>`<li>${dateAndTime(row.at)} · ${esc(row.stage)}</li>`).join('')}</ul></details>`:''}
+    ${Array.from(totals.values()).some(t=>t.count>1)?`<details class="entry-extra"><summary>Итого по делам</summary><ul>${Array.from(totals.values(),t=>`<li>${esc(t.name)} · ${forestTime(t.minutes)}</li>`).join('')}</ul></details>`:''}
+    <div class="fr-sheet-foot">${eligible?act('focusContinueTree',tree.pending?'Продолжить посадку':'Продолжить выращивание','tree','primary',`data-id="${esc(tree.id)}"`):''}
+      ${act('focusForestHistory','История леса','chart')}</div></section>`);
+}
+B.acts.focusOpenPlant=el=>openPlant(el.dataset.id);
+B.acts.focusContinueTree=el=>{
+  const tree=forestModel().trees.find(t=>t.id===el.dataset.id);
+  if(!tree || tree.withered || !tree.variant)return;
+  placement=null;chosenPlant={id:tree.id};
+  B.closeSheet();B.render(true);
+  if(liveWork(current()) && ((current().timer.target?.id||current().timer.id)!==tree.id)){
+    B.toast('Выбор применится к следующему сеансу');
+  }
+};
+function forestActivity(forest){
+  const events=[];
+  for(const tree of forest.trees){
+    if(tree.sproutedAt!=null && tree.sproutedAt!==tree.plantedAt && !tree.withered && !tree.legacy)events.push({tree,at:tree.sproutedAt,label:'Появился росток'});
+    for(const row of stageHistory(tree))events.push({tree,at:row.at,label:row.stage});
+    for(const row of tree.history||[])if(row.endedAt!=null)events.push({tree,at:row.endedAt,
+      label:(row.title||'Фокус без дела')+' · '+forestTime(row.activeMinutes)});
+  }
+  return events.sort((a,b)=>b.at-a.at);
+}
+function readyForest(){
+  return B.list('groveready_').filter(item=>item?.forestId===forestId && Number.isFinite(item.at))
+    .sort((a,b)=>a.at-b.at).at(0);
+}
+B.acts.focusForestHistory=()=>{
+  const forest=forestModel(), done=readyForest(), events=forestActivity(forest);
+  B.sheet(`<section class="gr-forest-history"><h2>История елового леса</h2>
+    ${done?`<p>Лес готов · ${dateAndTime(done.at)}</p>`:act('focusForestReady','Отметить лес готовым','check')}
+    ${forest.trees.length?`<ol class="gr-plant-log">${forest.trees.map(tree=>`<li><time>${dateAndTime(tree.plantedAt)}</time>
+      <button type="button" class="btn ghost" data-act="focusOpenPlant" data-id="${esc(tree.id)}">${speciesMark(tree.species)} <span>${esc(bySpecies(tree.species).name)}<small>${plantStage(tree)}</small></span>${icon('right')}</button></li>`).join('')}</ol>`:
+      '<p class="hint">Здесь появятся посаженные ели и их история.</p>'}
+    ${events.length?`<details class="entry-extra"><summary>События леса</summary><ol class="gr-plant-log">${events.map(row=>`<li><time>${dateAndTime(row.at)}</time>
+      <button class="btn ghost" type="button" data-act="focusOpenPlant" data-id="${esc(row.tree.id)}">${esc(row.label)}</button></li>`).join('')}</ol></details>`:''}
+    </section>`);
+};
+B.acts.focusForestReady=async()=>{
+  if(readyForest() || !await B.confirm('Отметить еловый лес готовым? В нём можно будет и дальше сажать и выращивать ели.','Отметить готовым'))return;
+  if(readyForest())return;
+  const id=B.uid();
+  B.put('groveready_'+id,{forestId,at:Date.now()},false,true);
+  B.persistLocal();B.acts.focusForestHistory();
 };
 function groveDayJournal(completed,trees){
   const today=B.today(), first=B.weekStart(groveDay), days=Array.from({length:7},(_,i)=>B.add(first,i));
@@ -527,9 +784,15 @@ function groveDayJournal(completed,trees){
     if(session.day===groveDay)forDay.push(session);
   }
   const maxMinutes=Math.max(1,...days.map(day=>minutesByDay.get(day)||0));
-  const healthy=trees.filter(t=>!t.withered), rated=healthy.filter(t=>t.depth!=null);
+  const healthy=trees.filter(t=>!t.withered&&!t.pending);
+  const rated=healthy.flatMap(t=>t.history?.filter(row=>row.depth!=null && (row.day===groveDay || row.endDay===groveDay))?.length?
+    t.history.filter(row=>row.depth!=null && (row.day===groveDay || row.endDay===groveDay)):t.depth==null?[]:[t]);
   const meanDepth=rated.length?B.num(rated.reduce((sum,t)=>sum+t.depth,0)/rated.length,1):'';
-  const planted=new Map(trees.map(t=>[t.id,t]));
+  const planted=new Map();
+  for(const tree of trees){
+    planted.set(tree.id,tree);
+    for(const row of tree.history||[])planted.set(row.sessionId,tree);
+  }
   const rows=forDay.map(s=>{
     const tree=planted.get(s.id), name=tree?bySpecies(tree.species).name:'';
     const detail=[s.title?name:'',tree?.depth?'Глубина '+tree.depth+'/5':''].filter(Boolean).join(' · ');
@@ -565,18 +828,26 @@ function groveDayJournal(completed,trees){
       `<div class="gr-days-empty"><span>В этот день сеансов и посадок пока нет.</span>${lastSession && lastSession.day!==groveDay?`<button type="button" data-act="focusGroveDay" data-day="${lastSession.day}">Последний сеанс · ${B.fmtS(lastSession.day)} ${icon('right')}</button>`:''}</div>`}`;
 }
 function grovePlot(forest){
-  const trees=visibleTrees(forest), healthy=trees.filter(tree=>!tree.withered), completed=sessions();
-  const minutes=completed.reduce((total,s)=>total+s.minutes,0), withered=trees.length-healthy.length;
-  const empty=!trees.length&&!activeSapling(Date.now());
+  const trees=visibleTrees(forest), healthy=trees.filter(tree=>!tree.withered&&!tree.pending), completed=sessions();
+  const minutes=completed.reduce((total,s)=>total+s.minutes,0), withered=trees.filter(t=>t.withered).length;
+  const empty=!trees.length;
   return `<section class="gr-plot" data-daily="${!!groveDay}" aria-label="Лес по сеансам фокуса">
-    <header class="gr-plot-head"><h2>${groveDay?'Лес за день':'Мой лес'}</h2>
+    <header class="gr-plot-head"><h2>${groveDay?'Лес за день':'Еловый лес'}</h2>
       <div class="gr-scope" role="group" aria-label="Период леса">
         ${act('focusGroveScope','Всё время','','',`data-scope="all" aria-pressed="${!groveDay}"`)}
         ${act('focusGroveScope','По дням','','',`data-scope="day" aria-pressed="${!!groveDay}"`)}</div></header>
+    <div class="gr-forest-actions">
+      ${act('focusForestHistory','История леса','chart','sm')}
+      <span class="gr-forest-level" title="Откроется после разработки следующего леса">${icon('lock')} Уровень 2</span>
+      <span class="gr-forest-level" title="Откроется после разработки следующего леса">${icon('lock')} Уровень 3</span>
+    </div>
     <div class="gr-days" ${groveDay?'':'hidden'}>${groveDay?groveDayJournal(completed,trees):''}</div>
-    <div class="gr-viewport"><div class="gr-stage" data-focus-grove></div>
+    <div class="gr-viewport" data-placing="${!!placement}"><div class="gr-stage" data-focus-grove></div>
+      ${placement?`<div class="gr-placement"><span>${esc(placement.name)} · выбери место на земле</span>
+        ${act('focusPlacementCancel','Отмена','','sm')}</div>` : ''}
       <button type="button" class="gr-expand" data-act="focusGroveExpand" aria-pressed="${groveExpanded}" aria-label="${groveExpanded?'Свернуть лес':'Развернуть лес'}" title="${groveExpanded?'Свернуть лес':'Развернуть лес'}">${icon(groveExpanded?'shrink':'expand')}</button>
       ${zoomControl()}
+      <button type="button" class="gr-fit" data-act="focusGroveFit">Уместить дерево</button>
       <span class="gr-orbit" aria-hidden="true">${icon('repeat')} Потяни, чтобы повернуть</span>
     </div>
     ${groveDay?'':`<div class="gr-plot-foot"><div class="gr-totals" aria-label="Итоги за выбранный период">
@@ -584,21 +855,23 @@ function grovePlot(forest){
       <div>${icon('timer')}<span><small>В фокусе</small><b>${forestTime(minutes)}</b></span></div>
       ${withered?`<div>${icon('leaf')}<span><small>Засохло</small><b>${withered}</b></span></div>`:''}</div>
       ${act('focusWeek','Неделя','chart','gr-week')}</div>
-      ${empty?`<p class="gr-empty">Заверши сеанс, чтобы вырастить первое дерево.</p>`:''}`}
+      ${empty?`<p class="gr-empty">Выбери ель в питомнике и место на поляне.</p>`:''}`}
   </section>`;
 }
 function studio(){
   const s=current()?.timer,now=Date.now(),done=expired(s,now),live=s&&!done,pomo=pref('mode')==='pomo';
-  const planted=live && s.phase==='work' && !!s.species && s.total>=20*minute;
-  const forest=planting.model(now),species=bySpecies(planted?s.species:forest.selected);
-  const onBreak=s?.phase==='break';
-  const phase=done?(onBreak?'Перерыв окончен':'Сеанс завершён'):live?(!s.running?'На паузе':onBreak?'Перерыв':planted?'Дерево растёт':'В фокусе'):'До посадки';
-  const start=live?(s.running?'Пауза':'Продолжить'):done&&pomo&&!onBreak?'Начать перерыв':'Посадить дерево';
+  const forest=planting.model(now), onBreak=s?.phase==='break';
+  const planted=live && !onBreak?forest.trees.find(t=>t.id===(s.target?.id||s.id)):null;
+  const selected=planted || forest.trees.find(t=>t.id===chosenPlant?.id);
+  const draft=chosenPlant?.draft, kind=selected?bySpecies(selected.species):spruceByVariant(draft?.variant);
+  const stage=planted?plantStage(planted):'';
+  const phase=done?(onBreak?'Перерыв окончен':'Сеанс завершён'):live?(!s.running?'На паузе':onBreak?'Перерыв':'В фокусе'):'До посадки';
+  const start=live?(s.running?'Пауза':'Продолжить'):done&&pomo&&!onBreak?'Начать перерыв':'Начать фокус';
+  const targetReady=Boolean(live || done&&pomo&&!onBreak || chosenPlant);
   const cards=activeCards(),linked=live?s.card:pref('card'),chosen=cards.find(c=>c.id===linked), title=chosen?.title || (live && s.title);
   const cycle=pomo && s?.mode==='pomo'?(onBreak?Math.max(0,s.count-1):s.count)%pref('every')+1:1;
   const level=live?B.clamp(1-remaining(s,now)/s.total,0,1):done?1:0;
   const pending=forest.pending[0];
-  const stage=planted?window.FocusGrove?.growthStage?.(level)?.label:'';
   return `<div class="gr-layout ${groveExpanded?'gr-expanded':''}">${grovePlot(forest)}
     <section class="gr-session" aria-label="Сеанс фокуса"><header class="gr-session-head">
       <div class="gr-modes" role="group" aria-label="Режим таймера">${[['timer','Таймер'],['pomo','Помодоро']].map(([k,name])=>act('focusMode',name,'','',`data-mode="${k}" aria-pressed="${pref('mode')===k}"`)).join('')}</div>
@@ -608,11 +881,19 @@ function studio(){
         ${live?`<progress class="gr-progress" aria-label="Выполнено времени" data-focus-progress max="1" value="${level}"></progress>`:
           `<button type="button" class="gr-duration" data-act="focusDuration" aria-label="Изменить длительность сеанса, ${pref('work')} минут">${icon('timer')} ${pref('work')} мин ${symbol('sliders')}</button>`}
       </div>
-      <div class="gr-choices"><button class="gr-species" type="button" data-act="focusNursery">${speciesMark(species.id)}<span><small>${planted?'Дерево сеанса':forest.mixed?'Смешанный лес · следующая посадка':'Дерево для посадки'}</small><b>${esc(species.name)}</b></span>${icon('right')}</button>
+      <div class="gr-choices"><button class="gr-species" type="button" data-act="${selected?'focusOpenPlant':'focusNursery'}" ${selected?`data-id="${esc(selected.id)}"`:''}>${speciesMark(kind?.id||'spruce')}<span>
+        <small>${planted?'Дерево сеанса':draft?'Место выбрано':selected?'Продолжение посадки':'Дерево для фокуса'}</small>
+        <b>${kind?esc(kind.name):'Выбрать ель'}</b></span>${icon('right')}</button>
+        ${kind?`<div class="gr-funding">
+          ${planted?.pending?`<span data-plant-funding>${coinValue(planted.paid)} из ${planted.price} ${coinMark}</span>`:
+            draft?`<span>${kind.price} ${coinMark} · ${forest.coins>=kind.price?'росток при старте':'доплата активным фокусом'}</span>`:''}
+          ${!live?act('focusNursery','Новая ель','plus','sm'):''}
+        </div>`:''}
         <div class="gr-task">${icon('board')}${title&&chosen?`<button class="gr-linked" type="button" data-act="boardEdit" data-id="${esc(chosen.id)}" title="Открыть дело">${esc(title)}</button>
           ${iconButton('focusPlan','Сменить дело с доски','sliders')}`:`<button class="gr-linked" type="button" data-act="focusPlan">${esc(title || 'Выбрать дело с доски')}</button>`}</div>
       </div>
-      <div class="gr-actions">${act('focusToggle',start,live&&s.running?'pause':start==='Посадить дерево'?'leaf':'play','gr-start')}
+      <div class="gr-actions">${targetReady?act('focusToggle',start,live&&s.running?'pause':'play','gr-start'):
+        act('focusNursery',placement?'Сменить вид ели':'Выбрать ель','tree','gr-start')}
         ${live?iconButton('focusReset','Прервать сеанс','stop'):''}</div>
       ${pomo && (!s || !onBreak && !done)?act('focusBreak','Перейти к перерыву','cup','gr-break'):''}
       ${pending?act('focusRate','Оценить глубину фокуса','pen','gr-rate',`data-id="${esc(pending.id)}"`):''}
@@ -651,7 +932,7 @@ function render(){
       <nav class="fr-nav" aria-label="Разделы фокуса">
       <a href="#/board/focus/studio" ${view==='studio'?'aria-current="page"':''}>${icon('tree')} Поляна</a>
       <a href="#/board/focus/customize" ${view==='customize'?'aria-current="page"':''}>${symbol('sliders')} Атмосфера</a></nav>
-      ${view==='studio'?`<button class="gr-wallet" type="button" data-act="focusNursery" title="Монеты · открыть питомник" aria-label="Питомник, монет ${planting.model().coins}">${coinMark}<b>${planting.model().coins}</b></button>`:''}</header>
+      ${view==='studio'?`<button class="gr-wallet" type="button" data-act="focusNursery" title="Монеты · открыть питомник" aria-label="Монеты · открыть питомник">${coinMark}<b data-grove-balance>${coinValue(planting.model().coins)}</b></button>`:''}</header>
     ${view==='studio'?studio():custom()}</section>`;
 }
 
@@ -702,10 +983,12 @@ function showZoom(value){
   if(slider)slider.value=String(value);
 }
 B.inputs.groveZoom=el=>groveHandle?.setZoom(Number(el.value));
-function activeSapling(now){
-  const s=current()?.timer;
-  if(s?.phase!=='work' || !s.species || s.total<20*minute || expired(s,now) || groveDay && groveDay!==B.today())return null;
-  return {id:s.id,species:s.species || 'spruce',scale:planting.scaleFor(s.total/minute),progress:B.clamp(1-remaining(s,now)/s.total,0,1)};
+B.acts.focusGroveFit=()=>groveHandle?.fit();
+function frameFor(forest){
+  const draft=chosenPlant?.draft;
+  return {plants:visibleTrees(forest),totalTrees:forest.trees.length,active:visibleTrees(forest).find(t=>t.active),
+    selectedId:chosenPlant?.id,placing:!!placement,preview:draft?{...draft,species:spruceByVariant(draft.variant)?.id}:null,
+    location:B.groveLocation?.current()};
 }
 function unmountGrove(){
   groveHandle?.destroy();
@@ -715,23 +998,39 @@ function mountGrove(){
   const node=document.querySelector('[data-focus-grove]');
   if(node!==groveNode)unmountGrove();
   if(!node || !window.FocusGrove)return;
-  const now=Date.now(),forest=planting.model(now);
-  groveFrame={trees:visibleTrees(forest),totalTrees:forest.trees.length,selected:forest.selected,active:activeSapling(now),location:B.groveLocation?.current()};
+  groveFrame=frameFor(planting.model());
   if(groveHandle)groveHandle.update(groveFrame);
-  else{groveNode=node;groveHandle=window.FocusGrove.mount(node,groveFrame,showZoom);}
+  else{groveNode=node;groveHandle=window.FocusGrove.mount(node,groveFrame,showZoom,pickFromGrove);}
 }
 function updateGrowingTree(now){
-  if(!groveHandle || !groveFrame.active)return;
-  const active=activeSapling(now);
-  if(!active || active.id!==groveFrame.active.id || Math.floor(active.progress*100)===Math.floor(groveFrame.active.progress*100))return;
-  groveFrame={...groveFrame,active};
-  groveHandle.update(groveFrame);
+  if(!groveHandle || !groveFrame)return;
+  const forest=forestModel(now), next=frameFor(forest), active=next.active;
+  const updateText=(selector,content)=>{
+    const node=document.querySelector(selector);
+    if(node && node.textContent!==content)node.textContent=content;
+  };
+  updateText('[data-grove-balance]',coinValue(forest.coins));
+  if(active){
+    updateText('[data-growth-stage]',plantStage(active));
+    const funding=document.querySelector('[data-plant-funding]');
+    if(funding){
+      const amount=active.pending?`${coinValue(active.paid)} из ${active.price}`:'Росток появился';
+      if(funding.firstChild?.nodeValue!==amount+' ')funding.firstChild.nodeValue=amount+' ';
+    }
+  }
+  groveFrame=next;
+  groveHandle.update(next);
 }
-
-B.acts.focusToggle=()=>{void unlock();append('toggle');};
+B.acts.focusToggle=()=>{
+  const s=current()?.timer, now=Date.now();
+  const needsTarget=!s || expired(s,now) && (s.phase==='break'||pref('mode')!=='pomo'||s.mode!=='pomo');
+  if(needsTarget && !plantingTarget()){B.acts.focusNursery();return;}
+  void unlock();
+  append('toggle');
+};
 function liveWork(head){return head?.timer?.phase==='work' && !expired(head.timer,Date.now());}
 async function confirmSwitch(head,action,label){
-  const consequence=liveWork(head)?'Саженец текущего сеанса увянет. ':'';
+  const consequence=liveWork(head)?'Отработанное время и накопленный вклад сохранятся. ':'';
   return await B.confirm(consequence+action,label) && current()?.id===head.id && current()?.timer?.id===head.timer?.id;
 }
 B.acts.focusReset=async()=>{
@@ -753,42 +1052,17 @@ B.acts.focusMode=async el=>{
   if(current()?.timer)append('reset');
   set('mode',mode);B.render(true);
 };
-B.acts.focusRate=el=>{
-  const tree=forestModel().trees.find(t=>t.id===el.dataset.id);
-  openDepth(tree);
+B.acts.focusRate=el=>openDepth(el.dataset.id);
+B.acts.focusUnlockSound=async el=>{
+  const item=sounds.find(s=>s.id===el.dataset.sound);
+  if(!item || forestModel().unlockedSounds.includes(item.id))return;
+  if(forestModel().coins<item.price || !await B.confirm('Открыть «'+item.name+'» за '+item.price+' монет?', 'Открыть'))return;
+  const currentModel=forestModel();
+  if(currentModel.coins<item.price || currentModel.unlockedSounds.includes(item.id))return;
+  const id=B.uid(),at=Date.now();
+  B.put('grovesound_'+id,{id,at,item:item.id,coins:-item.price,purchase:true},false,true);
+  B.persistLocal();B.render();
 };
-B.acts.focusDepth=el=>{
-  const {id,depth}=el.dataset, value=Number(depth);
-  if(!Number.isInteger(value) || value<1 || value>5)return;
-  const tree=forestModel().trees.find(t=>t.id===id);
-  if(tree && !tree.purchased && !tree.withered && tree.depth===null){
-    B.put('focusdepth_'+id,{value},false,true);
-    B.persistLocal();
-  }
-  B.closeSheet();
-};
-async function chooseItem(item,isSound,el){
-  if(!item)return;
-  const fromNursery=!!el.closest?.('.gr-nursery');
-  let model=forestModel();
-  const isOwned=m=>(isSound?m.unlockedSounds:m.unlocked).includes(item.id);
-  if(!isOwned(model)){
-    if(model.coins<item.price){B.toast('До покупки осталось монет: '+(item.price-model.coins));return;}
-    if(!await B.confirm('Открыть «'+esc(item.name)+'» за '+item.price+' монет?', 'Открыть'))return;
-    model=forestModel();
-    if(!isOwned(model)){
-      if(model.coins<item.price){B.toast('Монет пока недостаточно');return;}
-      const id=B.uid();
-      B.put('focusbuy_'+id,{id,item:item.id,at:Date.now()},false,true);
-    }
-  }
-  if(!isSound)set('species',item.id);
-  B.persistLocal();
-  if(fromNursery)B.acts.focusNursery?.();
-  else B.render();
-}
-B.acts.focusSpecies=el=>chooseItem(species.find(item=>item.id===el.dataset.species),false,el);
-B.acts.focusUnlockSound=el=>chooseItem(sounds.find(item=>item.id===el.dataset.sound),true,el);
 B.acts.focusSound=async()=>{
   if(soundPlaying()){setTransport(false);return;}
   await unlock();
@@ -808,7 +1082,7 @@ B.acts.focusSettings=()=>{
     ${input('work',pomo?'Рабочий интервал, мин':'Длительность, мин',120,20)}
     ${pomo?input('short','Короткий перерыв, мин',180)+input('long','Длинный перерыв, мин',180)+input('every','Интервалов до длинного перерыва',20):''}
     <label class="field fr-sheet-wide">Дело на сеанс<select data-in="focusPref" data-key="card">${options(Object.fromEntries([['','Без привязки'],...activeCards().map(c=>[c.id,c.title])]),pref('card'))}</select></label>
-    </div>${strictAvailable()?`${togglePref('strict','Строгий фокус')}<p class="hint">Если открыть другое приложение во время отсчёта, саженец увянет. Экран можно блокировать.</p>`:''}
+    </div><p class="hint">Таймер работает, пока ты занимаешься в другом приложении.</p>
     ${B.groveLocation?.setting()||''}
     ${current()?.timer && !expired(current()?.timer,Date.now())?'<p class="hint">Настройки применятся к следующему сеансу.</p>':''}
     <div class="fr-sheet-foot"><button class="btn" data-act="focusSignal">${icon('bell')} Сигнал завершения</button><button class="btn primary" data-act="closeSheet">Готово</button></div>`);
@@ -836,7 +1110,7 @@ function boardSession(){
   const s=current()?.timer;
   if(!s)return '';
   const now=Date.now(),left=remaining(s,now), done=expired(s,now);
-  const working=s.phase==='work', kind=bySpecies(s.species);
+  const working=s.phase==='work', kind=bySpecies(spruceByVariant(s.target?.variant)?.id||s.species);
   const status=done?'Сеанс завершён':!s.running?'На паузе':working?'Дерево растёт':'Перерыв';
   const pending=done && planting.model(now).pending.some(tree=>tree.id===s.id);
   return `<section class="bd-focus-session" aria-label="Текущий сеанс фокуса">
@@ -854,34 +1128,19 @@ B.acts.focusPlan=()=>{
     const rows=cards.filter(c=>c.lane===lane);
     if(!rows.length)return '';
     return `<section class="fr-plan-group"><h3>${label}</h3>${rows.map(c=>
-      `<button type="button" class="fr-plan-choice btn" data-act="focusStartCard" data-id="${esc(c.id)}" aria-label="${linked===c.id?'Открыть сеанс':'Начать фокус'} · ${esc(c.title)}">
+      `<button type="button" class="fr-plan-choice btn" data-act="focusStartCard" data-id="${esc(c.id)}" aria-label="${linked===c.id?'Открыть сеанс':'Выбрать дело для фокуса'} · ${esc(c.title)}">
         <span><strong>${esc(c.title)}</strong>${c.context?`<small>${esc(c.context)}</small>`:''}</span>${icon(linked===c.id?'timer':'play')}</button>`).join('')}</section>`;
   });
   B.sheet(`<h2>Фокус на деле</h2>${cards.length?groups.join(''):'<p>На сегодня нет дел в планах или в работе.</p>'}
     <a class="link" href="#/board">Перейти к делам на доске</a>`);
 };
-B.acts.focusStartCard=async el=>{
-  const id=el.dataset.id, fromPicker=!!el.closest?.('.fr-plan-group');
-  const openStudio=fromPicker || el.dataset.open==='studio';
-  let card=activeCards().find(c=>c.id===id);
+B.acts.focusStartCard=el=>{
+  const id=el.dataset.id, card=activeCards().find(c=>c.id===id);
   if(!card){B.toast('Дело уже выбыло из плана на сегодня');return;}
-  const head=current(), s=head?.timer;
-  const live=s && !expired(s,Date.now());
-  if(live && s.card===id && s.phase==='work'){
-    if(fromPicker)B.closeSheet();
-    location.hash='#/board/focus/studio';
-    return;
-  }
-  if(live){
-    if(!await confirmSwitch(head,'Начать новый отсчёт для дела «'+esc(card.title)+'»?', 'Начать новый'))return;
-    card=activeCards().find(c=>c.id===id);
-    if(!card){B.toast('Дело уже выбыло из плана на сегодня');return;}
-  }
-  void unlock();
-  set('card',id);
-  append('start',card);
-  if(fromPicker)B.closeSheet();
-  if(openStudio)location.hash='#/board/focus/studio';
+  if(current()?.timer?.card!==id || !liveWork(current()))set('card',id);
+  if(B.sheetOpen?.())B.closeSheet();
+  location.hash='#/board/focus/studio';
+  B.render(true);
 };
 B.acts.focusMixSheet=()=>{
   const mixes=B.list('focusmix_').filter(m=>m?.name);
@@ -961,18 +1220,27 @@ addEventListener('zov-clock-resume',tick);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
 addEventListener('zov-focus-leave',event=>{
   const at=event.detail?.at;
-  if(!strictAvailable() || !Number.isSafeInteger(at))return;
-  const ops=chain(), owner=strictDevice();
-  const segment=ops.find((op,i)=>{
-    const s=op.timer;
-    return owner && s?.strictOwner===owner && s.running && op.at<=at && at<Math.min(s.until,ops[i+1]?.at ?? Infinity);
-  });
-  if(segment){
-    if((segment.leftAppAt ?? Infinity)>at)B.put('focusleave_'+segment.id,{owner,at},false,true);
-    if(B.persistLocal()===false)return;
-    tick();syncWidget();
+  if(strictAvailable() && Number.isSafeInteger(at))window.ZovFocus.postMessage('ack:'+at);
+});
+B.onReady?.(()=>{
+  const head=current(), timer=head?.timer, now=Date.now();
+  const adoptable=timer?.phase==='work' && timer.species==='spruce' && !timer.target &&
+    !expired(timer,now) && !operations().adoptions.has(timer.id);
+  if(!adoptable && B.list('groveupgrade_').length)return;
+  const id=B.uid(), entry={id,at:loadedAt};
+  if(adoptable){
+    const session=workIntervals().find(row=>row.id===timer.id);
+    if(session){
+      const shape=B.clamp(1-remaining(timer,now)/timer.total,0,1);
+      const baseGrowth=Math.max(0,(shape-.06)/.94*600-spent(session.active,now)/minute);
+      const point=treePosition(timer,legacyForest(now).trees.length);
+      entry.adopt={id:timer.id,plantedAt:session.startedAt,baseGrowth,
+        target:{id:timer.id,forestId,variant:'abies',price:0,rulesVersion:ruleVersion,...point}};
+    }
   }
-  window.ZovFocus.postMessage('ack:'+at);
+  B.put('groveupgrade_'+id,entry,true,true);
+  B.persistLocal();
+  B.changed();
 });
 if(strictAvailable())window.ZovFocus.postMessage('ready');
 setInterval(tick,500);

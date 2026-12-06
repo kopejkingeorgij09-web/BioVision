@@ -15,9 +15,27 @@ const validDate = d => /^\d{4}-\d\d-\d\d$/.test(d) && d >= '1900-01-01' && d <= 
 const valid = value => typeof value === 'string' && validDate(dateOf(value)) &&
   (value.length === 10 || /^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.slice(10)));
 const validSlot = e => !!e && valid(e.start) && valid(e.end) && e.start.length === e.end.length && e.start < e.end;
-const events = () => B.list('e_').filter(validSlot);
-const isUndated = e => e?.start === '' && e.end === '' && validSlot(e.undatedSlot);
-const undatedEvents = () => B.list('e_').filter(isUndated);
+// Advanced scheduling on an existing planner task stays in its original document.
+const plannerEventId = id => 'planner/' + id;
+const plannerId = id => typeof id==='string' && id.startsWith('planner/') ? id.slice(8) : '';
+function storedPlannerEvent(t){
+  return {...t.calendarEntry,title:t.title,notes:t.notes||'',proj:t.proj};
+}
+function getEvent(id){
+  const planner=plannerId(id), owner=planner && B.task(planner);
+  return owner && !owner.deleted && owner.calendarEntry?.id===id ? storedPlannerEvent(owner) : B.get('e_'+id);
+}
+let cachedAt=-1, cachedEvents=[];
+function allEvents(){
+  if(cachedAt!==B.ver){
+    cachedAt=B.ver;
+    cachedEvents=B.list('e_').concat(B.list('t_').filter(t=>!t.deleted && t.calendarEntry).map(storedPlannerEvent));
+  }
+  return cachedEvents;
+}
+const events = () => allEvents().filter(validSlot);
+const isUndated = e => e?.start === '' && e.end === '' && (validSlot(e.undatedSlot) || e.unscheduled===true);
+const undatedEvents = () => allEvents().filter(isUndated);
 const isGym = e => /^зал(?:$|\s*[·:—–-])/iu.test((e.title || '').trim());
 const isTask = e => e.type ? e.type === 'task' : isGym(e);
 const completionId = (id, on) => 'cal_' + id + '_' + on;
@@ -27,12 +45,28 @@ function completionKeys(id, on){
 }
 const workout = e => B.get('w_' + completionId(e.id, e.on));
 const linkedHabit = e => e.habitId && B.get('h_' + e.habitId);
+function sharesPlannerReminder(e,when){
+  if(!e.plannerId)return false;
+  const t=B.task(e.plannerId);
+  return !!t?.remind?.at && !t.done && new Date(t.remind.at).getTime()===when;
+}
+function ownsPlannerMark(e){
+  if(!e.plannerId)return false;
+  const t=B.task(e.plannerId);
+  return !!t && (!e.repeat || e.on===t.due);
+}
 function done(e){
+  if(ownsPlannerMark(e))return !!B.task(e.plannerId).done;
   if (!e.habitId) return completionKeys(e.id, e.on).some(key => B.get(key));
   const habit = linkedHabit(e);
   return !!habit && B.habitDone(habit, e.on);
 }
 function toggle(e){
+  if(ownsPlannerMark(e)){
+    const t=B.task(e.plannerId);
+    if(t)B.setDone(t,!t.done);
+    return;
+  }
   if (e.habitId){
     const habit = linkedHabit(e);
     if (habit && !habit.arch && !habit.auto && e.on >= (habit.created || ''))
@@ -264,5 +298,5 @@ function importICS(source){
   detached.forEach(({uid,on}) => { const series = uid && items.find(e => e.icsUid === uid && e.repeat); if (series && !series.skip.includes(on)) series.skip.push(on); });
   return {items,rejected};
 }
-B.calData = {DAY,MIN,dateOf,minuteOf,time,at,span,shifted,valid,validDate,events,isUndated,undatedEvents,isGym,isTask,done,workout,toggle,moveCompletions,occurrences,move,countBefore,previousOccurrences,exportICS,importICS};
+B.calData = {DAY,MIN,dateOf,minuteOf,time,at,span,shifted,valid,validDate,events,allEvents,getEvent,plannerEventId,plannerId,sharesPlannerReminder,isUndated,undatedEvents,isGym,isTask,done,workout,toggle,moveCompletions,occurrences,move,countBefore,previousOccurrences,exportICS,importICS};
 })();

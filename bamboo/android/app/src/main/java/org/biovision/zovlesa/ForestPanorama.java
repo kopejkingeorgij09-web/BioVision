@@ -127,7 +127,7 @@ final class ForestPanorama {
 
     private static void seedling(Canvas c, Paint p, Plant t, int opacity) {
         boolean needles = switch (t.species) {
-            case "spruce","fir","pine","larch" -> true;
+            case "spruce","blue-spruce","serbian-spruce","fir","pine","larch" -> true;
             default -> false;
         };
         float h=t.height;
@@ -258,8 +258,18 @@ final class ForestPanorama {
             c.drawLine(x,y,x+grassHeight*.36f,y-grassHeight,p);
         }
         List<Plant> plants=new ArrayList<>(count+1);
-        for(int i=0;i<count;i++)project(plants,entries.optJSONArray(i),1,false,width,height,unit,cos,sin);
-        if(seed!=null)project(plants,seed,interrupted?.30f:progress,interrupted,width,height,unit,cos,sin);
+        for(int i=0;i<count;i++){
+            JSONArray entry=entries.optJSONArray(i);
+            if(entry!=null)project(plants,entry,(float)entry.optDouble(6,1),false,width,height,unit,cos,sin);
+        }
+        long visualFrom=session==null?0:session.optLong("visualFrom");
+        if(seed!=null && now>=visualFrom){
+            if(visualFrom>0){
+                long elapsed=until==0?0:Math.max(0,Math.min(now,until)-visualFrom);
+                progress=(float)Math.min(1,session.optDouble("visualProgress",0)+elapsed*session.optDouble("visualPerMs",0));
+            }
+            project(plants,seed,interrupted?.30f:progress,interrupted,width,height,unit,cos,sin);
+        }
         plants.sort(Comparator.comparingDouble(Plant::depth));
         if(sun.up>0 && direct>.02f){
             double eastOnScreen = -sin*sun.east + cos*sun.south;
@@ -307,7 +317,10 @@ final class ForestPanorama {
         double x=data.optDouble(0,0),z=data.optDouble(1,0),elev=data.optDouble(2,0);
         double depth=x*cos+z*sin, sideways=-x*sin+z*cos;
         String species=interrupted?"withered":data.optString(3);
-        int index=SPECIES.indexOf(species);
+        int index=SPECIES.indexOf(switch(species){
+            case "blue-spruce","serbian-spruce" -> "spruce";
+            default -> species;
+        });
         int tile=Math.max(0,index)*2+(data.optInt(5)&1);
         float height=(float)((species.equals("withered")?2.4:3.45)*Math.max(.2,Math.min(2.6,data.optDouble(4,1)))*unit*(interrupted?growth:.025f+.975f*smooth(.065,1,growth)));
         float sx=w*.5f+(float)sideways*unit;

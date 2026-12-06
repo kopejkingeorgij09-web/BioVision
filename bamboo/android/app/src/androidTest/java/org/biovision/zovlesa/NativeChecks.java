@@ -31,6 +31,18 @@ public final class NativeChecks extends Instrumentation {
         if(!latch.await(30,TimeUnit.SECONDS))throw new AssertionError("WebView timeout: "+source.substring(0,Math.min(source.length(),120)));
         return value.get();
     }
+    private void waitForBundledUI() throws InterruptedException {
+        String ready="document.readyState==='complete'&&!!window.B?.shad?.plan?.length&&!!window.B?.alberts?.book";
+        long deadline=android.os.SystemClock.elapsedRealtime()+60_000;
+        while(android.os.SystemClock.elapsedRealtime()<deadline){
+            CountDownLatch latch=new CountDownLatch(1);
+            AtomicReference<String> result=new AtomicReference<>();
+            web.post(()->web.evaluateJavascript(ready,value->{result.set(value);latch.countDown();}));
+            if(latch.await(2500,TimeUnit.MILLISECONDS)&&"true".equals(result.get()))return;
+            Thread.sleep(250);
+        }
+        throw new AssertionError("Bundled planner did not become ready in the emulator");
+    }
     private void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     private long visibleFocusDeadline() throws Exception {
         // WebView can serialize epoch milliseconds in scientific notation.
@@ -353,8 +365,7 @@ public final class NativeChecks extends Instrumentation {
             Context c=getTargetContext();
             Activity activity=startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             java.lang.reflect.Field field=MainActivity.class.getDeclaredField("web");field.setAccessible(true);web=(WebView)field.get(activity);
-            for(int i=0;i<60;i++){if("true".equals(js("!!window.B?.shad.plan.length && !!window.B?.alberts?.book")))break;Thread.sleep(250);}
-            check("true".equals(js("!!window.B?.shad.plan.length && !!window.B?.alberts?.book")),"Bundled plan not loaded");
+            waitForBundledUI();
             check("true".equals(js("(()=>{const day=B.add(B.today(),-1);"
                 +"B.saveDay(day,{notebook:'Прежняя личная запись'});"
                 +"B.saveTask(B.newTask({id:'nativetoday',title:'Дело дня',due:B.today()}));"

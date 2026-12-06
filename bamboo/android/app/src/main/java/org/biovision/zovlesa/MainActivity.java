@@ -274,11 +274,9 @@ public final class MainActivity extends Activity {
         PowerManager power = getSystemService(PowerManager.class);
         KeyguardManager keyguard = getSystemService(KeyguardManager.class);
         if (userLeaveAt > 0 && !isChangingConfigurations() && power.isInteractive() && !keyguard.isKeyguardLocked()) {
-            // Keep the original departure across WebView suspension and Android process death.
+            // Keep the original departure until the WebView acknowledges it. The
+            // running timer and its saved alarm are independent of this callback.
             if (!focusEvents.contains("leftAt")) focusEvents.edit().putLong("leftAt", userLeaveAt).apply();
-            ReminderScheduler.focusLeft(this, userLeaveAt);
-            FocusWidget.refresh(this);
-            ForestWidget.refresh(this);
             deliverFocusLeave();
         }
         userLeaveAt = 0;

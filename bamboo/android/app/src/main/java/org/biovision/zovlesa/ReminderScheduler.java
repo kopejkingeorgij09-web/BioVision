@@ -119,11 +119,6 @@ final class ReminderScheduler {
         refresh(c);
     }
 
-    static synchronized void focusLeft(Context c, long at) {
-        prefs(c).edit().putLong("focusLeftAt", at).apply();
-        refresh(c);
-    }
-
     static boolean focusInterrupted(Context c, long strictSince, long until) {
         if (strictSince <= 0) return false;
         long leftAt = prefs(c).getLong("focusLeftAt", 0);

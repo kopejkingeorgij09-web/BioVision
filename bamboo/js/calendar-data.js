@@ -14,8 +14,10 @@ const local = d => ymd(d) + 'T' + B.hm(d.getTime());
 const validDate = d => /^\d{4}-\d\d-\d\d$/.test(d) && d >= '1900-01-01' && d <= '2199-12-31' && ymd(parse(d)) === d;
 const valid = value => typeof value === 'string' && validDate(dateOf(value)) &&
   (value.length === 10 || /^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.slice(10)));
-const events = () => B.list('e_').filter(e => e && valid(e.start) && valid(e.end) &&
-  e.start.length === e.end.length && e.start < e.end);
+const validSlot = e => !!e && valid(e.start) && valid(e.end) && e.start.length === e.end.length && e.start < e.end;
+const events = () => B.list('e_').filter(validSlot);
+const isUndated = e => e?.start === '' && e.end === '' && validSlot(e.undatedSlot);
+const undatedEvents = () => B.list('e_').filter(isUndated);
 const isGym = e => /^зал(?:$|\s*[·:—–-])/iu.test((e.title || '').trim());
 const isTask = e => e.type ? e.type === 'task' : isGym(e);
 const completionId = (id, on) => 'cal_' + id + '_' + on;
@@ -91,6 +93,7 @@ function occursOn(e, date){
   return r.freq === 'yearly' && years%n === 0 && d.getMonth() === (r.month ? r.month-1 : a.getMonth()) && monthPattern(r,a,d);
 }
 function occurrences(e, from, to){
+  if (!e.start || !e.end) return [];
   const first = dateOf(e.start), duration = Math.ceil(span(e.start, e.end) / DAY);
   if (!e.repeat) return e.start < add(to, 1) && e.end > (e.end.length === 10 ? from : from + 'T00:00') ? [{...e, on: first}] : [];
   const lower = add(from, -duration), upper = e.repeat.until && e.repeat.until < to ? e.repeat.until : to;
@@ -261,5 +264,5 @@ function importICS(source){
   detached.forEach(({uid,on}) => { const series = uid && items.find(e => e.icsUid === uid && e.repeat); if (series && !series.skip.includes(on)) series.skip.push(on); });
   return {items,rejected};
 }
-B.calData = {DAY,MIN,dateOf,minuteOf,time,at,span,shifted,valid,validDate,events,isGym,isTask,done,workout,toggle,moveCompletions,occurrences,move,countBefore,previousOccurrences,exportICS,importICS};
+B.calData = {DAY,MIN,dateOf,minuteOf,time,at,span,shifted,valid,validDate,events,isUndated,undatedEvents,isGym,isTask,done,workout,toggle,moveCompletions,occurrences,move,countBefore,previousOccurrences,exportICS,importICS};
 })();

@@ -554,7 +554,7 @@ test('Today preserves the saved crown and manual focus choices without bonus exp
   assert.equal(B.calc().days[date].p.tasks,B.XP.task);
 });
 
-test('Today combines timetable sources by occurrence and preserves tasks without time and its legacy crown',()=>{
+test('Today uses only visible calendar occurrences and preserves untimed tasks and the legacy crown',()=>{
   const {B}=linkedPlanner(), date=B.today(), yesterday=B.add(date,-1), tomorrow=B.add(date,1);
   B.taskRow=task=>`<div data-task-row="${task.id}"></div>`;
   for (const [id,due,time] of [['timed',date,'12:00'],['another',date,'12:00'],['untimed',date,''],['late',yesterday,'']]){
@@ -566,14 +566,15 @@ test('Today combines timetable sources by occurrence and preserves tasks without
   B.teaching={lessons:[{id:'lesson1',day:date,start:'09:45',title:'Урок на Фагах',names:'Участники'}]};
   const html=B.views.today.render();
   const keys=[...html.matchAll(/data-agenda-key="([^"]+)"/g)].map(match=>match[1]);
-  assert.deepEqual(keys,[`event:pair:${date}`,`event:night:${yesterday}`,`phagiLesson:lesson1:${date}`,
+  assert.deepEqual(keys,[`event:pair:${date}`,`event:night:${yesterday}`,
     `task:timed:${date}`,`task:another:${date}`,`event:night:${date}`,`task:untimed:${date}`]);
   assert.match(html,/<h3>Весь день<\/h3>[\s\S]*?class="agenda-saved-crown"/);
   assert.match(html,/<details class="agenda-fold" data-fold="today-without-time"><summary>Без времени \(1\)/);
-  assert.match(html,/data-fold="today-overdue"[\s\S]*?data-task-row="late"/);
+  assert.doesNotMatch(html,/data-fold="today-overdue"|data-task-row="late"/);
   assert.match(html,/data-act="qPri"[\s\S]*?data-enter="dayNew"/);
-  assert.match(html,/lesson=lesson1/);
-  assert.match(html,/data-act="toggleTask" data-id="timed"/);
+  assert.doesNotMatch(html,/lesson=lesson1|Урок на Фагах|class="card ph-card"/);
+  assert.match(html,/class="ac-check habit-mark" data-act="toggleTask" data-id="timed"/);
+  assert.match(html,/class="ac-check habit-mark" data-act="acToggleTask" data-id="night"/);
   assert.doesNotMatch(html,/Дела на сегодня|data-focus-card="event:pair:/);
   assert.equal(B.day(date).focus,'event:pair');
   B.calData.toggle({...B.get('e_night'),on:date});
@@ -590,7 +591,7 @@ test('Today keeps hidden calendar events out of the timeline while their time re
   B.saveTask(B.newTask({id:'mine',title:'Обычное дело',proj:'private',due:date}));
   const html=B.views.today.render();
   assert.doesNotMatch(html,/Закрытая встреча/);
-  assert.match(html,/data-agenda-key="task:mine:/);
+  assert.doesNotMatch(html,/data-agenda-key="task:mine:/);
   assert.match(html,/Свободно 50 мин/);
   assert.match(html,/value="22:30" data-in="todayPlanningEnd"/);
 });
@@ -1025,4 +1026,61 @@ test('year overview shows all twelve months, leap days, and available dates', ()
   assert.doesNotMatch(render(),/data-d="2029-02-29"/);
   B.acts.acMonth({dataset:{d:'2029-02-01'}});
   assert.match(B.views.calendar.render(),/data-cal-mode="month"/);
+});
+
+test('«Когда-нибудь» сохраняет задачу и отдельное вхождение события, допускает отмену и переживает перезапуск',()=>{
+  const {B}=linkedPlanner({hidden:['@shad']}), day=B.today(), next=B.add(day,1), C=B.calData;
+  B.historyToast=(_,action)=>B.historyStep(action);B.closeSheet=()=>{};B.toast=()=>{};
+  B.updTask=(id,fields)=>B.saveTask({...B.task(id),...fields});
+  const task=B.newTask({id:'prepare',title:'Подготовка к ПР',due:day,time:'13:00',est:40,notes:'План',remind:{at:B.add(day,-1)+'T17:45'}});
+  B.saveTask(task);
+  const row={dataset:{k:'task',id:task.id,on:day,start:day+'T13:00',end:day+'T13:40'}};
+  B.acts.acPark(row);
+  assert.equal(B.task(task.id).due,'');assert.equal(B.task(task.id).time,'');
+  assert.equal(B.task(task.id).notes,'План');assert.equal(B.task(task.id).est,40);
+  assert.equal(B.task(task.id).postpones.length,1);
+  B.acts.acPark(row);
+  assert.equal(B.task(task.id).postpones.length,1);
+  assert.equal(B.task(task.id).remind.at,'');
+  B.undo();assert.equal(B.task(task.id).due,day);assert.equal(B.task(task.id).remind.at,task.remind.at);B.redo();
+  const event={id:'lesson',type:'task',title:'Занятие',start:day+'T14:00',end:day+'T15:30',repeat:{freq:'daily'},
+    attachments:['f1'],notes:'Материалы',alerts:[15]};
+  B.put('e_lesson',event);C.toggle({...event,on:day});
+  B.acts.acPark({dataset:{...event,k:'event',on:day}});
+  assert.deepEqual(Array.from(B.get('e_lesson').skip),[day]);
+  const [saved]=C.undatedEvents();
+  assert.equal(saved.start,'');assert.equal(saved.end,'');assert.equal(saved.undatedSlot.start,event.start);
+  assert.equal(saved.notes,event.notes);assert.equal(saved.seriesOn,day);assert.equal(saved.attachments[0],'f1');
+  assert.equal(saved.alerts[0],15);assert.equal(saved.repeat,null);
+  assert.equal(C.done({...saved,on:day}),true);assert.equal(C.occurrences(saved,day,next).length,0);
+  assert.equal(B.calendarView.itemsBetween(day,day).length,0);
+  assert.equal(B.calendarView.itemsBetween(next,next).filter(e=>e.id==='lesson').length,1);
+  const restored=linkedPlanner({hidden:['@shad']}).B;
+  restored.importAll(JSON.parse(JSON.stringify(B.exportAll())));
+  restored.acts.acShadToggle();
+  const html=restored.views.calendar.render('day');
+  assert.match(html,/Когда-нибудь · 1/);assert.match(html,/Выполненные · 1/);assert.match(html,/data-act="acUndatedPick" data-k="task" data-id="prepare"/);
+  assert.equal(restored.calData.undatedEvents()[0].seriesId,'lesson');
+  const parkedTask=restored.task(task.id);
+  restored.saveTask({...parkedTask,due:next});
+  assert.equal(restored.task(task.id).remind.at,day+'T17:45');
+  restored.saveTask(restored.newTask({id:'independent',title:'Напоминание',remind:{at:next+'T08:00'}}));
+  assert.equal(restored.task('independent').remind.at,next+'T08:00');
+});
+
+test('счётчик «Без даты» учитывает видимые незавершённые дела и раздельные стадии веба и ДЗ',()=>{
+  const {B}=linkedPlanner({hidden:['other']});
+  B.put('p_other',{id:'other',name:'Скрытые'});
+  B.saveTask(B.newTask({id:'old',title:'Готовая задача',done:true}));
+  B.saveTask(B.newTask({id:'hidden',title:'Скрытая задача',proj:'other'}));
+  B.shad.plan=[{n:20,t:'Прошёл веб',w:{someday:true},h:{someday:true}},
+    {n:21,t:'Готовы оба',w:{someday:true},h:{someday:true}},
+    {n:22,t:'Неделя',w:{date:B.today()},wk:B.weekStart(B.today())}];
+  B.shad.marks={20:{s:2},21:{s:3}};
+  B.acts.acShadToggle();
+  const html=B.views.calendar.render('day');
+  assert.match(html,/Когда-нибудь · 1/);assert.match(html,/ШАД на неделю · 1/);
+  const [open,closed]=html.split('class="ac-undated-done"');
+  assert.match(open,/data-id="20" data-part="hw"/);assert.doesNotMatch(open,/data-id="20" data-part="web"|Готовая задача|Готовы оба/);
+  assert.match(closed,/Выполненные · 4/);assert.match(closed,/Готовая задача/);assert.doesNotMatch(html,/Скрытая задача/);
 });

@@ -190,6 +190,7 @@ function append(action,selectedCard){
       total,left:total,running:true,until:now+total};
     if(phase==='work'){
       timer.species=forestModel(now).selected;
+      if(groveDay)lastGroveDay=groveDay=B.today();
       timer.strict=pref('strict') && strictAvailable();
       if(timer.strict)timer.strictOwner=strictDevice();
     }
@@ -398,6 +399,11 @@ function tick(){
   const clock=document.querySelector('[data-focus-clock]');if(clock && clock.textContent!==time)clock.textContent=time;
   const line=document.querySelector('[data-focus-progress]');
   if(line)line.value=s?B.clamp(1-remaining(s,now)/s.total,0,1):0;
+  const stage=document.querySelector('[data-growth-stage]');
+  if(stage && s){
+    const label=window.FocusGrove?.growthStage?.(1-remaining(s,now)/s.total)?.label;
+    if(label && stage.textContent!==label)stage.textContent=label;
+  }
   if(isStudio())updateGrowingTree(now);
   if(window.ZovDesktop && widgetDay!==B.today())syncWidget();
   updateNative(s&&!done?(s.running?'':'Ⅱ ')+time:'');
@@ -592,11 +598,12 @@ function studio(){
   const cycle=pomo && s?.mode==='pomo'?(onBreak?Math.max(0,s.count-1):s.count)%pref('every')+1:1;
   const level=live?B.clamp(1-remaining(s,now)/s.total,0,1):done?1:0;
   const pending=forest.pending[0];
+  const stage=planted?window.FocusGrove?.growthStage?.(level)?.label:'';
   return `<div class="gr-layout ${groveExpanded?'gr-expanded':''}">${grovePlot(forest)}
     <section class="gr-session" aria-label="Сеанс фокуса"><header class="gr-session-head">
       <div class="gr-modes" role="group" aria-label="Режим таймера">${[['timer','Таймер'],['pomo','Помодоро']].map(([k,name])=>act('focusMode',name,'','',`data-mode="${k}" aria-pressed="${pref('mode')===k}"`)).join('')}</div>
       ${iconButton('focusSettings','Настройки сеанса','sliders')}</header>
-      <div class="gr-clock-block"><p class="gr-status" data-running="${!!live&&s.running}"><i></i>${phase}${pomo?` · ${cycle} из ${pref('every')}`:''}</p>
+      <div class="gr-clock-block"><p class="gr-status" data-running="${!!live&&s.running}"><i></i>${stage ? `${s.running?'':'На паузе · '}<span data-growth-stage>${esc(stage)}</span>` : phase}${pomo?` · ${cycle} из ${pref('every')}`:''}</p>
         <strong class="gr-clock" data-focus-clock>${format(s?remaining(s,now):duration('work'))}</strong>
         ${live?`<progress class="gr-progress" aria-label="Выполнено времени" data-focus-progress max="1" value="${level}"></progress>`:
           `<button type="button" class="gr-duration" data-act="focusDuration" aria-label="Изменить длительность сеанса, ${pref('work')} минут">${icon('timer')} ${pref('work')} мин ${symbol('sliders')}</button>`}
@@ -908,7 +915,7 @@ B.acts.focusMixDelete=el=>{B.historyToast('Микс удалён',()=>B.put('foc
 let creditRows;
 B.acts.focusCredits=async()=>{
   try{
-    if(!creditRows){const response=await fetch('focus/credits.json?v=5');if(!response.ok)throw Error();creditRows=await response.json();}
+    if(!creditRows){const response=await fetch('focus/credits.json?v=6');if(!response.ok)throw Error();creditRows=await response.json();}
     const ref=(name,url)=>/^https?:\/\//i.test(url)?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`:esc(name);
     B.sheet(`<section aria-labelledby="focus-media-credits"><h2 id="focus-media-credits">Авторы звуков</h2><p class="hint">Звуковые записи адаптированы для непрерывного воспроизведения.</p><dl class="fr-credits">
       ${creditRows.filter(c=>c.kind==='audio').map(c=>`<dt>${ref(c.title,c.url)}</dt><dd>${esc(c.work || c.title)} · ${esc(c.author)}${c.editor?' · монтаж — '+esc(c.editor):''} · ${ref(c.license,c.licenseUrl)}</dd>`).join('')}</dl></section>`);

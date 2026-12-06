@@ -42,3 +42,27 @@ test('low sun keeps its astronomical direction and the night has only ambient li
     assert.ok(light.ambient.every(value => value > 0));
   }
 });
+
+test('Moscow sunrise and sunset agree with the December ephemeris, including near local midnight', () => {
+  // https://www.timeanddate.com/sun/russia/moscow?month=12&year=2026
+  const {solarDay, sunlight} = page.window.FocusGrove;
+  const expectedRise = Date.parse('2026-12-06T08:42:00+03:00');
+  const expectedSet = Date.parse('2026-12-06T15:58:00+03:00');
+  for (const instant of ['2026-12-05T21:01Z', '2026-12-06T20:59Z']) {
+    const {sunrise,sunset} = solarDay(new Date(instant));
+    assert.ok(Math.abs(sunrise - expectedRise) < 60000);
+    assert.ok(Math.abs(sunset - expectedSet) < 60000);
+    assert.ok(Math.abs(Math.asin(sunlight(sunrise).sun[1])*180/Math.PI + .833) < .01);
+  }
+  const noon = sunlight(new Date('2026-12-06T12:20:00+03:00'));
+  assert.ok(Math.abs(Math.asin(noon.sun[1])*180/Math.PI - 11.8) < .15);
+  const horizon = sunlight(new Date(expectedRise));
+  assert.ok(horizon.disk[1] > horizon.sun[1], 'atmospheric refraction lifts the apparent solar disc');
+});
+
+test('forest settings and widget snapshot use Moscow with old coordinates present', () => {
+  const context = {window:page.window, B:{}, Intl, localStorage:{getItem:()=>JSON.stringify({latitude:0,longitude:-100})}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/grove-location.js'), 'utf8'), context);
+  assert.deepEqual({...context.B.groveLocation.current()},moscow);
+  assert.match(context.B.groveLocation.setting(),/восход в \d\d:\d\d, закат в \d\d:\d\d по московскому времени/);
+});

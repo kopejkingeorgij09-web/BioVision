@@ -59,7 +59,7 @@ function efficiency(rows){
   return {балл:habitCount?Math.round(50*productive/rows.length+30*habitSum/habitCount+20*study/rows.length):null,
     дней:rows.length,дней_с_результатом:productive,баллы_привычек:habitSum,возможных_отметок:habitCount,учебных_дней:study};
 }
-function weekPrompt(from=B.weekStart(B.today()), lessons=B.teaching){
+function weekPrompt(from=B.weekStart(B.today()), lessons=null){
   const today=B.today(),start=B.cfg().start, sessions=B.focus.sessions(),days=Array.from({length:7},(_,i)=>B.add(from,i));
   const rows=days.map(d=>dayReport(d,sessions,lessons));
   const tracked=rows.filter(r=>r.дата<=today && r.дата>=start);
@@ -170,6 +170,20 @@ function focusCard(period){
       <div class="kpi"><b>${trees.length}</b><span>посадок</span></div></div>
     <a class="btn sm ghost" href="#/board/focus/studio">${icon('tree')}Открыть поляну</a></section>`;
 }
+function levelCard(){
+  const c=B.calc(), xp=B.XP;
+  return `<section class="card level-guide"><h2>${icon('tree')}Уровень ${c.level}</h2>
+    <p>Накоплено <b>${B.num(c.total)} XP</b>. До уровня ${c.level+1} осталось <b>${B.num(c.need-c.into)} XP</b>.</p>
+    ${B.bar(c.frac)}
+    <details><summary>Как считаются уровни</summary>
+      <p>Для перехода с первого уровня на второй нужно ${B.need(1)} XP. Каждый следующий переход требует ещё ${B.need(2)-B.need(1)} XP.</p>
+      <ul><li>Задача из быстрого ввода «Новое дело» — ${xp.task} XP, задача первого приоритета или главная задача дня — ${xp.taskP1} XP. Выполненный шаг — ${xp.sub} XP.</li>
+      <li>Отметка привычки — ${xp.habit} XP, её минимальная версия — ${xp.habit/2} XP. Для еженедельной привычки учитываются отметки в пределах её цели.</li>
+      <li>За сданное учебное ДЗ вне ШАДа начисляется ${xp.task} XP.</li>
+      <li>Вебинар ШАД приносит ${xp.shad[1]} XP за начало просмотра, ${xp.shad[2]} за просмотр, ${xp.shad[3]} за решённое ДЗ и ${xp.shad[4]} за закрытую тему. Учитывается последняя стадия. За проверенную работу возможен отдельный бонус.</li></ul>
+      <p>У записи, созданной в календаре с типом «Задача», своя отметка выполнения. Она даёт опыт, если связана с привычкой. Фокус-сеансы выращивают деревья.</p>
+    </details></section>`;
+}
 B.views.stats = {
   title: 'Итоги',
   render(){
@@ -188,7 +202,7 @@ B.views.stats = {
           <section class="card"><h2>${icon('chart')}Опыт по дням</h2>${xpChart(list)}</section>
           ${mode === 'week' ? weekReview(r) : ''}
         </div>
-        <div class="col">${focusCard(r)}</div>
+        <div class="col">${levelCard()}${focusCard(r)}</div>
       </div>
     </div>`;
   }

@@ -127,7 +127,8 @@ function shell(r){
   const sections = NAV.filter(n => BOTTOM.includes(n[0]));
   const more = !BOTTOM.includes(r.v);
   const side = document.getElementById('side');
-  side.innerHTML = `<a class="brand" href="#/today">${icon('tree')}<span><b>Зов леса</b><small>уровень ${c.level} · ${B.num(c.into)} / ${B.num(c.need)} XP</small></span></a>
+  side.innerHTML = `<div class="brand"><a href="#/today" aria-label="Сегодня">${icon('tree')}</a><span><a href="#/today"><b>Зов леса</b></a>
+    <a href="#/stats" aria-label="Уровень ${c.level} и итоги"><small>уровень ${c.level} · ${B.num(c.into)} / ${B.num(c.need)} XP</small></a></span></div>
     <nav>${sections.map(([k, l, ic]) => `<a class="nav-i ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')}
       <button type="button" class="nav-i nav-more ${more && !FOOT.includes(r.v) ? 'on' : ''}" data-act="more" aria-haspopup="dialog">${icon('more')}<span>Ещё</span></button></nav>
     <div class="side-foot">

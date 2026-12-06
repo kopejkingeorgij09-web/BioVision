@@ -84,6 +84,8 @@ final class ReminderScheduler {
     }
 
     static boolean validTarget(String kind, String id, String date) {
+        // The calendar projects advanced planner records as events addressed by their original task ID.
+        if ("event".equals(kind) && id != null && id.startsWith("planner/")) id = id.substring("planner/".length());
         return id != null && (("page".equals(kind) && java.util.Arrays.asList("today", "board/focus", "calendar", "study/shad", "study/alberts", "habits", "read",
                 "tasks/week", "tasks/calendar", "tasks/shad", "tasks/alberts").contains(id))
                 || ("albertsLog".equals(kind) && "book".equals(id))
@@ -117,11 +119,6 @@ final class ReminderScheduler {
         refresh(c);
     }
 
-    static synchronized void focusLeft(Context c, long at) {
-        prefs(c).edit().putLong("focusLeftAt", at).apply();
-        refresh(c);
-    }
-
     static boolean focusInterrupted(Context c, long strictSince, long until) {
         if (strictSince <= 0) return false;
         long leftAt = prefs(c).getLong("focusLeftAt", 0);
@@ -146,9 +143,17 @@ final class ReminderScheduler {
             if (item == null) continue;
             long at = due(item);
             String key = key(item);
-            if (seen.has(key) || at < now - DAY) continue;
-            if ("page".equals(item.optString("kind")) && "board/focus".equals(item.optString("id"))
-                    && focusInterrupted(c, item.optLong("strictSince"), at)) {
+            if (at < now - DAY) continue;
+            boolean focus = "page".equals(item.optString("kind")) && "board/focus".equals(item.optString("id"));
+            if (seen.has(key)) {
+                long recordedAt = seen.optLong(key, -1);
+                // Older strict timers recorded a departure as delivered even before the deadline.
+                // An updated WebView can confirm the same timer after the app is upgraded.
+                if (!focus || item.optLong("strictSince", -1) != 0 || recordedAt <= 0 || recordedAt >= at) continue;
+                seen.remove(key);
+                changed = true;
+            }
+            if (focus && focusInterrupted(c, item.optLong("strictSince"), at)) {
                 // A suspended renderer may deliver its old schedule after the user leaves.
                 try { seen.put(key, now); changed = true; }
                 catch (JSONException ignored) { }

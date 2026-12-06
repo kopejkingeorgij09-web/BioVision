@@ -77,12 +77,19 @@ command('card','entryEditor','Mod+Enter','Сохранить запись',() =>
   form.querySelector('button[type=submit]').click();
 });
 command('card','taskEditor','KeyD','Выбрать срок',() => {
-  const field = B.$('.sheet input[data-in=twDue]');
+  const field = B.$('.sheet #acEditor [name=startAt]') || B.$('.sheet input[data-in=twDue]');
   if (!field) return false;
   try { field.showPicker(); } catch { field.focus(); field.click(); }
 });
-command('card','taskEditor','KeyC','Палитра задачи',() => B.twToggle('color'));
-command('card','taskEditor','KeyK','Выбрать календарь',() => B.twToggle('cal'));
+function chooseEditorValue(name,legacy){
+  const select=B.$('.sheet #acEditor [name='+name+']');
+  if(!select)return B.twToggle(legacy);
+  const details=select.closest('details');if(details)details.open=true;
+  select.focus();
+  try{select.showPicker();}catch(_){}
+}
+command('card','taskEditor','KeyC','Палитра задачи',()=>chooseEditorValue('taskColor','color'));
+command('card','taskEditor','KeyK','Выбрать календарь',()=>chooseEditorValue('project','cal'));
 command('card','taskPicker','Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9','Выбрать по номеру',(event,code) => {
   const pop = B.twPopNow();
   const buttons = B.$$('.sheet ' + (pop === 'cal' ? '[data-act=twProj]' : '.tw-colors [data-act=twColor]'));
@@ -140,6 +147,7 @@ B.acts.settingsKeys = () => {
 function scopes(){
   if (dialogOpen()) return ['escape'];
   if (B.sheetOpen()){
+    if(B.$('.sheet #acEditor [data-v=task][aria-pressed=true]'))return ['escape','entryEditor','taskEditor'];
     if (!B.$('.sheet .tw')) return B.$('.sheet form.entry-editor') ? ['escape','entryEditor'] : ['escape'];
     return ['escape','entryEditor','taskEditor', ...(['cal','color'].includes(B.twPopNow()) ? ['taskPicker'] : [])];
   }

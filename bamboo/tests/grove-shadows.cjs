@@ -54,12 +54,16 @@ const {chromium} = require('playwright');
     assert.equal(await canvas.getAttribute('data-renderer'), 'webgl');
     await page.waitForLoadState('networkidle');
     async function frame(mode, planted = false) {
-      await page.evaluate(({mode, planted}) => {
+      await page.evaluate(async ({mode, planted}) => {
+        const settled=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        // The renderer batches model updates until a frame. Render the opposite
+        // fixture once to invalidate the cached shadow before measuring this one.
+        grove.update(planted ? {} : oak);
+        await settled();
         trace.mode = mode;
         trace.draws.length = 0;
-        grove.update(planted ? {} : oak);
         grove.update(planted ? oak : {});
-        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await settled();
       }, {mode, planted});
       return canvas.screenshot();
     }

@@ -28,13 +28,13 @@ B.nextRep = (d, r) => {
 const baseSetDone = B.setDone;
 B.setDone = (t, v) => {
   const nt = baseSetDone(t, v);
-  if (v && t.rep && t.due && !t.repNext){
+  if (!t.calendarEntry && v && t.rep && t.due && !t.repNext){
     const id = createNextRepeat(t);
     if (!id) return nt;
     B.saveTask(Object.assign({}, nt, {repNext: id}));
     return B.task(t.id);
   }
-  if (!v && t.repNext){
+  if (!t.calendarEntry && !v && t.repNext){
     const n = B.task(t.repNext);
     if (n && !n.repPristine) return nt;
     if (n && !n.done) B.put('t_' + n.id, null, true);
@@ -47,7 +47,7 @@ const localISO = d => `${B.ymd(d)}T${B.pad(d.getHours())}:${B.pad(d.getMinutes()
 B.nextTaskDate = (t, from) => {
   let date = B.nextRep(from, t.rep);
   while (date && t.repSkip?.includes(date)) date = B.nextRep(date, t.rep);
-  return date;
+  return date && t.repUntil && date>t.repUntil?'':date;
 };
 function createNextRepeat(t, extra={}, due=B.nextTaskDate(t,t.due)){
   if (!due) return null;
@@ -59,19 +59,20 @@ function createNextRepeat(t, extra={}, due=B.nextTaskDate(t,t.due)){
       remind = {at:localISO(d)};
     }
   }
-  const next = B.newTask({title:t.title, proj:t.proj, pri:t.pri, due, time:t.time, color:t.color, rep:t.rep, est:t.est, repSkip:(t.repSkip || []).filter(d=>d>due), notes:t.notes,
+  const next = B.newTask({title:t.title, proj:t.proj, pri:t.pri, due, time:t.time, color:t.color, rep:t.rep, repUntil:t.repUntil, est:t.est, repSkip:(t.repSkip || []).filter(d=>d>due), notes:t.notes,
     subs:(t.subs || []).map(s=>({id:B.uid(), t:s.t, done:false})), remind, ord:t.ord, repPristine:true, repFrom:t.id, ...extra});
   B.saveTask(next,true);
   return next.id;
 }
 B.removeCalendarTask = t => {
-  if (t.rep && t.due && !t.done && !B.task(t.repNext)){
+  if (!t.calendarEntry && t.rep && t.due && !t.done && !B.task(t.repNext)){
     const previous = t.repFrom && B.task(t.repFrom);
     const origin = previous?.repNext === t.id ? previous.id : t.id;
     const next = createNextRepeat(t, {est:t.est || 0, repPristine:false, repFrom:origin});
     if (next && origin !== t.id) B.saveTask({...previous, repNext:next},true);
   }
   B.delTask(t.id);
+  B.calendarView?.pruneFiles?.(t.calendarEntry?.attachments||t.entryExtras?.attachments);
   B.list('f_').filter(f=>f.task===t.id).forEach(f=>B.put('f_'+f.id,null));
 };
 
@@ -139,6 +140,7 @@ B.rescheduleTask = (id,date) => {const t=B.task(id);if(t && !t.deleted)moveTask(
 /* ---------- карточка задачи ---------- */
 let pop = '', wide = false;
 B.openTask = (id, keep) => {
+  if(B.calendarView?.openPlannerTask)return B.calendarView.openPlannerTask(id);
   const t = B.task(id); if (!t) return;
   if (!keep){ pop = ''; }
   const files = B.list('f_').filter(f => f.task === t.id).sort((a, b) => (a.at || 0) - (b.at || 0));
@@ -189,6 +191,7 @@ B.openTask = (id, keep) => {
   if (pop === 'subs'){ const i = B.$('#subNew'); if (i) setTimeout(() => i.focus(), 40); }
 };
 B.newTaskReminder=(start,end)=>{
+  if(B.calendarView?.newReminder)return B.calendarView.newReminder(start,end);
   const day=B.calData.dateOf(start), time=start.slice(11), at=day+'T'+(time || '09:00');
   const form=B.entryEditor({
     id:'taskEditor', heading:'Напоминание', titleAttrs:'maxlength="240" autofocus',
@@ -366,7 +369,7 @@ B.acts.edDone = el => { const t = B.task(el.dataset.id); if (!t) return; const b
 function checkReminders(){
   if (B.androidReminders) return;
   const now = localISO(new Date());
-  B.tasks().forEach(t => {
+  B.allPlannerTasks().forEach(t => {
     if (!t.remind || !t.remind.at || t.remind.fired || t.done || t.remind.at > now) return;
     B.updTask(t.id, {remind: Object.assign({}, t.remind, {fired: Date.now()})}, true);
     const late = (Date.now() - new Date(t.remind.at).getTime()) > 10 * 60e3;

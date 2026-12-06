@@ -146,7 +146,7 @@ function dayFocus(date, day, cards){
       <div class="day-focus-item-content"><small>${index ? 'Дополнительное' : icon('crown') + ' Главное дело'}</small><h3>${esc(title)}</h3>
         ${card.context ? `<span class="muted">${esc(card.context)}</span>` : ''}</div>
       <div class="day-focus-actions">
-        <button type="button" class="btn ${index ? '' : 'primary '}sm" data-act="focusStartCard" data-id="${esc(card.id)}" data-open="studio" aria-label="${live ? 'Открыть фокус' : 'Начать фокус'} · ${esc(title)}">${icon(live ? 'timer' : 'play')}${live ? 'Открыть фокус' : 'Начать фокус'}</button>
+        <button type="button" class="btn ${index ? '' : 'primary '}sm" data-act="focusStartCard" data-id="${esc(card.id)}" data-open="studio" aria-label="${live ? 'Открыть фокус' : 'Настроить фокус'} · ${esc(title)}">${icon(live ? 'timer' : 'play')}${live ? 'Открыть фокус' : 'Настроить фокус'}</button>
         <button type="button" class="icon-btn" data-act="todayFocusRemove" data-id="${esc(card.id)}" data-d="${date}" aria-label="Убрать из фокуса · ${esc(title)}">${icon('x')}</button>
       </div></article>`;
   }).join('');

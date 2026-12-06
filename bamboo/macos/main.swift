@@ -485,7 +485,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         location.hash='#/board'; B.render(true);
         click('[data-act=focusStartCard][data-id="task:focus-link-check"]');
         B.render(true);
-        const linked=B.focus.current().timer.id;
+        check(!B.focus.current()?.timer, 'selecting a task waits for the spruce');
+        click('.gr-actions [data-act=focusNursery]');
+        click('#sheet [data-act=focusSpecies][data-species=spruce]');
+        $('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+        B.render(true);
+        click('.gr-actions [data-act=focusToggle]');
+        const linked=B.focus.current().timer.id, treeId=B.focus.current().timer.target.id;
+        const continueTree=()=>{
+          B.acts.focusOpenPlant({dataset:{id:treeId}});
+          click('#sheet [data-act=focusContinueTree]');
+        };
+        check(B.focus.current().timer.target.variant==='abies','linked spruce');
+        location.hash='#/board';B.render(true);
         check($('.bd-active .bd-in-focus') && $('.bd-focus-session').textContent.includes('Дело для фокуса'),'linked board session');
         click('.bd-focus-session [data-act=focusToggle]');
         location.hash='#/board/focus/studio'; B.render(true);
@@ -499,6 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         await reset();
         for (const mode of ['timer', 'pomo']) {
           click('[data-mode="' + mode + '"]');
+          continueTree();
           click('[data-act=focusToggle]');
           check(B.focus.current()?.timer.mode === mode && B.focus.current().timer.running, mode + ' start');
           click('[data-act=focusToggle]');
@@ -525,34 +538,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             check(audio.duration > 1 && audio.numberOfChannels > 0, channel + ' decode');
           }
         } finally { await ctx.close(); }
-        check(B.focus.planting.model().strictAvailable,'macOS strict focus bridge');
+        check(typeof window.ZovFocus?.postMessage==='function','macOS focus bridge');
         B.put('focuspref_strict',{value:true});
+        continueTree();
         B.focus.append('start');
-        check(B.focus.current()?.timer.strictOwner,'strict session owner');
+        check(B.focus.current()?.timer.target && B.focus.strictSince()===0,'old strict setting leaves new timer running in background');
         return B.focus.current().timer.id;
         """#
         web.callAsyncJavaScript(checks, arguments:[:], in:nil, in:.page) { result in
             switch result {
             case .success(let value as String):
-                self.testStrictFocusLeave(value)
+                self.testBackgroundFocus(value)
             default: fputs("FAIL: macOS focus studio \(result)\n",stderr);exit(1)
             }
         }
     }
-    private func testStrictFocusLeave(_ expected:String) {
+    private func testBackgroundFocus(_ expected:String) {
         recordFocusLeave()
         let checks = #"""
         for (let i=0;i<100;i++) {
-          if (!B.focus.current()?.timer && B.focus.planting.model().trees.some(t=>t.id===sessionID && t.withered)) return true;
+          const timer=B.focus.current()?.timer;
+          if (timer?.id===sessionID && timer.running && B.focus.planting.model().trees.some(t=>t.id===timer.target.id && !t.withered)) return true;
           await new Promise(resolve=>setTimeout(resolve,20));
         }
         return false;
         """#
         web.callAsyncJavaScript(checks, arguments:["sessionID":expected], in:nil, in:.page) { result in
             guard case .success(let value)=result, value as? Bool == true, self.focusStore.integer(forKey:self.focusLeaveKey)==0 else {
-                fputs("FAIL: strict focus departure or durable acknowledgement\n", stderr);exit(1)
+                fputs("FAIL: background timer changed or departure acknowledgement was missed\n", stderr);exit(1)
             }
-            print("PASS: WKWebView timer and Pomodoro, audio mixer, orchard and strict focus acknowledgement");exit(0)
+            print("PASS: WKWebView timer and Pomodoro, audio mixer, spruce planting and background focus acknowledgement");exit(0)
         }
     }
     private var quitting=false

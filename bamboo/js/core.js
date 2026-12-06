@@ -540,10 +540,24 @@ B.setCfg = patch => B.put('cfg', Object.assign({}, docs.cfg || {}, patch));
 B.projects = () => B.list('p_').filter(p => !p.arch).sort((a, b) => (a.order || 0) - (b.order || 0));
 B.proj = id => docs['p_' + id];
 B.projName = id => { const p = B.proj(id); if (!p) return ''; const par = p.parent && B.proj(p.parent); return par ? par.name + ' · ' + p.name : p.name; };
-B.tasks = () => B.list('t_').filter(t => !t.deleted);   // удалённые из планов прошлых дней остаются скрытыми, чтобы итоги дней не менялись
+B.allPlannerTasks = () => B.list('t_').filter(t => !t.deleted);
+B.tasks = () => B.allPlannerTasks().filter(t => !t.calendarEntry);   // удалённые из планов прошлых дней остаются скрытыми, чтобы итоги дней не менялись
 B.task = id => docs['t_' + id];
 B.saveTask = (t, quiet) => {
   const previous=B.task(t.id), reminder=t.remind;
+  if(t.calendarEntry && previous?.calendarEntry && t.calendarEntry===previous.calendarEntry && (t.due!==previous.due || t.time!==previous.time || t.est!==previous.est)){
+    const entry={...t.calendarEntry};
+    if(!t.due){
+      if(entry.start)entry.undatedSlot={start:entry.start,end:entry.end};
+      entry.start=entry.end='';entry.unscheduled=true;
+    }else{
+      const saved=entry.start?entry:entry.undatedSlot, start=t.due+(t.time?'T'+t.time:'');
+      entry.start=start;
+      entry.end=t.time?B.calData.at(t.due,B.calData.minuteOf(start)+(t.est||30)):B.add(t.due,saved && saved.start.length===10?Math.max(1,B.diff(saved.start,saved.end)):1);
+      delete entry.undatedSlot;delete entry.unscheduled;
+    }
+    t={...t,calendarEntry:entry};
+  }
   if (t.repPristine && previous){ t = {...t}; delete t.repPristine; }
   // Hold the reminder at the same local time and day offset while a task has no scheduled date.
   if (previous?.due && !t.due && typeof reminder?.at==='string' && reminder.at){
@@ -737,7 +751,7 @@ B.calc = () => {
   const key = calcVer + '|' + today;
   if (memo && memoKey === key) return memo;
   const cfg = B.cfg(), start = cfg.start || today;
-  const tasks = B.tasks(), habits = B.list('h_');   // и архивные: опыт до дня архивации остаётся
+  const tasks = B.allPlannerTasks(), habits = B.list('h_');   // и архивные: опыт до дня архивации остаётся
   const doneBy = {}, subBy = {}, postBy = {}, sportBy = {}, shadBy = {};
   const push = (o, k, v) => (o[k] = o[k] || []).push(v);
   tasks.forEach(t => {

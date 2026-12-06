@@ -43,7 +43,7 @@ function cardView(card,focused){
     ${steps.length ? `<ul class="bd-steps" aria-label="Шаги">${steps.map(s => `<li>
       <label><input type="checkbox" data-in="boardStep" data-card="${id}" data-id="${esc(s.id)}" ${s.done?'checked':''}>
       <span>${esc(s.title)}</span></label></li>`).join('')}</ul>` : ''}
-    ${card.lane==='done'?'':`<button type="button" class="bd-start-focus" data-act="focusStartCard" data-id="${id}" aria-label="${focused?'Открыть фокус':'Запустить фокус'} · ${title}">
+    ${card.lane==='done'?'':`<button type="button" class="bd-start-focus" data-act="focusStartCard" data-id="${id}" aria-label="${focused?'Открыть фокус':'Настроить фокус'} · ${title}">
       ${icon(focused?'timer':'play')}${focused?'К таймеру':'Начать фокус'}</button>`}
   </article>`;
 }
@@ -163,6 +163,7 @@ B.acts.boardHistoryMove=el=>{
 B.inputs.boardStep = (el,ev)=>{
   if(ev.type!=='change')return;
   const c=get(el.dataset.card), t=c?.source==='task' && B.task(c.ref);
+  if(c?.source==='event'){B.historyStep(()=>B.calendarView.updateStep(c,el.dataset.id,el.checked));return;}
   if(t)B.historyStep(()=>B.saveTask({...t,subs:(t.subs || []).map(s=>s.id===el.dataset.id?{...s,done:el.checked,doneAt:el.checked?Date.now():null}:s)}));
 };
 function choose(title, action, current){

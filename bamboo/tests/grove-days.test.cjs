@@ -34,6 +34,7 @@ function journal(){
   load('core.js');
   const B=context.B;
   Object.assign(B,{acts:{},inputs:{},icon:()=>'',render(){},boardData:{all:()=>[]}});
+  load('grove-ledger.js');
   load('focus.js');
   B.acts.focusGroveScope({dataset:{scope:'day'}});
   return B;
@@ -46,8 +47,8 @@ test('the day journal counts legacy sessions, handles the 04:00 cutoff, and dist
   assert.match(current,/Последний сеанс · 30 ноя/);
   B.acts.focusGroveDay({dataset:{day:'2026-11-30'}});
   const day=B.focus.render();
-  assert.match(day,/<dt>В фокусе<\/dt><dd>1 ч 20 мин<\/dd>/);
-  assert.match(day,/<dt>Сеансов<\/dt><dd>3<\/dd>/);
+  assert.match(day,/<dt>В фокусе<\/dt><dd>1 ч 30 мин<\/dd>/);
+  assert.match(day,/<dt>Сеансов<\/dt><dd>4<\/dd>/);
   assert.match(day,/<dt>Деревьев<\/dt><dd>3<\/dd>/);
   assert.match(day,/<dt>Глубина<\/dt><dd>4,5/);
   assert.match(day,/Глава &lt;6&gt;/);
@@ -55,7 +56,7 @@ test('the day journal counts legacy sessions, handles the 04:00 cutoff, and dist
   assert.match(day,/Сеанс прерван/);
   assert.match(day,/До появления леса/);
   assert.match(day,/00:55/);
-  assert.match(day,/aria-pressed="true" aria-label="пн, 30 ноя, 1 ч 20 мин"/);
+  assert.match(day,/aria-pressed="true" aria-label="пн, 30 ноя, 1 ч 30 мин"/);
 });
 
 test('weeks cross month boundaries and returning to days keeps the selection',()=>{
@@ -69,7 +70,7 @@ test('weeks cross month boundaries and returning to days keeps the selection',()
   assert.match(week,/<dt>В фокусе<\/dt><dd>2 ч<\/dd>/);
   assert.doesNotMatch(week,/<dt>Глубина/);
   B.acts.focusGroveScope({dataset:{scope:'all'}});
-  assert.match(B.focus.render(),/<small>В фокусе<\/small><b>3 ч 20 мин/);
+  assert.match(B.focus.render(),/<small>В фокусе<\/small><b>3 ч 30 мин/);
   B.acts.focusGroveScope({dataset:{scope:'day'}});
   assert.match(B.focus.render(),/aria-pressed="true" aria-label="вт, 24 ноя/);
   for(const invalid of ['2026-12-04','2026-11-31','']){

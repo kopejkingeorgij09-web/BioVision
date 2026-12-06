@@ -2,7 +2,6 @@
 (function(){
 const {esc, icon} = B;
 B.views = B.views || {};
-B.acts.reloadTeaching = () => B.refreshTeaching();
 
 let qCrown = false, qPri = 4;
 function quickTask(date){
@@ -40,27 +39,6 @@ function shadCard(c){
 
     ${free ? `<button class="shad-free btn" data-act="openWeekPool">Распланировать неделю · ${free} без даты →</button>` : ''}
     ${late.length ? `<details data-fold="shad-late"><summary>Хвосты ШАД · ${late.length}</summary>${late.map(it => B.shadRow(it, '0')).join('')}</details>` : ''}
-  </section>`;
-}
-
-/* «Фаги»: ближайшие несданные ДЗ и карточки за день. Всё открывается на Фагах */
-function phagiCard(c){
-  if (!B.cloud) return '';
-  const soon = Object.values(B.phx.dl).filter(x => !x.done && x.due && x.due <= B.add(c.today, 7) && (!x.shad || x.fix)).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 4);
-  const day = B.phxDay(c.today), cards = day ? day.cards || 0 : 0;
-  const week = B.teaching;
-  const lesson = l => `<a class="ph-dl" href="${esc(phagiLessonLink(l))}"><b>${esc(B.fmtW(l.day))} ${esc(l.start || '')}</b><span>${esc(l.title)}<br><small>${esc(l.names)} · ${l.files || l.tasks ? [l.files && 'есть материалы', l.tasks && ('ДЗ: '+l.tasks)].filter(Boolean).join(', ') : 'Подготовить урок'}</small></span></a>`;
-  const upcoming = (week?.lessons || []).filter(l => l.day > c.today);
-  const recent = (week?.lessons || []).filter(l => l.day < c.today);
-  const reviews = week?.reviews || [];
-  return `<section class="card ph-card">
-    <div class="row between"><h2>${icon('book')}Фаги</h2><a class="muted" href="${B.PHAGI}" target="_blank" rel="noopener">открыть →</a></div>
-    ${week?.failed ? '<p class="muted">Не удалось загрузить занятия и ответы. <button class="btn sm" data-act="reloadTeaching">Повторить</button></p>' : ''}
-    ${upcoming.length ? '<div class="sub-h">Мои уроки на неделе</div>' + upcoming.map(lesson).join('') : ''}
-    ${recent.length ? '<details data-fold="phagi-recent"><summary>Вчерашние уроки</summary>' + recent.map(lesson).join('') + '</details>' : ''}
-    ${reviews.length ? '<div class="sub-h">Проверить работы · '+reviews.length+'</div>' + reviews.map(r=>`<a class="ph-dl" href="${esc(B.phagiLink({task:r.id,review:r.uid,role:'teacher'}))}"><b>${esc(r.name)}</b><span>${esc(r.title)}</span></a>`).join('') : ''}
-    ${soon.length ? `<div class="sub-h">Моя учёба · сдать</div>${soon.map(x => { const k = B.diff(c.today, x.due); return `<a class="ph-dl ${k < 0 ? 'late' : k <= 1 ? 'near' : ''}" href="${esc(B.phagiTask(x.id))}"><b>${k < 0 ? 'просрочено' : k === 0 ? 'сегодня' : k === 1 ? 'завтра' : B.fmtW(x.due)}</b><span>${esc(x.title)}</span></a>`; }).join('')}` : ''}
-    ${cards ? `<p class="muted ph-cards">Карточек за сегодня: ${cards}</p>` : ''}
   </section>`;
 }
 
@@ -254,24 +232,8 @@ function agendaShadAction(e, date){
   }
   return '';
 }
-function phagiLessonLink(lesson){
-  const {id,day,occurrence} = lesson;
-  return B.phagiLink({lesson:id,date:day,role:'teacher',...(occurrence && occurrence!==day ? {occ:occurrence} : {})});
-}
 function dayEntries(date){
-  const entries = B.calendarView?.itemsBetween(date,date) || [];
-  const personal = B.calendarView?.itemsBetween(date,date,{includeHidden:true}).filter(item=>item.kind==='task') || [];
-  const lessons = (B.teaching?.lessons || []).filter(lesson=>lesson.day===date).map(lesson=>({
-    kind:'phagiLesson', id:lesson.id, on:lesson.occurrence || date,
-    start:/^\d{2}:\d{2}/.test(lesson.start || '') ? date + 'T' + lesson.start.slice(0,5) : date,
-    title:lesson.title, location:lesson.names, link:phagiLessonLink(lesson),
-  }));
-  const unique = new Map();
-  for (const item of entries.concat(personal,lessons)){
-    const key = occurrenceKey(item);
-    if (!item.ghost && !unique.has(key)) unique.set(key,item);
-  }
-  return [...unique.values()].sort((a,b)=>a.start.localeCompare(b.start));
+  return B.calendarView?.itemsBetween(date,date) || [];
 }
 function agendaRow(date,day,e,next,selectable){
   const timed = e.start.includes('T'), featured = next === e;
@@ -284,9 +246,8 @@ function agendaRow(date,day,e,next,selectable){
       ${timed ? `<time>${e.start<date ? '00:00' : e.start.slice(11,16)}</time>` : ''}${icon(e.kind==='shad' ? 'book' : task || e.calendarTask ? 'list' : 'cal')}
       <span>${featured ? '<small class="agenda-upcoming-label">Дальше</small>' : ''}<b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</span></${tag}>`;
   const id = cardIdFor(e), key = agendaKey(e);
-  const complete = task ? `<button type="button" class="ac-check${e.done ? ' done' : ''}" data-act="toggleTask" data-id="${esc(e.id)}" aria-pressed="${!!e.done}" aria-label="${e.done ? 'Вернуть' : 'Выполнить'} · ${esc(title)}">${e.done ? '✓' : '○'}</button>`
-    : e.calendarTask ? B.calendarView.calendarCheck(e,true) : agendaShadAction(e,date);
-  const crown = !e.done && selectable.has(id) ? crownButton(date,key,title,id)
+  const complete = (task && !e.ghost) || e.calendarTask ? B.calendarView.calendarCheck(e,true) : agendaShadAction(e,date);
+  const crown = !e.ghost && !e.done && selectable.has(id) ? crownButton(date,key,title,id)
     : isCrowned(day,id,key) ? `<span class="agenda-saved-crown" title="Главное дело" aria-label="Главное дело">${icon('crown')}</span>` : '';
   const actions = complete + crown;
   return `<div class="agenda-entry${timed ? '' : ' agenda-untimed'}${featured ? ' agenda-upcoming' : ''}${e.done ? ' agenda-done' : ''}" data-agenda-key="${esc(occurrenceKey(e))}">
@@ -295,24 +256,18 @@ function agendaRow(date,day,e,next,selectable){
 function dayAgenda(date, day, entries, cards){
   const now = new Date(), at = B.ymd(now) + 'T' + B.hm(now.getTime());
   const timed = entries.filter(e=>e.start.includes('T'));
-  const allDay = entries.filter(e=>!e.start.includes('T') && (e.kind==='event' && !e.calendarTask || e.kind==='phagiLesson'));
+  const allDay = entries.filter(e=>!e.start.includes('T') && e.kind==='event' && !e.calendarTask);
   const withoutTime = entries.filter(e=>!e.start.includes('T') && !allDay.includes(e));
   const next = timed.find(e=>!e.done && e.start>=at);
   const selectable = new Set(cards.map(card=>card.id));
   const row = e => agendaRow(date,day,e,next,selectable);
-  const shown = new Set(entries.filter(e=>e.kind==='task').map(e=>e.id));
-  const overdue = B.tasks().filter(task=>!shown.has(task.id) && !task.done && task.due && task.due<date)
-    .sort((a,b)=>(a.pri||4)-(b.pri||4) || a.due.localeCompare(b.due) || B.compareTasks(a,b));
-  const completed = B.tasks().filter(task=>!shown.has(task.id) && task.done && task.doneAt && B.dayOf(task.doneAt)===date);
   const fold = (id,label,rows,render) => rows.length ? `<details class="agenda-fold" data-fold="${id}"><summary>${label} (${rows.length})</summary>${rows.map(render).join('')}</details>` : '';
   return `<section class="card day-agenda">
     <div class="row between"><h2>Расписание</h2><button type="button" class="agenda-link" data-act="todayCalendar" data-d="${date}">В календарь ${icon('right')}</button></div>
     ${quickTask(date)}
     ${allDay.length ? `<div class="agenda-all-day"><h3>Весь день</h3>${allDay.map(row).join('')}</div>` : ''}
     ${timed.map(row).join('') || '<p class="empty sm">Сегодня нет записей со временем.</p>'}
-    ${fold('today-without-time','Без времени',withoutTime,row)}
-    ${fold('today-overdue','Просрочено',overdue,task=>B.taskRow(task,{crownDate:date,when:(day.when || {})[task.id]}))}
-    ${fold('today-completed','Завершено сегодня',completed,task=>B.taskRow(task))}</section>`;
+    ${fold('today-without-time','Без времени',withoutTime,row)}</section>`;
 }
 
 const dayEndDefault='22:30';
@@ -630,7 +585,6 @@ B.views.today = {
         </div>
         <div class="col">
           ${shadCard(c)}
-          ${phagiCard(c)}
           ${deadlineCard(c)}
           ${bigCard()}
         </div>

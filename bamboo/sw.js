@@ -1,7 +1,7 @@
 // Service worker: нужен, чтобы сайт можно было установить как приложение.
 // Версионированные ресурсы (?v=...) отдаются сразу из кеша для быстрого старта; HTML и JSON идут сначала в сеть (no-cache мимо кеша GitHub Pages).
 // Запросы к другим доменам (Supabase, шрифты) не трогаем.
-const CACHE = 'zov-lesa-v33';
+const CACHE = 'zov-lesa-v34';
 // The first visit can precede worker activation. Save the same shell and forest
 // assets the installed app will request on its first offline launch.
 async function cacheShell(){
@@ -11,7 +11,7 @@ async function cacheShell(){
   const html = await index.clone().text();
   const assets = Array.from(html.matchAll(/(?:src|href)="([^"]+\.(?:js|css)\?v=[^"]+)"/g), m => m[1]);
   const grove = new URL(assets.find(path => path.startsWith('js/focus-grove.js?')), self.registration.scope);
-  const scenery = ['grove-ground.jpg','grove-boughs.webp','grove-crowns.webp','grove-ridges.webp','grove-clouds.webp'];
+  const scenery = ['grove-ground.jpg','grove-seedbed.webp','grove-boughs.webp','grove-crowns.webp','grove-ridges.webp','grove-clouds.webp','grove-organs.svg','grove-stone.webp','grove-stone-normal.webp'];
   await cache.addAll([...assets, ...scenery.map(name => 'focus/scenes/' + name + grove.search)]);
   await cache.put('./', index);
 }

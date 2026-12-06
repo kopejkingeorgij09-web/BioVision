@@ -400,22 +400,6 @@ B.phx = {ev: {}, dl: {}, day: {}};
 B.PHAGI = !isBundled() && /^https?:$/.test(location.protocol) ? '../phagi/' : 'https://kopejkingeorgij09-web.github.io/BioVision/phagi/';
 B.phagiLink = params => B.PHAGI + '?' + new URLSearchParams({...params, from:'forest', back:location.hash || '#/today'});
 B.phagiTask = (id,day) => B.phagiLink({task:id, role:'student', ...(day?{backDay:day}:{})});
-B.teaching = null;
-let loadingTeaching = false;
-async function refreshTeaching(){
-  if (!B.cloud || loadingTeaching || (document.hidden && B.teaching && !B.teaching.failed)) return;
-  loadingTeaching = true;
-  try {
-    const week = await BVAUTH.teachingWeek(B.today());
-    if (JSON.stringify(week) !== JSON.stringify(B.teaching)){ B.teaching = week; changed(); }
-  } catch { if (!B.teaching){ B.teaching = {failed:true}; changed(); } }
-  finally { loadingTeaching = false; }
-}
-B.refreshTeaching = refreshTeaching;
-window.addEventListener('pageshow', refreshTeaching);
-window.addEventListener('focus', refreshTeaching);
-document.addEventListener('visibilitychange', refreshTeaching);
-setInterval(refreshTeaching, 60000);
 function onPhx(snap){
   const m = {ev: {}, dl: {}, day: {}};
   snap.docs.forEach(d => { const i = d.id.indexOf('_'), k = d.id.slice(0, i), id = d.id.slice(i + 1); if (m[k]) m[k][id] = Object.assign({id}, d.data() || {}); });
@@ -513,7 +497,6 @@ B.connect = async (retry = false) => {
     flushShadQueue();
     db.collection('shadx').onSnapshot(onShadX, () => {});
     db.collection('phx').onSnapshot(onPhx, () => {});
-    refreshTeaching();
   } else {
     if (!docs.cfg) seed();
     try { B.shad.marks = overlayShad(JSON.parse(localStorage.getItem(LS_SHADMARKS) || '{}') || {}); } catch (e) {}
@@ -560,7 +543,17 @@ B.projName = id => { const p = B.proj(id); if (!p) return ''; const par = p.pare
 B.tasks = () => B.list('t_').filter(t => !t.deleted);   // удалённые из планов прошлых дней остаются скрытыми, чтобы итоги дней не менялись
 B.task = id => docs['t_' + id];
 B.saveTask = (t, quiet) => {
-  if (t.repPristine && B.task(t.id)){ t = {...t}; delete t.repPristine; }
+  const previous=B.task(t.id), reminder=t.remind;
+  if (t.repPristine && previous){ t = {...t}; delete t.repPristine; }
+  // Hold the reminder at the same local time and day offset while a task has no scheduled date.
+  if (previous?.due && !t.due && typeof reminder?.at==='string' && reminder.at){
+    const days=B.diff(previous.due,reminder.at.slice(0,10)), clock=reminder.at.slice(11);
+    if (Number.isFinite(days) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(clock))
+      t={...t,remind:{...reminder,at:'',parked:{days,clock}}};
+  } else if (!previous?.due && t.due && !reminder?.at && Number.isInteger(reminder?.parked?.days)){
+    const {parked,...rest}=reminder;
+    t={...t,remind:{...rest,at:B.add(t.due,parked.days)+'T'+parked.clock}};
+  }
   B.put('t_' + t.id, t, quiet);
   if (quiet) B.androidReminders?.queue();
 };

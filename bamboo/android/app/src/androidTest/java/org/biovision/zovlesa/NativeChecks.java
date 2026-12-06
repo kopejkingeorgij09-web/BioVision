@@ -269,7 +269,7 @@ public final class NativeChecks extends Instrumentation {
             +"species:B.focus.planting.species[i%12].id,scale:.6+(i%6)*.18},i))"));
         check(trees.length()==48&&trees.getJSONArray(0).getDouble(0)==0,"Meadow coordinates absent");
         check(context.getSharedPreferences("widgets",0).contains("grove"),"Forest snapshot absent");
-        check(ForestPanorama.sun(day,null).up()>.6&&ForestPanorama.sun(night,null).up()<0,"Solar position");
+        check(ForestPanorama.sun(day).up()>.6&&ForestPanorama.sun(night).up()<0,"Solar position");
         JSONObject scene=new JSONObject().put("trees",trees);
         JSONObject session=new JSONObject().put("title","Чтение главы").put("phase","work")
             .put("until",day+720_000).put("total",1_500_000);

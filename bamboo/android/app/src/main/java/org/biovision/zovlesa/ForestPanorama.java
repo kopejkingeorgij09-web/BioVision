@@ -3,6 +3,8 @@ package org.biovision.zovlesa;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Matrix;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LightingColorFilter;
@@ -17,8 +19,6 @@ import static org.biovision.zovlesa.WidgetPalette.Field.*;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -33,25 +33,23 @@ final class ForestPanorama {
         "rowan","maple","oak","linden","larch","willow","fir","withered");
     private static Bitmap ridges, ground, clouds, trees;
 
-    record Sun(double east, double up, double south) {
-        double heading() { return Math.atan2(south, east) - .42; }
-    }
+    record Sun(double east, double up, double south) {}
 
-    // Same solar coordinates as focus-grove.js. The renderer works without the app WebView.
-    static Sun sun(long millis, JSONObject place) {
-        double latitude = place == null ? 55.7558 : place.optDouble("latitude", 55.7558);
-        double longitude = place == null ? 37.6173 : place.optDouble("longitude", 37.6173);
-        var utc = Instant.ofEpochMilli(millis).atOffset(ZoneOffset.UTC);
-        double hour = utc.toLocalTime().toSecondOfDay() / 3600d;
-        double phase = TAU * (utc.getDayOfYear() - 1.5 + hour / 24) / utc.toLocalDate().lengthOfYear();
-        double eq = 229.18 * (.000075 + .001868*Math.cos(phase) - .032077*Math.sin(phase)
-            - .014615*Math.cos(2*phase) - .040849*Math.sin(2*phase));
-        double decl = .006918 - .399912*Math.cos(phase) + .070257*Math.sin(phase)
-            - .006758*Math.cos(2*phase) + .000907*Math.sin(2*phase)
-            - .002697*Math.cos(3*phase) + .00148*Math.sin(3*phase);
-        double phi = Math.toRadians(latitude), ha = Math.toRadians((hour*60 + eq + 4*longitude)/4 - 180);
-        return new Sun(-Math.cos(decl)*Math.sin(ha), Math.sin(phi)*Math.sin(decl) + Math.cos(phi)*Math.cos(decl)*Math.cos(ha),
-            Math.sin(phi)*Math.cos(decl)*Math.cos(ha) - Math.cos(phi)*Math.sin(decl));
+    // Matches FocusGrove.solarDirection. Widget snapshots created before the
+    // Moscow setting may contain a device location; use the same fixed clearing.
+    static Sun sun(long millis) {
+        double days = millis / 86400000d - 10957.5;
+        double anomaly = Math.toRadians(357.529 + .98560028 * days);
+        double mean = 280.459 + .98564736 * days;
+        double lon = Math.toRadians(mean + 1.915 * Math.sin(anomaly) + .020 * Math.sin(2 * anomaly));
+        double obliquity = Math.toRadians(23.439 - .00000036 * days);
+        double ra = Math.atan2(Math.cos(obliquity) * Math.sin(lon), Math.cos(lon));
+        double decl = Math.asin(Math.sin(obliquity) * Math.sin(lon));
+        double hourAngle = Math.toRadians((millis % 86400000L) / 240000d + mean + 37.6173 - 180) - ra;
+        double phi = Math.toRadians(55.7558), north = Math.cos(decl) * Math.cos(hourAngle);
+        return new Sun(-Math.cos(decl) * Math.sin(hourAngle),
+            Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * north,
+            Math.sin(phi) * north - Math.cos(phi) * Math.sin(decl));
     }
 
     private static Bitmap asset(Context c, String name) {
@@ -113,12 +111,64 @@ final class ForestPanorama {
         u -= Math.floor(u);
         float tileWidth = (float)(width/span);
         float left = width/2 - (float)u*tileWidth;
-        if(left>0)left-=tileWidth;
-        for(float x=left;x<width;x+=tileWidth)
-            c.drawBitmap(image,null,new RectF(x,y,x+tileWidth,y+height),p);
+        // One continuous filtered sample across the longitude wrap. Drawing two
+        // touching bitmaps can leave an antialiased column between their edges.
+        BitmapShader texture = new BitmapShader(image, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP);
+        Matrix position = new Matrix();
+        position.setScale(tileWidth/image.getWidth(),height/image.getHeight());
+        position.postTranslate(left,y);
+        texture.setLocalMatrix(position);
+        p.setShader(texture);
+        c.drawRect(0,y,width,y+height,p);
+        p.setShader(null);
     }
 
-    private record Plant(float x,float y,float depth,float height,int row) {}
+    private record Plant(float x,float y,float depth,float height,int row,String species,float growth) {}
+
+    private static void seedling(Canvas c, Paint p, Plant t, int opacity) {
+        boolean needles = switch (t.species) {
+            case "spruce","fir","pine","larch" -> true;
+            default -> false;
+        };
+        float h=t.height;
+        int seedAlpha=(int)(opacity*(1-smooth(.18,.40,t.growth)));
+        if(seedAlpha>0){
+            boolean acorn=t.species.equals("oak");
+            float size=acorn?3.6f:2.6f;
+            p.setColor(Color.argb(seedAlpha,111,79,44));
+            c.drawOval(t.x-size,t.y-size*.48f,t.x+size,t.y+size*.32f,p);
+            if(needles){
+                p.setColor(Color.argb(seedAlpha,192,169,113));
+                c.drawOval(t.x-2*size,t.y-size*.66f,t.x-size*.52f,t.y-size*.20f,p);
+            }
+        }
+        float emergence=smooth(.065,.20,t.growth);
+        if(emergence>0){
+            h*=emergence;
+            p.setStrokeWidth(Math.max(.65f,h*.030f));
+            p.setColor(Color.argb(opacity,104,116,63));
+            c.drawLine(t.x,t.y,t.x+h*.035f,t.y-h,p);
+            p.setColor(Color.argb(opacity,needles?86:103,needles?121:139,65));
+            int leaves=needles?6:2;
+            if(!t.species.equals("oak"))for(int i=0;i<leaves;i++){
+                double angle=i*TAU/leaves+.22;
+                float len=Math.max(1,h*.35f)*(1-smooth(.35,.57,t.growth));
+                float dx=(float)Math.cos(angle)*len, dy=(float)Math.sin(angle)*len*.28f;
+                c.drawLine(t.x,t.y-h*.85f,t.x+dx,t.y-h*.86f+dy,p);
+            }
+            int count=(int)(8*smooth(.17,.45,t.growth));
+            for(int i=0;i<count;i++) {
+                int side=i%2==0?-1:1;
+                float f=.22f+i*.10f, y=t.y-f*h, x=t.x+f*h*.035f, length=(.28f-.15f*f)*h;
+                if(needles)c.drawLine(x,y,x+side*length,y-length*.37f,p);
+                else {
+                    c.save();c.rotate(side*48,x,y);
+                    c.drawOval(x-length*.29f,y-length,x+length*.29f,y,p);c.restore();
+                }
+            }
+        }
+        p.setColor(Color.WHITE);
+    }
 
     static Bitmap render(Context context, JSONObject snapshot, long now, boolean interrupted, int width, int height) {
         return render(context,snapshot,now,interrupted,width,height,new WidgetPalette());
@@ -129,10 +179,10 @@ final class ForestPanorama {
         Bitmap frame = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(frame);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        Sun sun = sun(now,snapshot.optJSONObject("place"));
+        Sun sun = sun(now);
         float day = smooth(-.16,.22,sun.up), direct = smooth(0,.20,sun.up);
         float gold = (1-smooth(.09,.56,sun.up))*smooth(-.14,.04,sun.up);
-        double heading = sun.heading(), cos = Math.cos(heading), sin = Math.sin(heading);
+        double heading = 1.10, cos = Math.cos(heading), sin = Math.sin(heading);
         float horizon = height*.46f, foot = height*.98f;
         int zenith = mix(colors.has(SKY)?mix(0xff08152b,colors.color(SKY,0xff427fa6),.26f):0xff08152b,colors.color(SKY,0xff427fa6),day);
         int haze = mix(mix(0xff273953,0xffcbdedb,day),0xfff0a773,gold*.85f);
@@ -153,11 +203,11 @@ final class ForestPanorama {
             wrap(c,p,clouds,heading+Math.PI*.61,.39,0,horizon*1.10f);
             p.setAlpha(255);p.setColorFilter(null);
         }
-        if(sun.up>0){
+        if(sun.up>Math.sin(Math.toRadians(-.833))){
             double bearing=Math.atan2(sun.south,sun.east)-heading;
-            float x=width*(.5f+(float)(bearing/(TAU*.215)));
+            float x=width*(.5f+(float)(Math.atan2(Math.sin(bearing),Math.cos(bearing))/(TAU*.215)));
             float altitude=(float)(Math.asin(sun.up)/(Math.PI/2));
-            float y=horizon*(.88f-.73f*altitude), radius=Math.min(width,height)*.024f;
+            float y=horizon*(.88f-.73f*altitude), radius=Math.max(1,width*.00465f/(float)(TAU*.215));
             int fringe=colors.color(SUN,mix(0xffffb16b,0xffffefb9,direct));
             p.setShader(new RadialGradient(x,y,radius*(4+2*gold),
                 new int[]{Color.argb(208,Color.red(fringe),Color.green(fringe),Color.blue(fringe)),
@@ -209,7 +259,7 @@ final class ForestPanorama {
         }
         List<Plant> plants=new ArrayList<>(count+1);
         for(int i=0;i<count;i++)project(plants,entries.optJSONArray(i),1,false,width,height,unit,cos,sin);
-        if(seed!=null)project(plants,seed,interrupted?.30f: .13f+.87f*progress,interrupted,width,height,unit,cos,sin);
+        if(seed!=null)project(plants,seed,interrupted?.30f:progress,interrupted,width,height,unit,cos,sin);
         plants.sort(Comparator.comparingDouble(Plant::depth));
         if(sun.up>0 && direct>.02f){
             double eastOnScreen = -sin*sun.east + cos*sun.south;
@@ -234,7 +284,13 @@ final class ForestPanorama {
                 src.set(column,row,column+TILE,row+TILE);
                 float rise=t.height/162*TILE;
                 dst.set(t.x-rise/2,t.y-rise*182/192,t.x+rise/2,t.y+rise*10/192);
-                c.drawBitmap(trees,src,dst,p);
+                float crown=smooth(.42,.69,t.growth);
+                if(crown<1)seedling(c,p,t,(int)(255*(1-crown)));
+                if(crown>0){
+                    p.setAlpha(Math.round(255*crown));
+                    c.drawBitmap(trees,src,dst,p);
+                    p.setAlpha(255);
+                }
             }
             p.setColorFilter(null);
         }
@@ -253,9 +309,9 @@ final class ForestPanorama {
         String species=interrupted?"withered":data.optString(3);
         int index=SPECIES.indexOf(species);
         int tile=Math.max(0,index)*2+(data.optInt(5)&1);
-        float height=(float)((species.equals("withered")?2.4:3.45)*Math.max(.2,Math.min(2.6,data.optDouble(4,1)))*unit*growth);
+        float height=(float)((species.equals("withered")?2.4:3.45)*Math.max(.2,Math.min(2.6,data.optDouble(4,1)))*unit*(interrupted?growth:.025f+.975f*smooth(.065,1,growth)));
         float sx=w*.5f+(float)sideways*unit;
         float sy=h*.64f-(float)(depth*.34+elev*.50)*unit;
-        plants.add(new Plant(sx,sy,(float)sy,Math.max(2,height),tile));
+        plants.add(new Plant(sx,sy,(float)sy,Math.max(2,height),tile,species,interrupted?1:growth));
     }
 }

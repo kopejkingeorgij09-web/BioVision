@@ -149,11 +149,7 @@ public final class NativeChecks extends Instrumentation {
 
     private void checkFocusAlarms(Context context) throws Exception {
         js("B.put('focuspref_notify',{value:true});B.put('focuspref_work',{value:20});"
-                +"location.hash='#/board/focus';B.render(true);"
-                +"document.querySelector('.gr-actions [data-act=focusNursery]').click();"
-                +"document.querySelector('#sheet [data-act=focusSpecies][data-species=spruce]').click();"
-                +"document.querySelector('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));"
-                +"B.render(true);true");
+                +"location.hash='#/board/focus';B.render(true);true");
         for (String mode : new String[]{"timer","pomo"}) {
             js("document.querySelector('[data-act=focusMode][data-mode="+mode+"]').click();"
                     +"document.querySelector('[data-act=focusToggle]').click();true");
@@ -197,6 +193,10 @@ public final class NativeChecks extends Instrumentation {
         check("true".equals(js("typeof window.ZovFocus?.postMessage === 'function'")), "Focus bridge missing");
         js("window.nativeFocusLeaves=[];addEventListener('zov-focus-leave',e=>nativeFocusLeaves.push(e.detail.at));"
                 +"B.put('focuspref_notify',{value:true});B.put('focuspref_strict',{value:true});"
+                +"location.hash='#/board/focus';B.render(true);"
+                +"document.querySelector('.gr-actions [data-act=focusNursery]').click();"
+                +"document.querySelector('#sheet [data-act=focusSpecies][data-species=spruce]').click();"
+                +"document.querySelector('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));"
                 +"B.focus.append('start');window.backgroundSession=B.focus.current().timer.id;true");
         long backgroundDeadline = visibleFocusDeadline();
         expectFocusAlarm(activity, backgroundDeadline);
@@ -225,7 +225,7 @@ public final class NativeChecks extends Instrumentation {
         check("true".equals(js("B.focus.current()?.timer?.id===backgroundSession && B.focus.strictSince()===0")),
                 "Switching apps interrupted the focus timer");
         expectFocusAlarm(activity, backgroundDeadline);
-        js("B.put('focuspref_strict',{value:false});true");
+        js("B.focus.append('reset');B.put('focuspref_strict',{value:false});B.render(true);true");
     }
     private String visibleText(View v){
         if(v.getVisibility()!=View.VISIBLE)return "";
@@ -471,8 +471,8 @@ public final class NativeChecks extends Instrumentation {
             for(int i=0;i<30 && !"true".equals(js("location.hash==='#/study/shad'"));i++)Thread.sleep(100);
             check("true".equals(js("location.hash==='#/study/shad' && !B.$('#albertsPage')")),"Legacy reading shortcut did not open study");
             ZovWidget.open(c,"task","nativecheck",date).send();
-            for(int i=0;i<30 && !"true".equals(js("!!B.$('.sheet .tw[data-tid=nativecheck]')"));i++)Thread.sleep(100);
-            check("true".equals(js("location.hash==='#/today'&&!!B.$('.sheet .tw[data-tid=nativecheck]')")),"Reminder could not open a task from Today");
+            for(int i=0;i<30 && !"true".equals(js("B.$('#acEditor')?.elements.title.value==='Native task'"));i++)Thread.sleep(100);
+            check("true".equals(js("location.hash==='#/today'&&B.$('#acEditor')?.elements.title.value==='Native task'")),"Reminder could not open a task from Today");
             check("true".equals(js("(()=>{const nav=B.$('#bottom'),style=getComputedStyle(nav);"
                 +"const widths=[...nav.children].map(el=>el.getBoundingClientRect().width);"
                 +"const available=nav.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);"

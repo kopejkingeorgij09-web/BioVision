@@ -44,6 +44,11 @@ public final class NativeChecks extends Instrumentation {
         throw new AssertionError("Bundled planner did not become ready in the emulator");
     }
     private void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+    private void markStep(String label) {
+        Bundle status=new Bundle();
+        status.putString("stream","Focus background check · "+label+"\n");
+        sendStatus(1,status);
+    }
     private long visibleFocusDeadline() throws Exception {
         // WebView can serialize epoch milliseconds in scientific notation.
         return new java.math.BigDecimal(js("B.focus.current().timer.until")).longValueExact();
@@ -187,6 +192,59 @@ public final class NativeChecks extends Instrumentation {
         }
     }
 
+    private void checkLegacyFocusAlarmRecovery(Context context) throws Exception {
+        var prefs=context.getSharedPreferences("reminders",Context.MODE_PRIVATE);
+        long now=System.currentTimeMillis(), departure=now-30_000, future=now+120_000, past=now-5_000;
+        String focusKey="page/board/focus/"+future+"/0", pastKey="page/board/focus/"+past+"/0";
+        String taskStart=LocalDateTime.now().plusMinutes(5).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+        String taskKey="task/restore-control/"+taskStart+"/0";
+        JSONObject task=new JSONObject().put("kind","task").put("id","restore-control").put("start",taskStart);
+        JSONObject active=new JSONObject().put("kind","page").put("id","board/focus").put("start",String.valueOf(future))
+                .put("strictSince",departure-30_000);
+        var notifications=context.getSystemService(NotificationManager.class);
+        JSONObject initial=new JSONObject(prefs.getString("delivered","{}"));
+        JSONArray originalSchedule=new JSONArray(prefs.getString("schedule","[]"));
+        long previousDeparture=prefs.getLong("focusLeftAt",0);
+        try {
+            JSONObject seeded=new JSONObject(initial.toString()).put(taskKey,departure);
+            prefs.edit().putLong("focusLeftAt",departure).putString("delivered",seeded.toString()).commit();
+            JSONArray schedule=new JSONArray().put(active).put(task);
+            ReminderScheduler.replace(context,schedule);
+            JSONObject seen=new JSONObject(prefs.getString("delivered","{}"));
+            check(seen.getLong(focusKey)<future,"Legacy departure did not create an early receipt");
+
+            active.put("strictSince",0);
+            ReminderScheduler.replace(context,schedule);
+            ReminderScheduler.replace(context,schedule);
+            seen=new JSONObject(prefs.getString("delivered","{}"));
+            check(!seen.has(focusKey),"Early strict cancellation still suppresses the confirmed timer");
+            check(seen.getLong(taskKey)==departure,"Resuming focus changed an ordinary task receipt");
+
+            // An upgrade may first reconcile just after the deadline.
+            active.put("start",String.valueOf(past));
+            seen.put(pastKey,past-1000);
+            prefs.edit().putString("delivered",seen.toString()).commit();
+            ReminderScheduler.replace(context,schedule);
+            long posted=new JSONObject(prefs.getString("delivered","{}")).getLong(pastKey);
+            check(posted>past,"Recovered focus alarm did not deliver after its deadline");
+            notifications.cancel(pastKey,0);
+            ReminderScheduler.replace(context,schedule);
+            check(new JSONObject(prefs.getString("delivered","{}")).getLong(pastKey)==posted,"Replayed a delivered focus alarm");
+            // A real receipt may equal the deadline exactly. Replaying must retain that timestamp.
+            seen=new JSONObject(prefs.getString("delivered","{}")).put(pastKey,past);
+            prefs.edit().putString("delivered",seen.toString()).commit();
+            ReminderScheduler.replace(context,schedule);
+            check(new JSONObject(prefs.getString("delivered","{}")).getLong(pastKey)==past,"Replayed an already delivered focus alarm");
+        } finally {
+            notifications.cancel(pastKey,0);
+            var restore=prefs.edit().putString("delivered",initial.toString());
+            if(previousDeparture>0)restore.putLong("focusLeftAt",previousDeparture);
+            else restore.remove("focusLeftAt");
+            restore.commit();
+            ReminderScheduler.replace(context,originalSchedule);
+        }
+    }
+
     private void shell(String command) throws Exception {
         try (java.io.InputStream out = new ParcelFileDescriptor.AutoCloseInputStream(
                 getUiAutomation().executeShellCommand(command))) {
@@ -206,6 +264,7 @@ public final class NativeChecks extends Instrumentation {
     }
 
     private void checkFocusDeparture(Activity activity) throws Exception {
+        markStep("opening the forest and starting the timer");
         check("true".equals(js("typeof window.ZovFocus?.postMessage === 'function'")), "Focus bridge missing");
         js("window.nativeFocusLeaves=[];addEventListener('zov-focus-leave',e=>nativeFocusLeaves.push(e.detail.at));"
                 +"B.put('focuspref_notify',{value:true});B.put('focuspref_strict',{value:true});"
@@ -215,27 +274,36 @@ public final class NativeChecks extends Instrumentation {
                 +"document.querySelector('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));"
                 +"B.focus.append('start');window.backgroundSession=B.focus.current().timer.id;"
                 +"window.backgroundTree=B.focus.current().timer.target.id;true");
+        markStep("timer started, checking native deadline");
         long backgroundDeadline = visibleFocusDeadline();
         expectFocusAlarm(activity, backgroundDeadline, "Before leaving the app");
         PowerManager power = activity.getSystemService(PowerManager.class);
+        markStep("sending sleep");
         shell("input keyevent KEYCODE_SLEEP");
         try {
             for (int attempt = 0; attempt < 50 && power.isInteractive(); attempt++) Thread.sleep(100);
             check(!power.isInteractive(), "Emulated device did not go to sleep");
             expectWindowVisible(false);
+            markStep("asleep, WebView hidden");
         } finally {
+            markStep("sending wakeup");
             shell("input keyevent KEYCODE_WAKEUP");
+            markStep("dismissing keyguard");
             shell("wm dismiss-keyguard");
         }
         expectWindowVisible(true);
+        markStep("awake, WebView visible");
         check("0".equals(js("nativeFocusLeaves.length")), "Locking the screen was reported as an app switch");
         check("true".equals(js("B.focus.current()?.timer?.id===backgroundSession")), "Sleep interrupted the focus session");
 
         long beforeHome = System.currentTimeMillis();
+        markStep("sending Home");
         shell("input keyevent KEYCODE_HOME");
         expectWindowVisible(false);
+        markStep("in launcher, returning to foreground");
         shell("am start --activity-single-top --activity-reorder-to-front -n " + activity.getComponentName().flattenToString());
         expectWindowVisible(true);
+        markStep("in foreground, checking original session");
         for (int attempt = 0; attempt < 50 && "0".equals(js("nativeFocusLeaves.length")); attempt++) Thread.sleep(100);
         check("true".equals(js("nativeFocusLeaves.some(at=>at>=" + beforeHome + " && at<=Date.now())")),
                 "Returning from the launcher did not deliver the original departure time");
@@ -243,6 +311,7 @@ public final class NativeChecks extends Instrumentation {
                 "Switching apps interrupted the focus timer");
         expectFocusAlarm(activity, backgroundDeadline, "After returning from the launcher");
         js("B.focus.append('reset');B.put('focuspref_strict',{value:false});B.render(true);true");
+        markStep("complete");
     }
     private String visibleText(View v){
         if(v.getVisibility()!=View.VISIBLE)return "";
@@ -522,6 +591,7 @@ public final class NativeChecks extends Instrumentation {
             check(task&&event,"Task/event notification was not delivered with Activity in background");
             check(focus,"Focus completion was not delivered after the WebView closed");
             ZovWidget.clear(c);ReminderScheduler.replace(c,new JSONArray());
+            checkLegacyFocusAlarmRecovery(c);
             check(!ReminderScheduler.validTarget("page","bad/page",""),"Invalid navigation accepted");
             check(ReminderScheduler.validTarget("event","planner/native_task-42",date),
                 "A converted planner task cannot receive a calendar reminder");

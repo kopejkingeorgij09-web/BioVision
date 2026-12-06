@@ -982,6 +982,27 @@ test('moving a calendar row from the second day moves just its occurrence and bo
   assert.equal(B.calData.events().length,2);
 });
 
+test('pre-existing detached occurrences resolve both focus links and count each original session once',()=>{
+  const {B,page}=linkedPlanner(), day=B.today(), next=B.add(day,1);
+  const previous='event:past-series:'+day, current='event:past-exception:single';
+  B.put('e_past-series',{id:'past-series',type:'task',title:'Серия',start:day,end:next,repeat:{freq:'daily'},skip:[day]});
+  B.put('e_past-exception',{id:'past-exception',type:'task',title:'Отдельное дело',start:next,end:B.add(next,1),seriesId:'past-series',seriesOn:day});
+  B.boardData.move(B.boardData.get(current),'active');
+  const start=page.Date.now()-60*60000;
+  for(const [i,card] of [previous,current].entries()){
+    const id='legacy-'+i,at=start+i*20*60000,total=10*60000;
+    B.put('focusop_'+id,{id,parent:i?'legacy-0':'',at,timer:{id,phase:'work',card,title:'Историческое название',running:true,total,until:at+total}});
+  }
+  for(const link of [previous,current]){
+    const card=B.boardData.get(link);
+    assert.equal(card.id,current);assert.equal(card.lane,'active');assert.equal(card.on,next);
+    assert.equal(card.ref,'past-exception');
+  }
+  assert.equal(B.boardData.all(next).filter(card=>card.id===current).length,1);
+  assert.deepEqual(Array.from(B.focus.timeByCard(),([id,ms])=>[id,ms]),[[current,20*60000]]);
+  assert.deepEqual(Array.from(B.focus.sessions(),s=>[s.card,s.minutes]),[[previous,10],[current,10]]);
+});
+
 test('full month shows every scheduled item and the unassigned items for each week', () => {
   const {B,page}=linkedPlanner(), day=B.today(), next=B.add(day,1), week=B.weekStart(day);
   B.$=()=>null;

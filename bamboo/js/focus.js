@@ -113,7 +113,9 @@ function timeByCard(now=Date.now()){
   const totals=new Map();
   for(const s of workIntervals())if(s.card){
     const used=spent(s.active,now);
-    if(used>0)totals.set(s.card,(totals.get(s.card)||0)+used);
+    if(used<=0)continue;
+    const card=B.boardData?.resolveCardId?.(s.card) || s.card;
+    totals.set(card,(totals.get(card)||0)+used);
   }
   return totals;
 }
@@ -892,7 +894,9 @@ function studio(){
   const phase=done?(onBreak?'Перерыв окончен':'Сеанс завершён'):live?(!s.running?'На паузе':onBreak?'Перерыв':'В фокусе'):'До посадки';
   const start=live?(s.running?'Пауза':'Продолжить'):done&&pomo&&!onBreak?'Начать перерыв':'Начать фокус';
   const targetReady=Boolean(live || done&&pomo&&!onBreak || chosenPlant);
-  const cards=activeCards(),linked=live?s.card:pref('card'),chosen=cards.find(c=>c.id===linked), title=chosen?.title || (live && s.title);
+  const cards=activeCards(),linked=live?s.card:pref('card');
+  const chosen=cards.find(c=>c.id===linked) || (live && linked ? B.boardData.get(linked) : null);
+  const title=chosen?.title || (live && s.title);
   const cycle=pomo && s?.mode==='pomo'?(onBreak?Math.max(0,s.count-1):s.count)%pref('every')+1:1;
   const level=live?B.clamp(1-remaining(s,now)/s.total,0,1):done?1:0;
   const pending=forest.pending[0];

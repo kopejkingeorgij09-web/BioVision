@@ -835,29 +835,22 @@ function writeOccurrence(original, on, draft, scope){
   }
   if(scope==='one'){
     save({...fresh,skip:[...new Set([...(fresh.skip||[]),on])]});
-    const next={...draft,id:B.uid(),repeat:null,skip:[],seriesId:fresh.id,seriesOn:on};
+    const next={...draft,id:B.uid(),repeat:null,skip:[],seriesId:fresh.id,seriesOn:on,boardCardId:C.boardCardId(fresh,on)};
     delete next.plannerId;
     save(next);
     C.moveCompletions(fresh,next,on,delta,true);
-    const board=B.boardData;
-    if (board){
-      const oldKey='boardlane_'+board.eventId(fresh,on), lane=B.get(oldKey);
-      if (lane){
-        const card=board.eventId(next,C.dateOf(next.start));
-        B.put('boardlane_'+card,{...lane,card});
-        B.put(oldKey,null);
-      }
-    }
     return next;
   }
   const first=C.dateOf(fresh.start);
   const repeat=draft.repeat?{...draft.repeat}:null;
+  const boardDayShift=(fresh.boardDayShift || 0)+delta;
   const except=(fresh.skip||[]).filter(d=>scope!=='future'||d>=on).map(d=>add(d,delta));
   if(scope==='future'&&on>first){
     if(repeat?.count && repeat.count===fresh.repeat.count) repeat.count=Math.max(1,repeat.count-C.countBefore(fresh,on));
     save(C.previousOccurrences(fresh,on));
     const id=B.uid();
-    const next={...draft,id,repeat,skip:except};
+    const board=repeat?{boardSeriesId:fresh.boardSeriesId || fresh.id,boardDayShift}:{boardCardId:C.boardCardId(fresh,on)};
+    const next={...draft,id,repeat,skip:except,...board};
     delete next.plannerId;
     save(next);
     C.moveCompletions(fresh,next,on,delta);
@@ -866,6 +859,8 @@ function writeOccurrence(original, on, draft, scope){
   }
   const offset=diff(on,first);
   const next={...fresh,...draft,start:C.shifted(draft.start,offset),end:C.shifted(draft.end,offset),repeat,skip:except};
+  if(repeat && delta)next.boardDayShift=boardDayShift;
+  if(!repeat)next.boardCardId=C.boardCardId(fresh,first);
   save(next);
   C.moveCompletions(fresh,next,first,delta);
   if (delta) C.allEvents().filter(e=>e.seriesId===fresh.id).forEach(e=>save({...e,seriesOn:add(e.seriesOn,delta)}));

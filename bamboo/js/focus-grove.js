@@ -18,6 +18,8 @@
   function height(x,z){
     const r=Math.hypot(x,z);
     const meadow=(landNoise(x*.065+3,z*.065+7)-.5)*.54+(landNoise(x*.20,z*.20)-.5)*.075;
+    // Both foothill envelopes are exactly zero inside the clearing.
+    if(r<=18)return meadow;
     const east=.82*x+.57*z,north=.82*z-.57*x;
     const foothills=smooth(18,115,r)*(landNoise(east*.018,north*.015)*3.2+
       smooth(75,310,r)*(3+23*landNoise(east*.006+5,north*.006+9)));
@@ -250,13 +252,18 @@
         ink([0,0],[0,-len*.9],'#a2ad6c',1.2);ctx.restore();
       }
     });
+    // These four boughs are finished. Snapshot their row once so compositing a
+    // crown does not make the browser copy the entire destination atlas per twig.
+    const boughStrip=document.createElement('canvas');
+    boughStrip.width=canvas.width;boughStrip.height=TILE;
+    boughStrip.getContext('2d').drawImage(canvas,0,0,canvas.width,TILE,0,0,canvas.width,TILE);
     // Compact whole-tree images use the same foliage as near-field geometry.
     for(const [idx,name] of ['spruce','pine','birch','oak','snag'].entries()) tile(8+idx,()=>{
       const conifer=idx<2, white=idx===2;
       function sprite(src,x,y,w,h,angle,flip,shade) {
         ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(flip,1);
         ctx.globalAlpha=shade;
-        ctx.drawImage(canvas,(src%4)*TILE,Math.floor(src/4)*TILE,TILE,TILE,-w*.5,-h,w,h);
+        ctx.drawImage(boughStrip,src*TILE,0,TILE,TILE,-w*.5,-h,w,h);
         ctx.restore();
       }
       function limb(x,y,angle,h,depth,w) {
@@ -296,7 +303,7 @@
         const a=j*2.399963, r=Math.sqrt(1-j/count), ox=128+Math.cos(a)*r*43,oy=128+Math.sin(a)*r*43;
         const l=(family<2?87:78)*(.62+.38*r)*(.80+rnd()*.29);
         ctx.save();ctx.translate(ox,oy);ctx.rotate(a+Math.PI/2);
-        ctx.drawImage(canvas,family*TILE,0,TILE,TILE,-l*.45,0,l*.9,l);ctx.restore();
+        ctx.drawImage(boughStrip,family*TILE,0,TILE,TILE,-l*.45,0,l*.9,l);ctx.restore();
       }
     });
     for(const i of [0,1,2,3,4,5,6,7,8,9,10,11,13])tile(16+i,()=>{
@@ -1714,7 +1721,7 @@
     ]);
     heathGeometry({card:(p,d,side,tile)=>cover.push([p,add(p,d),add(p,side),tile])},true);
     const shadowLayer=document.createElement('canvas'), mask=shadowLayer.getContext('2d');
-    let vegetation=[],shadowKey='',footprints=[],geometryKey='';
+    let vegetation=[],shadowKey='',footprints=[],geometryKey=null,plantsKey='',plants=[];
     function rebuildPlants(plants,plan){
       shadowKey='';
       const [bx,bz,r]=plantingBed(model);
@@ -1769,12 +1776,16 @@
     const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
     const rgb=c=>'rgb('+c.map(v=>Math.round(clamp(v,0,1)*255)).join(',')+')';
     return {
-      update(next){model=next;geometryKey='';},
+      update(next){
+        model=next;
+        plants=currentPlants(model).concat(model.preview?[model.preview]:[]);
+        const key=JSON.stringify([plants.map(plotKey),plantingBed(model)]);
+        if(key!==plantsKey){plantsKey=key;geometryKey=null;}
+      },
       draw(c){
-        const plants=currentPlants(model).concat(model.preview?[model.preview]:[]);
-        if(!c.interacting||!geometryKey){
+        if(!c.interacting||geometryKey===null){
           const plan=detailPlan(plants,c,model.focusPoint,true);
-          if(geometryKey!==plan.key||!geometryKey){geometryKey=plan.key||'empty';rebuildPlants(plants,plan);}
+          if(geometryKey!==plan.key){geometryKey=plan.key;rebuildPlants(plants,plan);}
         }
         const w=canvas.width,h=canvas.height;if(!w||!h||!ctx)return;
         const minute=Math.floor(Date.now()/60000),sun=sunlight(new Date(minute*60000),c.location), ca=Math.cos(c.angle),sa=Math.sin(c.angle);

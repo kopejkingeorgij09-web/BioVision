@@ -18,6 +18,12 @@ const validSlot = e => !!e && valid(e.start) && valid(e.end) && e.start.length =
 // Advanced scheduling on an existing planner task stays in its original document.
 const plannerEventId = id => 'planner/' + id;
 const plannerId = id => typeof id==='string' && id.startsWith('planner/') ? id.slice(8) : '';
+// A card keeps its original occurrence date when calendar edits change the physical event or day.
+function boardCardId(e,day){
+  if(!e.repeat)return e.boardCardId || (e.plannerId?'task:'+e.plannerId:'event:'+e.id+':single');
+  const originalDay=e.boardDayShift?add(day,-e.boardDayShift):day;
+  return 'event:'+(e.boardSeriesId || e.id)+':'+originalDay;
+}
 function storedPlannerEvent(t){
   return {...t.calendarEntry,title:t.title,notes:t.notes||'',proj:t.proj};
 }
@@ -298,5 +304,5 @@ function importICS(source){
   detached.forEach(({uid,on}) => { const series = uid && items.find(e => e.icsUid === uid && e.repeat); if (series && !series.skip.includes(on)) series.skip.push(on); });
   return {items,rejected};
 }
-B.calData = {DAY,MIN,dateOf,minuteOf,time,at,span,shifted,valid,validDate,events,allEvents,getEvent,plannerEventId,plannerId,sharesPlannerReminder,isUndated,undatedEvents,isGym,isTask,done,workout,toggle,moveCompletions,occurrences,move,countBefore,previousOccurrences,exportICS,importICS};
+B.calData = {DAY,MIN,dateOf,minuteOf,time,at,span,shifted,valid,validDate,events,allEvents,getEvent,plannerEventId,plannerId,boardCardId,sharesPlannerReminder,isUndated,undatedEvents,isGym,isTask,done,workout,toggle,moveCompletions,occurrences,move,countBefore,previousOccurrences,exportICS,importICS};
 })();

@@ -6,13 +6,16 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Base64;
+import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -45,6 +48,7 @@ public final class MainActivity extends Activity {
     private static final int PICK = 1, SAVE = 2, NOTIFICATIONS = 3, MAX_BASE64 = 8 * 1024 * 1024;
 
     private WebView web;
+    private FrameLayout root;
     private ValueCallback<Uri[]> picker;
     private StringBuilder download;
     private String name, mime;
@@ -109,6 +113,10 @@ public final class MainActivity extends Activity {
             }
         });
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "ZovThemeNative", Collections.singleton(ORIGIN),
+                    (view, message, origin, mainFrame, reply) -> {
+                        if (mainFrame && local(origin)) applyTheme(message.getData(), true);
+                    });
             WebViewCompat.addWebMessageListener(web, "ZovAndroid", Collections.singleton(ORIGIN),
                     (view, message, origin, mainFrame, reply) -> {
                         String current = view.getUrl();
@@ -124,7 +132,7 @@ public final class MainActivity extends Activity {
                         }
                     });
         }
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener((view, windowInsets) -> {
@@ -135,7 +143,36 @@ public final class MainActivity extends Activity {
             });
         } else root.setFitsSystemWindows(true);
         setContentView(root);
+        applyTheme(getPreferences(MODE_PRIVATE).getString("theme", "light"), false);
         if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+    }
+
+    private void applyTheme(String theme, boolean persist) {
+        if (!"light".equals(theme) && !"dark".equals(theme) && !"gray".equals(theme)) return;
+        boolean dark = !"light".equals(theme);
+        int color = switch (theme) {
+            case "dark" -> 0xff080808;
+            case "gray" -> 0xff181818;
+            default -> Color.WHITE;
+        };
+        root.setBackgroundColor(color);
+        web.setBackgroundColor(color);
+        getWindow().setStatusBarColor(color);
+        getWindow().setNavigationBarColor(Build.VERSION.SDK_INT >= 27 || dark ? color : 0xff303030);
+        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : flags, flags);
+        } else {
+            View decor = getWindow().getDecorView();
+            int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 27) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int current = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(dark ? current & ~flags : current | flags);
+        }
+        if (persist) getPreferences(MODE_PRIVATE).edit().putString("theme", theme).apply();
     }
 
     private void receiveReminder(String text, JavaScriptReplyProxy reply) {

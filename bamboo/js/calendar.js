@@ -49,6 +49,14 @@ const savePrefs = () => {
 };
 let undatedTrayOpen=false, previousUndatedCount=null;
 const visible = key => !hidden.has(key);
+// Inbox is the default project for Board tasks. Its calendar filter controls events.
+const shownPlannerTask = (task,shown) =>
+  shown('@tasks') && (!task.proj || task.proj==='inbox' || shown(projectOf(task)));
+const shownCalendarItem = (event,shown) => {
+  if(C.isTask(event) && event.plannerId && event.id===C.plannerEventId(event.plannerId))
+    return shownPlannerTask(event,shown);
+  return shown(projectOf(event)) && (!C.isTask(event) || shown('@tasks'));
+};
 const get = id => C.getEvent(id);
 function save(e){
   const t=e.plannerId && e.id===C.plannerEventId(e.plannerId) && B.task(e.plannerId);
@@ -92,8 +100,8 @@ function undatedCard(kind,record){
     <span class="ac-grab" aria-hidden="true" title="Перенести на календарь">⠿</span></div>`;
 }
 function undatedPanel(){
-  const tasks=visible('@tasks')?B.tasks().filter(t=>!t.due&&visible(projectOf(t))):[];
-  const events=C.undatedEvents().filter(e=>visible(projectOf(e))&&(!C.isTask(e)||visible('@tasks')));
+  const tasks=B.tasks().filter(t=>!t.due&&shownPlannerTask(t,visible));
+  const events=C.undatedEvents().filter(e=>shownCalendarItem(e,visible));
   const entries=[
     ...tasks.map(t=>({kind:'task',record:t,done:t.done})),
     ...events.map(e=>({kind:'event',record:e,done:C.isTask(e)&&C.done({...e,on:C.dateOf(e.undatedSlot?.start || '')})}))
@@ -138,11 +146,11 @@ function plannerRow(e,day){
 }
 function itemsBetween(from,to,{includeHidden=false}={}){
   const shown=key=>includeHidden||visible(key);
-  const items = C.events().filter(e => shown(projectOf(e)) && (!C.isTask(e) || shown('@tasks'))).flatMap(e =>
+  const items = C.events().filter(e => shownCalendarItem(e,shown)).flatMap(e =>
     C.occurrences(e,from,to).map(eventItem));
   const inView = e => e.start<add(to,1)&&e.end>(e.end.length===10?from:from+'T00:00');
   B.tasks().forEach(t => {
-    if (!C.validDate(t.due) || t.due > to || !shown(projectOf(t)) || !shown('@tasks')) return;
+    if (!C.validDate(t.due) || t.due > to || !shownPlannerTask(t,shown)) return;
     const item=taskItem(t,t.due);
     if (inView(item)) items.push(item);
     if (!t.rep || t.done) return;

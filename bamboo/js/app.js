@@ -171,6 +171,7 @@ B.views.settings = {
   title: 'Настройки',
   render(){
     const me = window.BVAUTH && BVAUTH.me;
+    const theme = window.ZovTheme?.current();
     return `<div class="page settings-page">
       <header class="page-h"><div><div class="eyebrow">Настройки</div><h1>не хуйня</h1></div><button type="button" class="btn ghost" data-act="settingsKeys">${icon('key')} Горячие клавиши</button></header>
       <div class="cols">
@@ -189,6 +190,17 @@ B.views.settings = {
         </div>
         <div class="col">
           <section class="card">
+            <h2>Оформление</h2>
+            <div class="field">
+              <label for="app-theme">Тема</label>
+              <select id="app-theme" data-in="appTheme">
+                <option value="light">Светлая</option>
+                <option value="dark" ${theme==='dark'?'selected':''}>Чёрная</option>
+                <option value="gray" ${theme==='gray'?'selected':''}>Серая</option>
+              </select>
+            </div>
+          </section>
+          <section class="card">
             <h2>${icon('copy')}Резервная копия</h2>
             <p class="muted">Копия всех записей, включая историю и заметки.</p>
             <div class="row"><button class="btn" data-act="export">Скачать копию</button><label class="btn ghost">Загрузить из файла<input type="file" accept="application/json,.json" data-in="import" hidden></label></div>
@@ -202,6 +214,9 @@ B.views.settings = {
       ${B.keyboardGuide()}
     </div>`;
   }
+};
+B.inputs.appTheme = (el, event) => {
+  if (event.type === 'change') window.ZovTheme?.set(el.value);
 };
 B.acts.login = async () => {
   const msg = B.$('#loginMsg'); msg.textContent = 'Проверяю…';

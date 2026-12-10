@@ -601,7 +601,7 @@ function linkedPlanner({hidden,saved,beforeLoad} = {}) {
   if (hidden) page.localStorage.setItem('bamboo-calendar',JSON.stringify({hidden}));
   Object.assign(page,{TextEncoder,URLSearchParams});
   page.document.querySelector=()=>null;
-  for (const name of ['calendar-data','calendar','board-data','board','focus-history','main-task-streak'])
+  for (const name of ['calendar-data','calendar','board-data','board','main-task-streak'])
     vm.runInContext(fs.readFileSync('bamboo/js/'+name+'.js','utf8'),page);
   return {B,page};
 }
@@ -1038,38 +1038,6 @@ test('overnight tasks use today’s visible time and completed exceptions surviv
   assert(!B.boardData.completed().some(c=>c.id==='event:daily:'+day));
 });
 
-test('two devices completing the same Pomodoro phase contribute one session', () => {
-  const {B,page}=linkedPlanner();
-  const start=page.Date.now()-120000,total=60000;
-  const t={id:'work',phase:'work',mode:'pomo',running:true,left:total,total,until:start+total};
-  const put=(id,parent,at,timer)=>B.put('focusop_'+id,{id,parent,at,timer},false,true);
-  put('work','',start,t);
-  put('pause2','work',start+10000,{...t,running:false,left:50000});
-  put('pause1','work',start+10000,{...t,running:false,left:50000});
-  put('resume','pause1',start+30000,{...t,until:start+80000});
-  assert.equal(B.focusHistory.sessions(start+60000).length,0);
-  assert.equal(B.focusHistory.sessions(start+80000).length,1);
-  put('break2','resume',start+82000,{...t,id:'b2',phase:'break',until:start+900000});
-  put('break1','resume',start+81500,{...t,id:'b1',phase:'break',until:start+900000});
-  assert.equal(B.focusHistory.activity(B.today()).at(-1).время,B.hm(start+81500));
-  assert.equal(B.focusHistory.sessions(start+1000000).length,1);
-  assert.equal(B.focusHistory.activity(B.today()).length,4);
-});
-
-test('an unfinished timer stays outside history after its deadline and after reload', () => {
-  const {B,page}=linkedPlanner();
-  const launch=page.Date.now(), total=60000;
-  for (const [id,at] of [['done',launch-120000],['open',launch-30000]]){
-    B.put('focusop_'+id,{id,parent:id==='done'?'':'done',at,timer:{id,phase:'work',running:true,total,until:at+total}});
-  }
-  const sessionIds=()=>Array.from(B.focusHistory.sessions(),s=>s.id);
-  assert.deepEqual(sessionIds(),['done']);
-  page.Date.now=()=>launch+120000;
-  assert.deepEqual(sessionIds(),['done']);
-  vm.runInContext(fs.readFileSync('bamboo/js/focus-history.js','utf8'),page);
-  assert.deepEqual(sessionIds(),['done']);
-});
-
 test('weekly export compares the same weekdays and keeps the daily notebook private', () => {
   const {B,page}=linkedPlanner();
   B.calendarView.itemsBetween=()=>[];
@@ -1077,9 +1045,10 @@ test('weekly export compares the same weekdays and keeps the daily notebook priv
   B.put('h_lang',{id:'lang',kind:'daily',name:'Язык',created:'2026-11-01'});
   const from=B.weekStart(B.today()),prior=B.add(from,-7);
   const note='Дневник '.repeat(1100);
-  B.saveDay(prior,{notebook:note,read:[{min:25}],h:{lang:.5}});
+  B.saveDay(prior,{notebook:note,read:[{min:25}],h:{lang:.5},pomo:[{title:'Старый сеанс'}]});
   const date=new page.Date(prior+'T13:00:00').getTime();
   B.put('b_one',{id:'one',title:'Книга',notes:[{at:date,k:'q',t:'Цитата недели'}]});
+  B.put('focusop_legacy',{id:'legacy',parent:'',at:date,timer:{id:'legacy',phase:'work',running:true,total:1500000,until:date+1500000,title:'Архивный таймер'}});
   B.saveTask(B.newTask({id:'late',title:'Позднее завершение',due:prior,done:true,doneAt:page.Date.now()}));
   vm.runInContext(fs.readFileSync('bamboo/js/stats.js','utf8'),page);
   const report=week=>{const text=B.weekPrompt(week,null);return JSON.parse(text.slice(text.indexOf('{')));};
@@ -1088,6 +1057,10 @@ test('weekly export compares the same weekdays and keeps the daily notebook priv
   assert.equal(now.предыдущая_неделя.дней,3);
   assert.equal(now.предыдущая_неделя.балл,12);
   assert.ok(!JSON.stringify(past).includes(note));
+  assert.doesNotMatch(B.weekPrompt(prior),/фокус|помодоро|Старый сеанс|Архивный таймер/iu);
+  assert.equal(past.индекс.дней_с_результатом,0);
+  assert.equal(past.индекс.учебных_дней,1);
+  assert.equal(B.get('focusop_legacy').timer.title,'Архивный таймер');
   assert.equal(past.дни[0].книжная_полка[0].заметки[0].текст,'Цитата недели');
   assert.equal(past.дни[0].задачи[0].завершена,undefined);
   assert.equal(now.дни[6].будущий_день,true);
@@ -1229,24 +1202,18 @@ test('a cloud snapshot restores earned days without crediting old completed main
   assert.equal(B.mainTaskStreak().completedToday,false);
 });
 
-test('pre-existing detached occurrences preserve both recorded sessions',()=>{
-  const {B,page}=linkedPlanner(), day=B.today(), next=B.add(day,1);
+test('pre-existing detached occurrences resolve old and current board card IDs',()=>{
+  const {B}=linkedPlanner(), day=B.today(), next=B.add(day,1);
   const previous='event:past-series:'+day, current='event:past-exception:single';
   B.put('e_past-series',{id:'past-series',type:'task',title:'Серия',start:day,end:next,repeat:{freq:'daily'},skip:[day]});
   B.put('e_past-exception',{id:'past-exception',type:'task',title:'Отдельное дело',start:next,end:B.add(next,1),seriesId:'past-series',seriesOn:day});
   B.boardData.move(B.boardData.get(current),'active');
-  const start=page.Date.now()-60*60000;
-  for(const [i,card] of [previous,current].entries()){
-    const id='legacy-'+i,at=start+i*20*60000,total=10*60000;
-    B.put('focusop_'+id,{id,parent:i?'legacy-0':'',at,timer:{id,phase:'work',card,title:'Историческое название',running:true,total,until:at+total}});
-  }
   for(const link of [previous,current]){
     const card=B.boardData.get(link);
     assert.equal(card.id,current);assert.equal(card.lane,'active');assert.equal(card.on,next);
     assert.equal(card.ref,'past-exception');
   }
   assert.equal(B.boardData.all(next).filter(card=>card.id===current).length,1);
-  assert.deepEqual(Array.from(B.focusHistory.sessions(),s=>[s.card,s.minutes]),[[previous,10],[current,10]]);
 });
 
 test('full month shows every scheduled item in its calendar day', () => {

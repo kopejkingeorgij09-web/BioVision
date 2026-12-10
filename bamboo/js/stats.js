@@ -1,14 +1,13 @@
 /* «Итоги» внутри экрана «Сегодня». Опыт и разбор по дням, неделям и месяцам.
    Для недели ещё разбор: причины переносов и вопрос «что меняю на следующей неделе» (документ wk_<понедельник>). */
 (function(){
-function dayReport(day, sessions){
+function dayReport(day){
   const d=B.day(day), calc=B.calc().days[day], future=day>B.today();
   const history=future?{plan:[],active:[],done:[]}:B.boardData.history(day);
-  const tasks=B.list('t_'), dateOf=ts=>ts ? B.dayOf(ts) : '';
+  const tasks=B.list('t_').filter(t=>t.src!=='phagi'), dateOf=ts=>ts ? B.dayOf(ts) : '';
   const habits=B.list('h_').filter(h=>h.auto!=='sport'&&(!h.created||day>=h.created)&&(!h.archAt||day<h.archAt));
   const calendar=B.calendarView.itemsBetween(day,day,{includeHidden:true});
-  const sessionList=sessions.filter(x=>x.day===day);
-  const chosen = d.focus && !d.focus.startsWith('shad:') && !(
+  const chosen = d.focus && !/^(?:shad|phagi):/.test(d.focus) && !(
     d.focus.startsWith('event:') && B.calData.getEvent(d.focus.slice(6))?.sportPlan === true
   ) ? d.focus : undefined;
   return {
@@ -30,9 +29,6 @@ function dayReport(day, sessions){
       return notes.length||events.length?[{книга:b.title,события:events,заметки:notes}]:[];
     }),
     Альбертс:B.alberts?.pagesOn(day)||0,
-    фокус:sessionList.map(x=>({дело:x.title,мин:x.minutes,конец:B.hm(x.at)})),
-    старые_записи_помодоро:d.pomo || undefined,
-    управление_фокусом:B.focusHistory.activity(day),
     итоги:calc?{опыт:calc.xp,источники:calc.p,уровень:B.levelOf(calc.total).L}:undefined,
     записи:{разбор:d.review,мысли:d.notes,план:d.plan,условие:d.when}
   };
@@ -42,23 +38,23 @@ function efficiency(rows){
   if(!rows.length)return null;
   let productive=0, habitSum=0, habitCount=0, study=0;
   for(const r of rows){
-    if(r.доска.Готово.length || r.шаги.length || r.фокус.length)productive++;
+    if(r.доска.Готово.length || r.шаги.length)productive++;
     for(const h of r.привычки.filter(h=>h.тип!=='weekly')){habitSum+=h.доля;habitCount++;}
-    if(r.Альбертс>0 || r.чтение.reduce((n,x)=>n+(x.мин||0),0)+r.фокус.reduce((n,x)=>n+x.мин,0)>=25)study++;
+    if(r.Альбертс>0 || r.чтение.reduce((n,x)=>n+(x.мин||0),0)>=25)study++;
   }
   return {балл:habitCount?Math.round(50*productive/rows.length+30*habitSum/habitCount+20*study/rows.length):null,
     дней:rows.length,дней_с_результатом:productive,баллы_привычек:habitSum,возможных_отметок:habitCount,учебных_дней:study};
 }
 function weekPrompt(from=B.weekStart(B.today())){
-  const today=B.today(),start=B.cfg().start, sessions=B.focusHistory.sessions(),days=Array.from({length:7},(_,i)=>B.add(from,i));
-  const rows=days.map(d=>dayReport(d,sessions));
+  const today=B.today(),start=B.cfg().start, days=Array.from({length:7},(_,i)=>B.add(from,i));
+  const rows=days.map(dayReport);
   const tracked=rows.filter(r=>r.дата<=today && r.дата>=start);
-  const prev=tracked.map(r=>B.add(r.дата,-7)).filter(d=>d>=start).map(d=>dayReport(d,sessions));
+  const prev=tracked.map(r=>B.add(r.дата,-7)).filter(d=>d>=start).map(dayReport);
   const data={выбранная_неделя:from,конец:days[6],дата_выгрузки:today,начало_учёта:start,
     индекс:efficiency(tracked),предыдущая_неделя:prev.length===tracked.length?efficiency(prev):null,
     план_изменений:B.get('wk_'+from)?.change,дни:rows};
   return 'Разбери мою неделю по записям «Зова леса». Что получилось, что мешало, какие привычки изменились? Приведи конкретные дни и три решения для следующей недели. Событие в календаре означает план. Отмечай неполные данные и будущие дни.\n'
-    +'Индекс эффективности v2 (0–100) = округлить(50 × доля дней с результатом + 30 × доля выполненных ежедневных привычек + 20 × доля учебных дней). Результат — завершённое дело, шаг или полный фокус-сеанс. Учебный день — страницы Альбертса или суммарно 25 минут чтения и фокуса. Мини-версия привычки даёт 0,5. Без наблюдаемых дней или ежедневных привычек балл не определён. Сравни только одинаковые дни недели при сопоставимой полноте учёта. Укажи разницу в баллах и объясни её по компонентам.\n'
+    +'Индекс эффективности v3 (0–100) = округлить(50 × доля дней с результатом + 30 × доля выполненных ежедневных привычек + 20 × доля учебных дней). Результат — завершённое дело или сделанный шаг. Учебный день — страницы Альбертса или от 25 минут чтения за день. Мини-версия привычки даёт 0,5. Без наблюдаемых дней или ежедневных привычек балл не определён. Сравни только одинаковые дни недели при сопоставимой полноте учёта. Укажи разницу в баллах и объясни её по компонентам.\n'
     +JSON.stringify(data,null,2);
 }
 B.weekPrompt=weekPrompt;

@@ -173,18 +173,23 @@
   }
 
   function mapController(root, note) {
+    const save = patch => {
+      const updated = library.updateMap(note.id, patch);
+      if (updated) B.persistLocal();
+      return updated;
+    };
     const map = B.noteMap.mount(root, {
       ...library.readMap(note.id), editable:true,
       defaultTouchEdit:matchMedia('(pointer:coarse) and (max-width: 699px)').matches,
       renderContent: B.noteEditor.render,
-      onChange: patch => library.updateMap(note.id, patch),
+      onChange: save,
       onEdit: id => {
         const node = library.readMap(note.id).nodes.find(item => item.id === id);
         if (!node) return;
         richSheet('Текст блока', node, value => {
           const current = library.readMap(note.id).nodes.find(item => item.id === id);
           if (!current) return false;
-          library.updateMap(note.id, {nodes:[{...current, ...value}]});
+          if (!save({nodes:[{...current, ...value}]})) return false;
           map.refresh(library.readMap(note.id));
         });
       }

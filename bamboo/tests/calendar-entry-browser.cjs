@@ -120,17 +120,8 @@ async function run() {
       const series={id:'linked-series',title:'Исходное название',type:'task',start:first+'T09:00',end:first+'T09:45',repeat:{freq:'daily',count:9}};
       B.put('e_'+series.id,series);
       const singleCard=B.boardData.eventId(series,one),laterCard=B.boardData.eventId(series,day);
-      const at=Date.now()-90*60000;
-      let parent='';
-      for(const [index,card] of [singleCard,laterCard].entries()){
-        B.boardData.move(B.boardData.get(card),'active');
-        const id='linked-session-'+index,start=at+index*30*60000,total=25*60000;
-        B.put('focusop_'+id,{id,parent,at:start,timer:{id,card,title:series.title,mode:'timer',phase:'work',total,running:true,until:start+total}});
-        parent=id;
-      }
-      const live='linked-paused',total=20*60000;
-      B.put('focusop_'+live,{id:live,parent,at:Date.now(),timer:{id:live,card:laterCard,title:series.title,mode:'timer',phase:'work',total,left:total,running:false}});
-      return {one,future,shifted,singleCard,laterCard,journal:JSON.stringify(B.list('focusop_'))};
+      for(const card of [singleCard,laterCard])B.boardData.move(B.boardData.get(card),'active');
+      return {one,future,shifted,singleCard,laterCard};
     });
     const openOccurrence=async on=>{
       await page.evaluate(date=>{B.calendarView.selectDate(date);B.acts.acMode({dataset:{v:'day'}});},on);
@@ -148,15 +139,15 @@ async function run() {
     await field('endAt').fill(links.shifted+'T15:45');
     await save();
     await page.reload();
-    await page.waitForFunction(()=>window.B?.focusHistory && document.querySelector('.ac'));
+    await page.waitForFunction(()=>window.B?.boardData && document.querySelector('.ac'));
     const afterSplit=await page.evaluate(({singleCard,laterCard,future,shifted})=>{
       const project=(id,on)=>{
         const card=B.boardData.get(id);
         return {key:card?.id,title:card?.title,on:card?.on,lane:card?.lane,ref:card?.ref,
           scheduled:B.boardData.all(on).filter(c=>c.id===id).length};
       };
-      return {one:project(singleCard,future),later:project(laterCard,B.add(shifted,1)),journal:JSON.stringify(B.list('focusop_')),
-        laterDay:B.add(shifted,1),sessions:B.focusHistory.sessions().map(s=>[s.card,s.title,s.minutes])};
+      return {one:project(singleCard,future),later:project(laterCard,B.add(shifted,1)),
+        laterDay:B.add(shifted,1)};
     },links);
     for(const [card,key,title,on] of [[afterSplit.one,links.singleCard,'Отдельное дело',links.future],[afterSplit.later,links.laterCard,'Новая часть серии',afterSplit.laterDay]]){
       assert.equal(card.key,key);assert.equal(card.title,title);assert.equal(card.on,on);
@@ -164,8 +155,6 @@ async function run() {
       assert(card.ref && card.ref!=='linked-series');
     }
     assert.notEqual(afterSplit.one.ref,afterSplit.later.ref);
-    assert.equal(afterSplit.journal,links.journal);
-    assert.deepEqual(afterSplit.sessions,[[links.singleCard,'Исходное название',25],[links.laterCard,'Исходное название',25]]);
     const openLinked=async ()=>{
       await page.evaluate(({laterCard})=>{
         const card=B.boardData.get(laterCard);
@@ -185,13 +174,12 @@ async function run() {
     await openLinked();
     assert.equal(await field('title').inputValue(),'Отделено из новой серии');
     assert.equal(await field('startAt').inputValue(),afterSplit.laterDay+'T15:00');
-    const again=await page.evaluate(({laterCard,journal})=>{
+    const again=await page.evaluate(({laterCard})=>{
       const card=B.boardData.get(laterCard);
-      return {id:card.id,lane:card.lane,ref:card.ref,count:B.boardData.all(card.on).filter(c=>c.id===laterCard).length,
-        untouched:JSON.stringify(B.list('focusop_'))===journal};
+      return {id:card.id,lane:card.lane,ref:card.ref,count:B.boardData.all(card.on).filter(c=>c.id===laterCard).length};
     },links);
     assert.notEqual(again.ref,afterSplit.later.ref);
-    assert.deepEqual({...again,ref:''},{id:links.laterCard,lane:'active',ref:'',count:1,untouched:true});
+    assert.deepEqual({...again,ref:''},{id:links.laterCard,lane:'active',ref:'',count:1});
     await cancel();
     await page.evaluate(()=>{location.hash='#/calendar/day';});
     await page.locator('.ac').waitFor();

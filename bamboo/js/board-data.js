@@ -142,7 +142,7 @@ function move(card,lane){
   } else if (card.source==='event'){
     const e={...C.getEvent(card.ref),on:card.on};
     if (!!C.done(e)!==(lane==='done') && C.toggle(e) === false){
-      B.toast('Тренировку можно отметить в день плана');
+      B.toast('Это дело недоступно для отметки');
       return;
     }
     if (!!C.done(e)!==(lane==='done')){

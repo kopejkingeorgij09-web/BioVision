@@ -2,7 +2,7 @@
   "id": "/BioVision/bamboo/",
   "name": "Зов леса",
   "short_name": "Зов леса",
-  "description": "План дня, заметки, календарь и тренировки.",
+  "description": "План дня, заметки, календарь и доска дел.",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",

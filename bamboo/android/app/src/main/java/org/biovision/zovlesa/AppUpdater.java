@@ -39,7 +39,7 @@ final class AppUpdater {
   if(!Arrays.equals(n,o))throw new Exception("Подпись обновления не совпала");
  }
  void install(){if(busy||release==null)return;
-  if(!activity.getPackageManager().canRequestPackageInstalls()) {message="Разреши установку обновлений для Зова леса и нажми ещё раз";publish();activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));return;}
+  if(!activity.getPackageManager().canRequestPackageInstalls()) {message=activity.getString(R.string.update_install_permission);publish();activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));return;}
   busy=true;status="busy";message="Скачиваю и проверяю обновление…";publish();JSONObject selected=release;
   new Thread(()->{try{
    File apk=new File(activity.getCacheDir(),"zov-update.apk");HttpURLConnection c=connection(selected.getString("url"));long count=0,max=40000000;

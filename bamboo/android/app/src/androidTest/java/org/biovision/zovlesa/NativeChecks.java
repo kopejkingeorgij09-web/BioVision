@@ -350,7 +350,7 @@ public final class NativeChecks extends Instrumentation {
                     "Retired widget still offered on the home screen");
                 AtomicReference<View> retiredView=new AtomicReference<>();
                 runOnMainSync(()->retiredView.set(provider.views(c).apply(c,null)));
-                check(visibleText(retiredView.get()).trim().equals("Открыть Зов леса"),"Retired widget still shows tracker data");
+                check(visibleText(retiredView.get()).trim().equals("Открыть «не хуйня»"),"Retired widget still shows tracker data");
                 js("location.hash='#/notes';B.render(true);true");
                 runOnMainSync(()->retiredView.get().performClick());
                 for(int i=0;i<30 && !"true".equals(js("location.hash==='#/"+provider.destination()+"'"));i++)Thread.sleep(100);

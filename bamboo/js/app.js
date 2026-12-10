@@ -172,7 +172,7 @@ B.views.settings = {
   render(){
     const me = window.BVAUTH && BVAUTH.me;
     return `<div class="page settings-page">
-      <header class="page-h"><div><div class="eyebrow">Настройки</div><h1>Зов леса</h1></div><button type="button" class="btn ghost" data-act="settingsKeys">${icon('key')} Горячие клавиши</button></header>
+      <header class="page-h"><div><div class="eyebrow">Настройки</div><h1>не хуйня</h1></div><button type="button" class="btn ghost" data-act="settingsKeys">${icon('key')} Горячие клавиши</button></header>
       <div class="cols">
         <div class="col">
           <section class="card">
@@ -195,7 +195,7 @@ B.views.settings = {
           </section>
           <section class="card">
             <h2>${icon('leaf')}На телефон</h2>
-            <p class="muted">Открой сайт в Safari или Chrome и выбери «На экран Домой» (iPhone) или «Установить приложение» (Android). Зов леса откроется как отдельное приложение.</p>
+            <p class="muted">Открой сайт в Safari или Chrome и выбери «На экран Домой» (iPhone) или «Установить приложение» (Android). «не хуйня» откроется как отдельное приложение.</p>
           </section>
         </div>
       </div>

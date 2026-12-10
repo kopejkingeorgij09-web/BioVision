@@ -102,7 +102,7 @@ final class ReminderScheduler {
 
     static void createChannel(Context c) {
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Напоминания", NotificationManager.IMPORTANCE_HIGH);
-        channel.setDescription("Задачи и события «Зова леса»");
+        channel.setDescription(c.getString(R.string.reminder_channel_description));
         channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         NotificationManager manager = c.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(channel);
@@ -251,7 +251,7 @@ final class ReminderScheduler {
     static void showTest(Context c) {
         if (!enabled(c)) return;
         JSONObject item = new JSONObject();
-        try { item.put("kind", "test").put("title", "Зов леса"); }
+        try { item.put("kind", "test").put("title", c.getString(R.string.app_name)); }
         catch (JSONException ignored) { }
         post(c, item, "test");
     }

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">не хуйня</string>
+    <string name="reminder_channel_description">Задачи и события приложения «не хуйня»</string>
+    <string name="update_install_permission">Разреши установку обновлений для приложения «не хуйня» и нажми ещё раз</string>
+</resources>

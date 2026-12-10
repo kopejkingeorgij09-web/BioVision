@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 let releaseRoot = "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/"
 let bundleID = "org.biovision.zovlesa.mac"
+let appName = "не хуйня"
 
 private let pdfHeader = Data("%PDF-".utf8)
 
@@ -140,17 +141,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         workspaceEvents.addObserver(self, selector:#selector(clockDidWake(_:)), name:NSWorkspace.didWakeNotification, object:nil)
         window = NSWindow(contentRect: NSRect(x:0,y:0,width:1180,height:820), styleMask:[.titled,.closable,.miniaturizable,.resizable], backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false
-        window.title = "Зов леса"; window.minSize = NSSize(width:420,height:600); window.contentView = web; window.center(); window.makeKeyAndOrderFront(nil)
-        let menu=NSMenu(),app=NSMenu(),item=NSMenuItem();item.submenu=app;menu.addItem(item)
+        window.title = appName; window.minSize = NSSize(width:420,height:600); window.contentView = web; window.center(); window.makeKeyAndOrderFront(nil)
+        let menu=NSMenu(),app=NSMenu(title:appName),item=NSMenuItem(title:appName,action:nil,keyEquivalent:"");item.submenu=app;menu.addItem(item)
         app.addItem(withTitle:"Настройки…",action:#selector(settings),keyEquivalent:",").target=self
         app.addItem(withTitle:"Проверить обновления…",action:#selector(checkUpdate),keyEquivalent:"").target=self
-        app.addItem(.separator());app.addItem(withTitle:"Завершить Зов леса",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        app.addItem(.separator());app.addItem(withTitle:"Завершить \(appName)",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let edit=NSMenu(title:"Правка"),editItem=NSMenuItem(title:"Правка",action:nil,keyEquivalent:"");editItem.submenu=edit;menu.addItem(editItem)
         edit.addItem(withTitle:"Отменить",action:#selector(editHistory(_:)),keyEquivalent:"z").target=self
         let redo=edit.addItem(withTitle:"Повторить",action:#selector(editHistory(_:)),keyEquivalent:"z")
         redo.keyEquivalentModifierMask=[.command,.shift]; redo.target=self
         for (title,action,key) in [("Вырезать","cut:","x"),("Копировать","copy:","c"),("Вставить","paste:","v"),("Выбрать всё","selectAll:","a")] { edit.addItem(withTitle:title,action:Selector(action),keyEquivalent:key) }
-        NSApp.applicationIconImage=NSImage(contentsOf:Bundle.main.resourceURL!.appendingPathComponent("Web/bamboo/icons/icon-512.png"));NSApp.mainMenu=menu;NSApp.activate(ignoringOtherApps:true)
+        NSApp.mainMenu=menu;NSApp.activate(ignoringOtherApps:true)
+        if selfTest {
+            guard Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String == appName,
+                  window.title == appName,
+                  NSApp.mainMenu?.items.first?.submenu?.items.last?.title == "Завершить \(appName)" else {
+                fputs("FAIL: bundle, window or menu name\n",stderr)
+                exit(1)
+            }
+            print("PASS: bundle, window and menu name")
+        }
         server=LocalWebServer(root:Bundle.main.resourceURL!.appendingPathComponent("Web"), port: selfTest ? 0 : 49191)
         do {
             try server.start { [weak self] result in
@@ -204,6 +214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         web.evaluateJavaScript("!!window.B?.alberts?.book && !!B.get('h_read') && !!B.views.today"){value,error in
             if value as? Bool != true {if self.attempts<80{DispatchQueue.main.asyncAfter(deadline:.now()+0.25){self.testUI()}}else{fputs("FAIL: bundled Mac UI did not load\n",stderr);exit(1)};return}
             let check = self.selfTestUIHelpers + "\n" + #"""
+              // A background WKWebView can suspend animation frames, which normally deliver this event.
+              B.emit('change');
               B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));
               await openRoute('#/tasks/alberts');
               const history = B.alberts.pagesOn(B.today())===18 && B.habitDone(B.get('h_read'),B.today())
@@ -568,7 +580,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let archive=dir.appendingPathComponent("update.zip");try bytes.write(to:archive)
         try run("/usr/bin/ditto",["-x","-k",archive.path,dir.path])
-        let fresh=dir.appendingPathComponent("Зов леса.app")
+        let packages = [appName + ".app", "Зов леса.app"]
+            .map { dir.appendingPathComponent($0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard packages.count == 1, let fresh = packages.first else { throw NSError(domain:"Package",code:1) }
         guard let bundle=Bundle(url:fresh),bundle.bundleIdentifier==bundleID,Int(bundle.infoDictionary?["CFBundleVersion"] as? String ?? "0")==build else{throw NSError(domain:"Package",code:1)}
         try run("/usr/bin/codesign",["--verify","--deep","--strict",fresh.path]);return fresh
     }

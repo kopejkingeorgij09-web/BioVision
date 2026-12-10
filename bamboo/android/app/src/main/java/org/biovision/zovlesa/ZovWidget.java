@@ -162,7 +162,7 @@ public class ZovWidget extends AppWidgetProvider {
         long updated=prefs(c).getLong("updated",0);
         v.setViewVisibility(R.id.widget_rows,shown==0?View.GONE:View.VISIBLE);
         v.setViewVisibility(R.id.widget_empty,shown==0?View.VISIBLE:View.GONE);
-        v.setTextViewText(R.id.widget_empty,updated==0?"Открой Зов леса,\nчтобы загрузить календарь и дела":!rows.isEmpty()?"Открой список или увеличь виджет":agenda?"Ближайшие дни свободны":"На сегодня всё свободно");
+        v.setTextViewText(R.id.widget_empty,updated==0?c.getString(R.string.widget_load_app):!rows.isEmpty()?"Открой список или увеличь виджет":agenda?"Ближайшие дни свободны":"На сегодня всё свободно");
         String footer=rows.size()>shown?"Ещё "+(rows.size()-shown)+" · ":"";
         footer+=agenda?"Открыть календарь":"Все дела";
         if(shortHeader && rows.size()>shown){

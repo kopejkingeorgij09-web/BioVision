@@ -71,11 +71,13 @@ public final class NativeChecks extends Instrumentation {
                 +"const cell=B.$('[data-all=\"'+day+'\"]');"
                 + "if(!cell.querySelector('.ac-all-new'))B.$('.ac-axis-label').click();"
                 +"B.$('[data-all=\"'+day+'\"] .ac-all-new').click();"
-                +"B.$('.ac-create-menu [data-kind=task]').click();"
-                +"const form=B.$('#acEditor');form.elements.title.value=title;form.querySelector('details.entry-extra').open=true;"
+                +"const form=B.$('#acEditor');"
+                +"const taskType=form?.querySelector('[data-act=acType][data-v=task]');"
+                +"if(!taskType)return 'All-day button did not open the touch editor';"
+                +"taskType.click();form.elements.title.value=title;form.querySelector('details.entry-extra').open=true;"
                 +"form.elements.absoluteReminder.value=day+'T09:00';form.requestSubmit();"
-                +"const task=B.tasks().find(t=>t.title===title);return [task.id,day,task.due,task.time];})()");
-        check(created != null && created.startsWith("["), "All-day menu did not create a reminder");
+                +"const task=B.tasks().find(t=>t.title===title);return task?[task.id,day,task.due,task.time]:form.querySelector('.ac-error').textContent;})()");
+        check(created != null && created.startsWith("["), "All-day editor did not create a reminder: " + created);
         JSONArray result = new JSONArray(created);
         String id = result.getString(0), day = result.getString(1);
         String task = "B.get('t_'+" + JSONObject.quote(id) + ")";

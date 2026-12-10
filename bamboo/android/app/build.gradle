@@ -39,7 +39,8 @@ def web = layout.buildDirectory.dir('generated/zovAssets/www')
 tasks.register('bundleZovWeb', Sync) {
     into(web)
     from(bamboo) {
-        include 'style.css', 'calendar.css', 'board.css', 'focus.css', 'grove.css', 'notes-library.css', 'notes-map.css', 'focus/**', 'js/**', 'icons/**', 'manifest.webmanifest'
+        include 'style.css', 'calendar.css', 'board.css', 'notes-library.css', 'notes-map.css', 'js/**', 'icons/**', 'manifest.webmanifest'
+        exclude 'js/sport.js', 'js/shad-stage.js'
         into 'bamboo'
     }
     from(new File(bamboo, 'index.html')) {
@@ -49,7 +50,6 @@ tasks.register('bundleZovWeb', Sync) {
     }
     from(rootProject.file('web')) { include 'android-download.js', 'android-reminders.js', 'widget-data.js', 'app-updates.js'; into 'bamboo' }
     from(new File(repo, 'bioviz/x/cloud.js')) { into 'bioviz/x' }
-    from(new File(repo, 'shad/plan.json')) { into 'shad' }
 }
 tasks.named('preBuild') { dependsOn 'bundleZovWeb' }
 

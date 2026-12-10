@@ -46,7 +46,7 @@ const projectOf = e => {
 const savePrefs = () => {
   try { localStorage.setItem(prefsKey, JSON.stringify({mode,side,allExpanded,fullMonth,cardFont,hidden:[...hidden]})); } catch (_) {}
 };
-let shadTrayOpen=false, shadTab='someday', previousUndatedCount=null;
+let undatedTrayOpen=false, previousUndatedCount=null;
 const visible = key => !hidden.has(key);
 const get = id => C.getEvent(id);
 function save(e){
@@ -83,62 +83,34 @@ function taskItem(t,d,ghost=false){
     keepDay:protectedEntry({...t,kind:'task'}),
     end:t.time ? C.at(d,C.minuteOf(start) + Math.max(1,t.est || 30)) : add(d,1)};
 }
-const shadPart = part => part==='web' ? 'Вебинар' : 'ДЗ';
-const shadDuration = part => Math.max(dragStep, snap((B.shad.hours?.[part] || 1) * hour));
-function shadItem(p,part){
-  const web=part==='web', slot=web?p.w:p.h, d=slot.date;
-  const start=slot.from?d+'T'+slot.from:d;
-  const end=slot.from&&slot.to ? (slot.endDate||(slot.to>slot.from?d:add(d,1)))+'T'+slot.to :
-    slot.from?C.at(d,C.minuteOf(start)+shadDuration(part)):add(d,1);
-  return {kind:'shad', id:p.n, part, start, end, on:d, proj:'@shad', title:p.t,
-    course:B.shad.courses[p.c]?.name || p.code || '', done:B.shadStage(p.n)>=(web?2:3)};
-}
-function shadMeta(item){
-  return '<span class="ac-shad-meta">'+esc(shadPart(item.part))+' · '+esc(item.course)+'</span>';
-}
-function shadCard({p,kind}){
-  const item={part:kind,course:B.shad.courses[p.c]?.name || p.code || ''};
-  return `<div class="ac-shad-card" data-k="shad" data-id="${p.n}" data-part="${kind}">
-        <button class="ac-shad-pick" data-act="acShadPick" data-id="${p.n}" data-part="${kind}">
-        ${shadMeta(item)}<strong>${esc(p.t)}</strong></button>
-        <span class="ac-grab" aria-hidden="true" title="Перенести на календарь">⠿</span></div>`;
-}
 function undatedCard(kind,record){
   const category=kind==='task'||C.isTask(record)?'Задача':'Событие';
-  return `<div class="ac-shad-card c-${esc(color(projectOf(record)))}" data-k="${kind}" data-id="${esc(record.id)}">
-    <button class="ac-shad-pick" data-act="acUndatedPick" data-k="${kind}" data-id="${esc(record.id)}" title="Назначить дату">
-      <span class="ac-shad-meta">${category}</span><strong>${esc(record.title)}</strong></button>
+  return `<div class="ac-undated-card c-${esc(color(projectOf(record)))}" data-k="${kind}" data-id="${esc(record.id)}">
+    <button class="ac-undated-open" data-act="acUndatedPick" data-k="${kind}" data-id="${esc(record.id)}" title="Назначить дату">
+      <span class="ac-undated-meta">${category}</span><strong>${esc(record.title)}</strong></button>
     <span class="ac-grab" aria-hidden="true" title="Перенести на календарь">⠿</span></div>`;
 }
-function shadPanel(){
-  const week=B.weekStart(date), showShad=visible('@shad');
-  const pool=showShad?B.shadWeek(week).filter(it=>B.shadStage(it.p.n)<it.need):[];
-  const parked=showShad?B.shadSomeday():[];
+function undatedPanel(){
   const tasks=visible('@tasks')?B.tasks().filter(t=>!t.due&&visible(projectOf(t))):[];
   const events=C.undatedEvents().filter(e=>visible(projectOf(e))&&(!C.isTask(e)||visible('@tasks')));
   const entries=[
     ...tasks.map(t=>({kind:'task',record:t,done:t.done})),
-    ...events.map(e=>({kind:'event',record:e,done:C.isTask(e)&&C.done({...e,on:C.dateOf(e.undatedSlot?.start || '')})})),
-    ...parked.map(it=>({kind:'shad',record:it,done:B.shadStage(it.p.n)>=it.need}))
+    ...events.map(e=>({kind:'event',record:e,done:C.isTask(e)&&C.done({...e,on:C.dateOf(e.undatedSlot?.start || '')})}))
   ];
   const pending=entries.filter(it=>!it.done), count=pending.length;
-  const button=`<button class="btn ghost sm ac-shad-toggle" data-act="acShadToggle" aria-expanded="${shadTrayOpen}"
+  const button=`<button class="btn ghost sm ac-undated-toggle" data-act="acUndatedToggle" aria-expanded="${undatedTrayOpen}"
     title="Когда-нибудь · перетащите сюда запись, чтобы убрать дату">${icon('cal')} Без даты · <span class="ac-undated-count" aria-live="polite">${count}</span></button>`;
-  if(!shadTrayOpen)return {button,tray:''};
-  const weekly=showShad&&shadTab==='week';
-  const card=it=>it.kind==='shad'?shadCard(it.record):undatedCard(it.kind,it.record);
-  const list=weekly?pool.map(shadCard):pending.map(card);
-  const finished=weekly?[]:entries.filter(it=>it.done);
-  return {button,tray:`<section class="ac-shad-tray" aria-label="Дела без даты">
-    <div class="ac-shad-tabs"><button data-act="acShadTab" data-tab="someday" aria-pressed="${!weekly}">Когда-нибудь · ${count}</button>
-      ${showShad?`<button data-act="acShadTab" data-tab="week" aria-pressed="${weekly}">ШАД на неделю · ${pool.length}</button>`:''}
-      ${weekly?`<span>${fmt(week)} – ${fmt(add(week,6))}</span>`:''}</div>
-    <div class="ac-shad-list">${list.join('') || `<span class="muted">${weekly?'На эту неделю нет дел ШАД без даты.':'Отложенных дел нет.'}</span>`}</div>
-    ${finished.length?`<details data-fold="ac-undated-done" class="ac-undated-done"><summary>Выполненные · ${finished.length}</summary><div class="ac-shad-list">${finished.map(card).join('')}</div></details>`:''}
+  if(!undatedTrayOpen)return {button,tray:''};
+  const card=it=>undatedCard(it.kind,it.record);
+  const list=pending.map(card);
+  const finished=entries.filter(it=>it.done);
+  return {button,tray:`<section class="ac-undated-tray" aria-label="Дела без даты">
+    <h2 class="ac-undated-title">Когда-нибудь</h2>
+    <div class="ac-undated-list">${list.join('') || '<span class="muted">Отложенных дел нет.</span>'}</div>
+    ${finished.length?`<details data-fold="ac-undated-done" class="ac-undated-done"><summary>Выполненные · ${finished.length}</summary><div class="ac-undated-list">${finished.map(card).join('')}</div></details>`:''}
   </section>`};
 }
-B.acts.acShadToggle=()=>{shadTrayOpen=!shadTrayOpen;if(shadTrayOpen)shadTab='someday';B.render(true);};
-B.acts.acShadTab=el=>{shadTab=el.dataset.tab;B.render(true);};
+B.acts.acUndatedToggle=()=>{undatedTrayOpen=!undatedTrayOpen;B.render(true);};
 
 function eventItem(e){
   const calendarTask=C.isTask(e);
@@ -177,15 +149,8 @@ function itemsBetween(from,to,{includeHidden=false}={}){
       if (d>=from) items.push(taskItem(t,d,true));
     }
   });
-  if (shown('@shad')) for (const p of B.shad.plan){
-    for(const [part,slot,placed] of [['web',p.w,p.wp],['hw',p.h,p.hp]]){
-      if(!placed||!C.validDate(slot?.date))continue;
-      const item=shadItem(p,part);
-      if(inView(item))items.push(item);
-    }
-  }
   if (shown('@phagi')) for (let d=from; d<=to; d=add(d,1)){
-    for (const it of B.phxOn(d).filter(x=>!x.shad||x.fix)){
+    for (const it of B.phxOn(d)){
       items.push({kind:'phagi',id:it.id,title:it.t,start:d,end:add(d,1),on:d,proj:'@phagi',done:it.done});
     }
   }
@@ -203,27 +168,21 @@ function eachDay(items,from,to){
   }
   return index;
 }
-const color = proj => proj === '@shad' ? 'blue' : proj === '@phagi' ? 'violet' : B.proj(proj)?.color || 'ink';
+const color = proj => proj === '@phagi' ? 'violet' : B.proj(proj)?.color || 'ink';
 const phagiHref = id => B.phagiTask ? B.phagiTask(id,date) : B.PHAGI;
 function calendarCheck(e, compact=false){
   const action=e.kind==='task' ? 'toggleTask' : 'acToggleTask';
   return `<button type="button" class="ac-check habit-mark${compact?'':' ac-chip-check'}" data-act="${action}" data-id="${esc(e.id)}" data-on="${esc(e.on)}"
     aria-label="${esc((e.done ? 'Снять отметку · ' : 'Выполнить · ') + e.title)}" aria-pressed="${!!e.done}">${icon('check')}</button>`;
 }
-B.acts.acToggleTask=async el=>{
+B.acts.acToggleTask=el=>{
   const {id,on}=el.dataset, event=get(id);
   if(!event || !C.isTask(event) || !C.validDate(on)) return;
   const item=C.occurrences(event,on,on).find(e=>e.on===on);
-  if(!item) return;
-  const workout=C.workout(item);
-  if(workout && B.workoutText(workout)){
-    if(!await B.confirm('Снять отметку тренировки и удалить её заметку?', 'Снять отметку',true)) return;
-    if(C.workout(item)!==workout) return;
-  }
-  if (C.toggle(item) === false) B.toast('Тренировку можно отметить в день плана');
+  if(item) C.toggle(item);
 };
 function itemAttrs(e){
-  return `data-k="${e.kind}" data-id="${esc(e.id)}" data-on="${esc(e.on)}" data-start="${e.start}" data-end="${e.end}" data-part="${esc(e.part || '')}"`;
+  return `data-k="${e.kind}" data-id="${esc(e.id)}" data-on="${esc(e.on)}" data-start="${e.start}" data-end="${e.end}"`;
 }
 function actionButton(e){
   if(!hasItemMenu(e))return '';
@@ -246,8 +205,8 @@ function chip(e,style='',segment=null,monthDay=''){
   }
   const tooltip = when ? title+' · '+when : title;
   const task = e.kind==='task' && !e.ghost;
-  const movable=task||e.kind==='event'||e.kind==='shad';
-  const contents = `${monthDay?`<small class="ac-month-time">${when}</small>`: ''}<span class="ac-title">${title}${e.repeat ? '<span aria-label="Повторяется"> ↻</span>' : ''}</span>${e.kind==='shad'?shadMeta(e):''}${timed ? `<small>${interval}${e.location ? ' · '+esc(e.location) : ''}</small>` : ''}`;
+  const movable=task||e.kind==='event';
+  const contents = `${monthDay?`<small class="ac-month-time">${when}</small>`: ''}<span class="ac-title">${title}${e.repeat ? '<span aria-label="Повторяется"> ↻</span>' : ''}</span>${timed ? `<small>${interval}${e.location ? ' · '+esc(e.location) : ''}</small>` : ''}`;
   return `<div class="ac-item c-${esc(color(e.proj))}${timed?' timed':''}${e.done?' done':''}${e.ghost?' ghost':''}" ${attrs} ${style? `style="${style}"` : ''}>
     ${e.calendarTask || task ? calendarCheck(e) : ''}
     ${e.kind==='phagi' ? `<a class="ac-open" href="${esc(phagiHref(e.id))}" title="${tooltip}">${contents}</a>` :
@@ -273,7 +232,7 @@ function monthGrid(d,counts,mini=false){
     }).join('')}</div></div>`;
 }
 function sidebar(counts){
-  const filters = [...projects(),{id:'@tasks',name:'Задачи'},{id:'@shad',name:'ШАД'},{id:'@phagi',name:'Фаги'}];
+  const filters = [...projects(),{id:'@tasks',name:'Задачи'},{id:'@phagi',name:'Фаги'}];
   return `<aside class="ac-side" aria-label="Список календарей">
     <div class="ac-mini-title"><b>${monthTitle(date)}</b>
       <button class="icon-btn" data-act="acMiniMove" data-n="-1" aria-label="Предыдущий месяц">${icon('left')}</button>
@@ -332,19 +291,13 @@ function timeGrid(ds,byDay){
     </div></div>`;
 }
 function monthView(ds,byDay){
-  const weekPlans=fullMonth && visible('@shad');
-  const headings=weekPlans?[...labels,'На неделю']:labels;
-  return `<div class="ac-month${fullMonth?' full':''}${weekPlans?' with-week-plans':''}"><div class="ac-month-labels">${headings.map(l=>`<span>${l}</span>`).join('')}</div><div class="ac-month-days">
-    ${ds.map((d,i)=>{ const list=byDay.get(d)||[];
-      const ws=ds[i-i%7];
-      const pool=weekPlans && i%7===6 ? `<section class="ac-week-plan" data-week="${ws}" aria-label="Планы на неделю с ${fmt(ws)}">
-        <span class="ac-week-dates">${weekTitle(ws)}</span>${B.shadWeek(ws).map(shadCard).join('')}
-      </section>` : '';
+  return `<div class="ac-month${fullMonth?' full':''}"><div class="ac-month-labels">${labels.map(l=>`<span>${l}</span>`).join('')}</div><div class="ac-month-days">
+    ${ds.map(d=>{ const list=byDay.get(d)||[];
       return `<section class="ac-month-day ${d.slice(0,7)!==date.slice(0,7)?'other':''}" data-all="${d}">
         <button data-act="acDay" data-d="${d}" class="${d===today()?'now ':''}${d===date?'selected':''}" ${d===date?'aria-current="date"':''} aria-label="${esc(fmt(d))}">${+d.slice(8)}</button>
         ${(fullMonth?list:list.slice(0,3)).map(e=>chip(e,'',null,fullMonth?d:'')).join('')}
         ${!fullMonth&&list.length>3?`<button class="ac-more" data-act="acDay" data-d="${d}">Ещё ${list.length-3}</button>`:''}
-      </section>${pool}`;
+      </section>`;
     }).join('')}</div></div>`;
 }
 function yearView(byDay){
@@ -378,7 +331,7 @@ function render(arg){
   }
   if(!androidDay())dayFullscreen=false;
   const [from,to]=ranges(), byDay=eachDay(itemsBetween(from,to),from,to), ds=days(from,diff(from,to)+1);
-  const panel=dayFullscreen?{button:'',tray:''}:shadPanel();
+  const panel=dayFullscreen?{button:'',tray:''}:undatedPanel();
   const menuLabel = B.plWide ? 'Показать боковое меню' : 'Скрыть боковое меню';
   const title = mode==='year' ? date.slice(0,4)+' г.' : mode==='day' ? fmt(date)+' '+date.slice(0,4)+' г.' : mode==='week' ? weekTitle(weekFrom||B.weekStart(date)) : monthTitle(date)+' г.';
   const showSide = side && !dayFullscreen;
@@ -523,7 +476,7 @@ function anchorEditor(selector){
   const sheet=B.$('#sheet'), scrim=B.$('#scrim');
   const form=sheet.querySelector('form');
   if(!form || !B.$(selector))return;
-  const formSelector=form.id?'#'+CSS.escape(form.id):'.ac-shad-editor';
+  const formSelector='#'+CSS.escape(form.id);
   const margin=12, gap=12;
   let selected;
   function clear(){
@@ -795,9 +748,8 @@ function draftFrom(form,ctx){
   const repeat=freq?{freq,every:Number(f.every.value)||1,until,count:f.repeatEnd.value==='count'?Number(f.count.value)||1:0,
     days:weekDays,monthDays,pos:weekdays?Number(f.position.value):0,
     month:freq==='yearly'&&monthDays.length+weekDays.length ? Number(start.slice(5,7)) : 0}:null;
-  const activity = ctx.e.activity === 'gym' || C.isGym(ctx.e) || C.isGym(draft) ? 'gym' : '';
-  const type = ctx.type || ctx.e.type || (activity ? 'task' : 'event');
-  return {...draft,type,activity,...(ctx.e.sportPlan === true ? {sportPlan:true} : {}),habitId:ctx.e.habitId||'',
+  const type = ctx.type || ctx.e.type || 'event';
+  return {...draft,type,habitId:ctx.e.habitId||'',
     repeat:ctx.original&&!ctx.repeatEdited?ctx.e.repeat||null:repeat,location:f.place.value.trim(),url:f.url.value.trim(),
     alerts:B.eventAlerts.read(f.androidAlert,ctx.e)};
 }
@@ -1069,89 +1021,28 @@ function createMenu(draft,anchor,point,includeReminder=false){
 B.acts.acAdd=el=>createMenu(newTimed(date),el?.getBoundingClientRect?el:B.$('.ac-add'),null,true);
 B.acts.acNewDay=el=>createMenu(newAll(el.dataset.d),el,null,true);
 function fromNode(el){
-  const {k,id,on,start,end,part}=el.dataset;
-  return {kind:k,id,on,start,end,part};
+  const {k,id,on,start,end}=el.dataset;
+  return {kind:k,id,on,start,end};
 }
 B.acts.acOpen=el=>{
   const x=fromNode(el);
   const dayCell=el.closest?.('[data-col],[data-all]');
   const daySelector=dayCell?.dataset.col ? `[data-col="${dayCell.dataset.col}"] ` :
     dayCell?.dataset.all ? `[data-all="${dayCell.dataset.all}"] ` : '';
-  const anchor=`.ac ${daySelector}.ac-item[data-k="${CSS.escape(x.kind)}"][data-id="${CSS.escape(x.id)}"][data-on="${CSS.escape(x.on)}"][data-part="${CSS.escape(x.part || '')}"]`;
+  const anchor=`.ac ${daySelector}.ac-item[data-k="${CSS.escape(x.kind)}"][data-id="${CSS.escape(x.id)}"][data-on="${CSS.escape(x.on)}"]`;
   if(x.kind==='task') openPlannerTask(x.id,x.on);
-  else if(x.kind==='shad') shadEditor(x.id,x.part);
   else {
     const e=get(x.id);
     if(e)editor({...e,start:x.start,end:x.end,on:x.on},e);
   }
   if(B.$(anchor)){if(editContext)editContext.returnSelector=anchor+' .ac-open';anchorEditor(anchor);}
 };
-B.acts.acShadPick=el=>{
-  const week=el.closest?.('.ac-week-plan')?.dataset.week;
-  shadEditor(el.dataset.id,el.dataset.part,week);
-  if(week)anchorEditor(`.ac-week-plan[data-week="${week}"] .ac-shad-card[data-id="${el.dataset.id}"][data-part="${el.dataset.part}"]`);
-};
-function shadEditor(id,part,week){
-  const p=B.shad.plan.find(p=>p.n===Number(id)), web=part==='web';
-  if(!p || !(web?p.w:p.h))return;
-  const initialSlot=JSON.stringify(p[web?'w':'h']);
-  const item=shadItem(p,part), placed=web?p.wp:p.hp;
-  const timed=placed && item.start.length>10;
-  const duration=timed?C.span(item.start,item.end):shadDuration(part);
-  const day=placed?item.on:(week && B.weekStart(date)!==week?week:date), note=B.shad.marks[p.n]?.note;
-  const material=web?(p.lessonId?'https://lms.profimatika.ru/school/lesson/'+encodeURIComponent(p.lessonId):B.shad.lms):
-    B.phagiLink({shadHw:p.n,backDay:day});
-  const form=B.entryEditor({
-    id:'acShadEditor',classes:'ac-editor ac-shad-editor',heading:shadPart(part)+' ШАД',title:p.t,titleAttrs:'readonly',
-    fixedProject:'ШАД · '+(item.course||p.code||''), notes:note||'',noteAttrs:'readonly',
-    schedule:`      <label class="field">Дата<input type="date" name="day" min="1900-01-01" max="2199-12-31" value="${day}" required></label>
-      <label class="field">Начало<input type="time" name="time" value="${timed?item.start.slice(11):''}"><small>Пусто — весь день</small></label>
-      <label class="field">Длительность, мин<input type="number" name="duration" min="1" step="1" required value="${duration}" ${timed?'':'disabled'}></label>`,
-    details:`    <div class="ac-shad-links">
-      ${item.done?`<span class="muted">${web?'Вебинар просмотрен':'ДЗ сдано'}</span>`:`<button type="button" class="btn ghost sm" data-complete>${web?'Отметить просмотр':'Отметить сдачу'}</button>`}
-      ${material?`<a class="btn ghost sm" href="${esc(material)}" target="_blank" rel="noopener">${web?'Открыть урок':'Открыть ДЗ'} ↗</a>`:''}
-      <button type="button" class="btn ghost sm" data-act="shadOpen" data-n="${p.n}">Карточка темы ↗</button>
-    </div>`,
-    actions:`<div class="row">
-      ${!(web?p.w:p.h).someday?'<button class="btn ghost sm" type="button" data-dest="someday">Когда-нибудь</button>':''}
-      <button class="btn ghost sm" type="button" data-dest="week">На следующую неделю</button></div>`
-  });
-  const f=form.elements;
-  function updateDuration(){
-    f.duration.disabled=!f.time.value;
-    if(C.validDate(f.day.value))f.duration.max=C.span(f.day.value+'T'+(f.time.value||'00:00'),'2199-12-31T23:59');
-  }
-  f.time.oninput=f.day.oninput=updateDuration;
-  updateDuration();
-  form.onsubmit=ev=>{
-    ev.preventDefault();
-    const d=f.day.value, time=f.time.value, mins=Number(f.duration.value);
-    if(!C.validDate(d)|| (time && (!Number.isInteger(mins)||mins<=0)))return;
-    const start=time?d+'T'+time:d;
-    const end=time?C.at(d,C.minuteOf(start)+mins):add(d,1);
-    if(time && !C.validDate(C.dateOf(end)))return B.toast('Выбери более раннее окончание');
-    if(JSON.stringify(B.shad.plan.find(row=>row.n===p.n)?.[web?'w':'h'])!==initialSlot)return B.toast('Расписание уже изменилось. Открой запись заново.');
-    B.calendarMoveShad(p.n,part,start,end);B.closeSheet();B.render(true);
-  };
-  form.querySelectorAll('[data-dest]').forEach(btn=>btn.onclick=()=>{
-    const week=btn.dataset.dest==='week'?add(B.weekStart(C.validDate(f.day.value)?f.day.value:day),7):'';
-    if(week&&!C.validDate(week))return B.toast('Следующая неделя за пределами календаря');
-    B.shadPark(p.n,part,week);B.closeSheet();
-    B.toast(week?'ШАД · на неделю с '+fmt(week):'ШАД · в «Когда-нибудь»');
-  });
-  const complete=form.querySelector('[data-complete]');
-  if(complete)complete.onclick=()=>{
-    const stage=web?2:3;
-    if(B.shadStage(p.n)<stage)B.setShadStage(p.n,stage);
-    B.closeSheet();
-  };
-}
 B.acts.acDuplicate=()=>{
   const ctx=editContext; if(!ctx) return;
   const e=ctx.e;
   const {subs,pri,color,big,dl}=ctx.details;
   const taskDetails={subs:(subs||[]).map(s=>({id:B.uid(),t:s.t,done:false})),pri,color,big,dl};
-  editor({...newDraft(e.start,e.end),title:e.title,proj:e.proj,type:e.type,activity:e.activity,habitId:e.habitId,notes:e.notes,
+  editor({...newDraft(e.start,e.end),title:e.title,proj:e.proj,type:e.type,habitId:e.habitId,notes:e.notes,
     location:e.location,url:e.url,alerts:e.alerts,attachments:e.attachments,repeat:e.repeat,taskDetails,duplicatePlanner:!!ctx.planner});
 };
 function deleteEvent(master,on,scope){
@@ -1194,19 +1085,18 @@ function expandDayHeader(){
   }
 }
 function protectedEntry(e){
-  return e.proj==='shad'||!!e.habitId||
-    ((e.kind==='task'||C.isTask(e))&&(e.activity==='gym'||C.isGym(e)));
+  return !!e.habitId;
 }
 function itemAction(e){
   if(!hasItemMenu(e))return '';
-  if(e.kind==='shad'||e.keepDay) return e.start.length>10?'untimed':'';
+  if(e.keepDay) return e.start.length>10?'untimed':'';
   return 'delete';
 }
-function hasItemMenu(e){ return !e.ghost&&['task','event','shad'].includes(e.kind); }
+function hasItemMenu(e){ return !e.ghost&&['task','event'].includes(e.kind); }
 function unscheduledTask(t){
   return {record:t,view:{kind:'task',id:t.id,title:t.title,start:'',end:'',on:'',done:t.done}};
 }
-function resolveItem({kind,id,on,start,end,part,ghost}){
+function resolveItem({kind,id,on,start,end,ghost}){
   if(ghost)return null;
   if(kind==='task' && !on && !start && !end){
     const t=B.task(id);
@@ -1217,10 +1107,6 @@ function resolveItem({kind,id,on,start,end,part,ghost}){
   if(kind==='task'){
     record=B.task(id);
     if(record&&!record.deleted&&record.due===on) view=taskItem(record,on);
-  }else if(kind==='shad'&&(part==='web'||part==='hw')){
-    record=B.shad.plan.find(p=>p.n===Number(id));
-    const placed=part==='web'?record?.wp:record?.hp;
-    if(placed) view=shadItem(record,part);
   }else if(kind==='event'){
     record=get(id);
     const found=record&&C.occurrences(record,on,on).find(e=>e.on===on);
@@ -1230,8 +1116,7 @@ function resolveItem({kind,id,on,start,end,part,ghost}){
 }
 function moveItem(current,start,end){
   const {view,record}=current;
-  if(view.kind==='shad') B.calendarMoveShad(Number(view.id),view.part,start,end,{toast:false});
-  else if(view.kind==='task') B.calendarMoveTask(view.id,start,end);
+  if(view.kind==='task') B.calendarMoveTask(view.id,start,end);
   else {
     const estimate=view.calendarTask&&view.start.length===16&&start.length===10
       ? {planMinutes:C.span(view.start,view.end)} : {};
@@ -1244,7 +1129,6 @@ function parkItem(item){
   const {view,record}=current;
   B.historyToast('Перенесено в «Когда-нибудь»',()=>{
     if(view.kind==='task') B.rescheduleTask(view.id,'');
-    else if(view.kind==='shad') B.shadPark(Number(view.id),view.part);
     else {
       // A parked exception keeps its attachments, completion and original interval for rescheduling.
       const slot={start:view.start,end:view.end};
@@ -1252,7 +1136,7 @@ function parkItem(item){
       save({...single,undatedSlot:slot,start:'',end:''});
     }
     const badge=B.$?.('.ac-undated-count');
-    previousUndatedCount=badge?Number(badge.textContent):null;shadTab='someday';
+    previousUndatedCount=badge?Number(badge.textContent):null;
   });
 }
 B.acts.acPark=el=>{const item=fromNode(el);B.closeSheet();parkItem(item);};
@@ -1304,7 +1188,7 @@ function boardCard(view){
     return B.boardData.get(B.boardData.eventId(view,view.on));
   }
   if(view.on!==day)return null;
-  return B.boardData.get(view.kind==='shad'?'shad:'+view.part+':'+view.id:'task:'+view.id);
+  return B.boardData.get('task:'+view.id);
 }
 function copyToBoard(item, destination){
   const linked=boardCard(resolveItem(item)?.view);
@@ -1359,12 +1243,6 @@ function deleteKeyItem(row){
     else B.historyToast('Задача удалена', () => B.removeCalendarTask(record));
     return;
   }
-  if (row.dataset.shn){
-    const record = B.shad.plan.find(p => p.n === Number(row.dataset.shn));
-    const part = row.dataset.kind;
-    if (record && (part === 'web' ? record.wp : record.hp)) runItemAction({record,view:shadItem(record,part)});
-    return;
-  }
   const node = row.matches('.ac-item') ? row : row.querySelector('[data-act="acOpen"]');
   const current = node && resolveItem(fromNode(node));
   if (current) runItemAction(current);
@@ -1376,18 +1254,9 @@ function searchResults(query){
   const match=e=>[e.title,e.location,e.notes].some(v=>String(v||'').toLocaleLowerCase('ru').includes(q));
   const events=C.events().concat(C.undatedEvents()).filter(match).map(e=>({...e,kind:'event',on:C.dateOf(e.start)}));
   const tasks=B.tasks().filter(match).map(t=>({id:t.id,kind:'task',title:t.title,start:t.due||''}));
-  const shad=B.shad.plan.flatMap(p=>['web','hw'].flatMap(part=>{
-    const web=part==='web', slot=web?p.w:p.h;
-    if(!slot)return [];
-    const placed=web?p.wp:p.hp;
-    const context=placed?fmt(slot.date):slot.someday?'Когда-нибудь':'Неделя с '+fmt(web?p.wk:p.hk);
-    const title=shadPart(part)+' · '+p.t, course=B.shad.courses[p.c]?.name || '';
-    if(!match({title,notes:'ШАД '+course+' '+p.code}))return [];
-    return [{kind:'shad',id:p.n,part,title,start:placed?slot.date:'',context:'ШАД · '+context}];
-  }));
-  const list=events.concat(tasks,shad).sort((a,b)=>a.start.localeCompare(b.start));
-  return list.length ? `<div class="ac-results">${list.slice(0,80).map(x=>`<button data-act="acSearchGo" data-k="${x.kind}" data-part="${x.part||''}" data-id="${esc(x.id)}">
-    <b>${esc(x.title)}</b><small>${x.context?esc(x.context):(x.kind==='task'||C.isTask(x)?'Задача':'Событие')+' · '+(x.start?fmt(C.dateOf(x.start))+' '+x.start.slice(0,4):'Без даты')}</small></button>`).join('')}</div>`:
+  const list=events.concat(tasks).sort((a,b)=>a.start.localeCompare(b.start));
+  return list.length ? `<div class="ac-results">${list.slice(0,80).map(x=>`<button data-act="acSearchGo" data-k="${x.kind}" data-id="${esc(x.id)}">
+    <b>${esc(x.title)}</b><small>${(x.kind==='task'||C.isTask(x)?'Задача':'Событие')+' · '+(x.start?fmt(C.dateOf(x.start))+' '+x.start.slice(0,4):'Без даты')}</small></button>`).join('')}</div>`:
     '<p class="muted">Ничего не найдено.</p>';
 }
 B.acts.acSearch=()=>{
@@ -1397,8 +1266,7 @@ B.acts.acSearch=()=>{
   query.addEventListener('input',()=>{results.innerHTML=searchResults(query.value)});
 };
 B.acts.acSearchGo=el=>{
-  const {k,id,part}=el.dataset;
-  if(k==='shad')return shadEditor(id,part);
+  const {k,id}=el.dataset;
   const e=k==='task'?B.task(id):get(id);
   if(!e) return;
   B.closeSheet();
@@ -1495,7 +1363,7 @@ const minuteAt=(col,y,end=false)=>B.clamp(snap((y-col.getBoundingClientRect().to
 function contextAction(ev,keyboard=false){
   const el=ev.target;
   if(!(el instanceof Element) || el.closest('input,textarea,select,[contenteditable=true]'))return;
-  const row=el.closest('.ac-item,.planner-frame .pl-t,.planner-frame .pl-shad');
+  const row=el.closest('.ac-item,.planner-frame .pl-t');
   if(row){
     if(row.classList.contains('ghost'))return;
     const source=row.querySelector('[data-act="acMenu"],[data-act="acOpen"]');
@@ -1503,9 +1371,6 @@ function contextAction(ev,keyboard=false){
     if(!current && row.dataset.tid){
       const t=B.task(row.dataset.tid);
       if(t && !t.deleted)current=t.due?{view:taskItem(t,t.due),record:t}:unscheduledTask(t);
-    }else if(!current && row.dataset.shn){
-      const p=B.shad.plan.find(p=>p.n===Number(row.dataset.shn)), part=row.dataset.kind;
-      if(p && (part==='web'?p.wp:p.hp))current={view:shadItem(p,part),record:p};
     }
     if(!current)return;
     ev.preventDefault();dismissCreate?.();itemMenu(current);
@@ -1531,7 +1396,7 @@ document.addEventListener('keydown',ev=>{
   if(!ev.defaultPrevented && (ev.key==='ContextMenu' || ev.key==='F10'&&ev.shiftKey))contextAction(ev,true);
 });
 function secondaryDrag(e,root){
-  const card=e.target.closest('.ac-item'), button=root.querySelector('.ac-shad-toggle');
+  const card=e.target.closest('.ac-item'), button=root.querySelector('.ac-undated-toggle');
   if(!card || !button || card.classList.contains('ghost'))return;
   const item=fromNode(card), current=resolveItem(item);
   if(!current)return;
@@ -1584,7 +1449,7 @@ function rangePointer(e,root){
   if(e.button!==0||e.target.closest('.ac-check,a')||
     (touch?!e.target.closest('.ac-resize,.ac-grab,.ac-card-menu'):e.target.closest('.ac-card-menu')))return;
   const col=e.target.closest('[data-col]'), all=e.target.closest('[data-all]');
-  const card=e.target.closest('.ac-shad-card');
+  const card=e.target.closest('.ac-undated-card');
   if(!col&&!all&&!card) return;
   const item=card||e.target.closest('.ac-item'), x=item&&fromNode(item);
   if(card){
@@ -1592,12 +1457,12 @@ function rangePointer(e,root){
     if(x.kind==='event' && !slot && !get(x.id)?.unscheduled)return;
     Object.assign(x,slot?C.move(slot,date+slot.start.slice(10)):{start:date,end:add(date,1)});
   }
-  if(x&&(!['event','task','shad'].includes(x.kind)||item.classList.contains('ghost'))) return;
+  if(x&&(!['event','task'].includes(x.kind)||item.classList.contains('ghost'))) return;
   if(!item&&e.target.closest('button')) return;
   const origin=col?.dataset.col||all?.dataset.all||date, start=col?minuteAt(col,e.clientY):null;
   const edge=e.target.dataset.resize, id=e.pointerId, sx=e.clientX,sy=e.clientY;
   let active=false, validDrop=false, target=origin, minute=start, selectedCol=col;
-  const parkButton=x&&!card&&!edge?root.querySelector('.ac-shad-toggle'):null;
+  const parkButton=x&&!card&&!edge?root.querySelector('.ac-undated-toggle'):null;
   let boardTray, boardTarget, parkTarget;
   const preview=document.createElement('span'); preview.className='ac-preview';
   const offset=x ? diff(origin,C.dateOf(x.start)) : 0;
@@ -1618,8 +1483,8 @@ function rangePointer(e,root){
     const d=add(target,offset);
     const dest=minute==null?(root.dataset.calMode==='month'?d+x.start.slice(10):d):
       C.at(d,B.clamp(minute-grab,0,C.DAY-dragStep));
-    if((x.kind==='task'||x.kind==='shad') && x.start.length===10 && dest.length>10){
-      const length=x.kind==='shad'?shadDuration(x.part):Math.max(1,B.task(x.id)?.est||30);
+    if(x.kind==='task' && x.start.length===10 && dest.length>10){
+      const length=Math.max(1,B.task(x.id)?.est||30);
       return {start:dest,end:C.at(d,C.minuteOf(dest)+length)};
     }
     return C.move(x,dest);
@@ -1693,7 +1558,6 @@ function rangePointer(e,root){
     }else if(x.kind==='task'){
       if(!card||!B.task(x.id)?.due)B.calendarMoveTask(x.id,next.start,next.end);
     }
-    else if(x.kind==='shad') B.calendarMoveShad(Number(x.id),x.part,next.start,next.end);
   }
   window.addEventListener('pointermove',update);
   window.addEventListener('pointerup',finish);
@@ -1812,7 +1676,7 @@ function mountWeekPan(root,sc){
       if(!sc.isConnected||dragging)return;
       // Переносим буфер дат за краем экрана, сохраняя дробный сдвиг.
       const nearEdge=(day<7&&first>'1900-01-01')||(diff(next,last)<14&&last<'2199-12-31');
-      if(nearEdge||(side&&next!==renderedFrom)||(visible('@shad')&&B.weekStart(next)!==B.weekStart(renderedFrom))||redrawAfterInteraction){
+      if(nearEdge||(side&&next!==renderedFrom)||redrawAfterInteraction){
         redrawAfterInteraction=false;
         B.render();
       }
@@ -1865,7 +1729,7 @@ function mount(){
   refreshEditorAnchor?.();
   root.addEventListener('pointerdown',e=>rangePointer(e,root));
   root.addEventListener('click',e=>{
-    if(Date.now()-draggedAt<350&&e.target.closest('[data-col],[data-all],.ac-shad-card')){e.stopImmediatePropagation();e.preventDefault();}
+    if(Date.now()-draggedAt<350&&e.target.closest('[data-col],[data-all],.ac-undated-card')){e.stopImmediatePropagation();e.preventDefault();}
   },true);
   root.addEventListener('dblclick',e=>{
     if(e.target.closest('.ac-item,button,a'))return;
@@ -1876,7 +1740,7 @@ function mount(){
 }
 function openReminder(id,on){
   const e=get(id);
-  if(!e) return false;
+  if(!e || e.sportPlan === true) return false;
   if(!C.validDate(on)) on=C.dateOf(e.start);
   const x=C.occurrences(e,on,on).find(item=>item.on===on);
   if(!x) return false;

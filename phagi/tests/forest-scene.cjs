@@ -27,18 +27,6 @@ function visiblePoint(page, id, behind) {
   }, {id, behind});
 }
 
-function recordedSessions() {
-  const docs = {};
-  ['birch', 'pine', 'spruce', 'fir', 'pine', 'birch'].forEach((species, index) => {
-    const id = 'view-' + index;
-    const at = sunny.getTime() - (8 - index) * 86400000;
-    const total = (30 + index * 13) * 60000;
-    docs['focusop_' + id] = {id, parent:index ? 'view-' + (index - 1) : '', at,
-      timer:{id, total, until:at + total, running:true, species, phase:'work'}};
-    docs['focusdepth_' + id] = {value:4};
-  });
-  return docs;
-}
 const studyPlants = [
   {id:'birch', species:'birch', awardPct:65, size:.62, x:3.2, z:-2.7},
   {id:'pine', species:'pine', awardPct:74, size:.76, x:1.75, z:-.45},
@@ -57,9 +45,8 @@ async function setup(browser, width, options = {}) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
-  await page.addInitScript(({docs, fallback}) => {
+  await page.addInitScript(({fallback}) => {
     if (location.hostname !== 'forest-scene.test') return;
-    localStorage.setItem('bamboo-docs', JSON.stringify(docs));
     if (fallback) {
       const native = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function(type, ...arguments_) {
@@ -67,7 +54,7 @@ async function setup(browser, width, options = {}) {
         return native.call(this, type, ...arguments_);
       };
     }
-  }, {docs:recordedSessions(), fallback:!!options.fallback});
+  }, {fallback:!!options.fallback});
   await page.clock.setFixedTime(sunny);
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -77,9 +64,6 @@ async function setup(browser, width, options = {}) {
       '<style>body{margin:12px auto;width:calc(100% - 24px);max-width:1180px;--text:#20291f;--line:#c2cbb8;--card:#f5f7ef;--soft:#ecf0e2;--muted:#415146;--accent:#185c48;font:15px system-ui}*{box-sizing:border-box}[hidden]{display:none!important}dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text)}@media(prefers-color-scheme:dark){body{background:#121c17;--text:#eff4e8;--muted:#a9b5aa;--line:#485347;--card:#243027;--soft:#29372c;--accent:#b4edce}}</style>' +
       '<link rel=stylesheet href="/phagi/forest/forest.css"><main></main>' +
       '<script src="/phagi/forest/vector-trees.js"></script><script src="/phagi/forest/vector-grove.js"></script><script src="/phagi/forest/scene.js"></script>'});
-    if (options.baseline && url.pathname === '/bamboo/js/focus-grove.js') {
-      return route.fulfill({contentType:'application/javascript; charset=utf-8', body:options.baseline});
-    }
     const pathname = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
     return route.fulfill({path:path.join(repo, pathname)}).catch(() => route.abort());
   });
@@ -87,26 +71,6 @@ async function setup(browser, width, options = {}) {
 }
 async function capture(locator, name) {
   return locator.screenshot(artifacts ? {path:path.join(artifacts,name + '.png')} : {});
-}
-async function bamboo(browser, width, baseline) {
-  const {context, page, errors} = await setup(browser,width,{mobile:width < 500,baseline});
-  try {
-    await page.goto(origin + '/bamboo/#/board/focus/studio');
-    const canvas = page.locator('[data-focus-grove] canvas');
-    await canvas.waitFor();
-    assert.equal(await canvas.getAttribute('data-renderer'),'webgl');
-    await page.waitForLoadState('networkidle');
-    await frame(page);
-    const count = await page.evaluate(() => B.focus.planting.model().trees.length);
-    assert.equal(count,6);
-    const result = await capture(canvas, 'zov-lesa-' + width + (baseline ? '-before' : ''));
-    await page.evaluate(() => {location.hash = '#/today';});
-    await canvas.waitFor({state:'detached'});
-    await page.evaluate(() => {location.hash = '#/board/focus/studio';});
-    await canvas.waitFor();
-    assert.deepEqual(errors,[]);
-    return result;
-  } finally {await context.close();}
 }
 async function fixture(page, plants, compact = false, legacyPoints = 0) {
   await page.goto(origin + '/phagi/scene-fixture');
@@ -254,19 +218,15 @@ async function extraFrames(browser) {
 }
 (async () => {
   if (artifacts) await fs.mkdir(artifacts,{recursive:true});
-  const baseline = process.env.FOREST_BASE_RENDERER && await fs.readFile(process.env.FOREST_BASE_RENDERER,'utf8');
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--enable-unsafe-swiftshader']});
   try {
     for (const width of [390,1180]) {
-      const updated = await bamboo(browser,width);
-      if (baseline) assert.ok(updated.equals(await bamboo(browser,width,baseline)),
-        'Bamboo clearing pixels stay unchanged at width ' + width);
       await phagi(browser,width,{mobile:width < 500,legacy:width===1180,theme:width < 500 ? 'dark' : 'light'});
     }
     await phagi(browser,390,{mobile:true,compact:true,fallback:true});
     await phagi(browser,1180,{overlap:true});
     await phagi(browser,1180,{overlap:true,fallback:true,compact:true});
     if (artifacts) await extraFrames(browser);
-    console.log('Passed original Bamboo clearing, stable placement, overlap depth, hover, touch, pinch and drag, SVG with WebGL disabled, catalog and keyboard controls.');
+    console.log('Passed Phagi forest stable placement, overlap depth, hover, touch, pinch and drag, SVG with WebGL disabled, catalog and keyboard controls.');
   } finally {await browser.close();}
 })().catch(err => {console.error(err);process.exitCode=1;});

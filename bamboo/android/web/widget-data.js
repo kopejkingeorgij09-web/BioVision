@@ -3,7 +3,7 @@
   const bridge = window.ZovReminder;
   if (!bridge || !window.B) return;
   const C = B.calData;
-  let timer, last = '', lastGrove = '';
+  let timer, last = '';
   let habitAcks = [];
   const text = (value, max = 220) => typeof value === 'string' ? value.trim().slice(0, max) : '';
   function details(e){
@@ -39,7 +39,7 @@
         title:text(item.title,100), time:item.start.startsWith(date+'T') ? item.start.slice(11,16) : ''
       }))};
     }
-    const packet = JSON.stringify({op:'monthSnapshot',month:{from,to,days}});
+    const packet = JSON.stringify({op:'monthSnapshot',month:{version:2,from,to,days}});
     if(packet !== lastMonth){bridge.postMessage(packet);lastMonth=packet;}
   }
   function sync(){
@@ -56,30 +56,11 @@
     }
     for (const e of C.events()) for (const x of C.occurrences(e,today,until))
       push('event',e.id,C.dateOf(x.start),x.start.length>10?x.start.slice(11):'',x.title,{end:x.end,...details(x)});
-    for (const p of B.shad.plan) for (const [slot,placed,stage,label] of [[p.w,p.wp,2,''],[p.h,p.hp,3,'ДЗ · ']])
-      if (placed && B.shadStage(p.n)<stage) push('shad',p.n,slot?.date,slot?.from,label+p.t);
     items.sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time)||a.title.localeCompare(b.title,'ru'));
     // Bound binder size. Keep overdue work plus the nearest two weeks.
-    const monday = d => {const day=new Date(d+'T12:00:00Z');return B.add(d,-((day.getUTCDay()+6)%7));};
-    const ws=monday(today), we=B.add(ws,6), stages=[0,0,0,0,0], todayShad=[], weekShad=[],schedule=[];
-    for(const p of B.shad.plan){
-      const stage=B.shadStage(p.n);stages[stage]++;
-      for(const [slot,placed,need,type] of [[p.w,p.wp,2,'Веб'],[p.h,p.hp,3,'ДЗ']]){
-        if(!slot?.date)continue;
-        const item={id:String(p.n),date:slot.date,time:placed?(slot.from||''):'',title:type+' · '+p.t,
-          detail:(B.SHAD_STAGES||[])[stage]||String(stage),placed:!!placed,done:stage>=need};
-        schedule.push(item);
-        if(placed&&slot.date===today)todayShad.push(item);
-        if(slot.date>=ws&&slot.date<=we)weekShad.push(item);
-      }
-    }
-    todayShad.sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
-    const study={date:today,shad:{total:B.shad.plan.length,closed:stages[4],watched:stages[2]+stages[3]+stages[4],homework:stages[3]+stages[4],
-      schedule:schedule.slice(0,300),today:todayShad.slice(0,30),week:weekShad.slice(0,100),weekDone:weekShad.filter(x=>x.done).length,unplaced:weekShad.filter(x=>!x.placed&&!x.done).length}};
-    const packet = JSON.stringify({op:'widgets',items:items.slice(0,300),study,habitAcks,focus:B.focus?.widgetSnapshot()});
+    const packet = JSON.stringify({op:'widgets',items:items.slice(0,300),habitAcks});
     if(habitAcks.length || packet!==last){bridge.postMessage(packet);last=packet;}
     habitAcks=[];
-    syncGrove();
     syncMonth(today);
   }
   // Commands carry the requested final state. A replay after a process restart is idempotent.
@@ -100,13 +81,6 @@
     }
     if (ack.length && B.persistLocal()){habitAcks=ack;sync();}
   };
-  function syncGrove(){
-    const snapshot=B.focus?.groveSnapshot();
-    if(!snapshot)return;
-    const packet=JSON.stringify({op:'groveSnapshot',grove:snapshot});
-    if(packet!==lastGrove){bridge.postMessage(packet);lastGrove=packet;}
-  }
-  window.addEventListener('zov-grove-location',syncGrove);
   function queue(){clearTimeout(timer);timer=setTimeout(sync,180);}
   B.on('change',queue);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync();});

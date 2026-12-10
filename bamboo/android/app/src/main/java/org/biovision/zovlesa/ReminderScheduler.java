@@ -55,7 +55,13 @@ final class ReminderScheduler {
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Напоминания", NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription("Задачи и события «Зова леса»");
         channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
-        c.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        NotificationManager manager = c.getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(channel);
+        for (var notification : manager.getActiveNotifications()) {
+            String tag = notification.getTag();
+            if (tag != null && (tag.startsWith("page/board/focus/") || tag.startsWith("shad/")
+                    || tag.startsWith("page/study/shad/") || tag.startsWith("page/tasks/shad/"))) manager.cancel(tag, notification.getId());
+        }
     }
 
     static boolean enabled(Context c) {
@@ -72,8 +78,6 @@ final class ReminderScheduler {
 
     private static long due(JSONObject item) {
         String start = item.optString("start");
-        if ("page".equals(item.optString("kind")) && "board/focus".equals(item.optString("id")))
-            return item.optLong("start", -1L);
         if (!MINUTE.matcher(start).matches()) return -1;
         int minutesBefore = item.optInt("before", 0);
         if (minutesBefore < 0 || minutesBefore > 525600) return -1;
@@ -86,10 +90,10 @@ final class ReminderScheduler {
     static boolean validTarget(String kind, String id, String date) {
         // The calendar projects advanced planner records as events addressed by their original task ID.
         if ("event".equals(kind) && id != null && id.startsWith("planner/")) id = id.substring("planner/".length());
-        return id != null && (("page".equals(kind) && java.util.Arrays.asList("today", "board/focus", "calendar", "study/shad", "study/alberts", "habits", "read",
-                "tasks/week", "tasks/calendar", "tasks/shad", "tasks/alberts").contains(id))
+        return id != null && (("page".equals(kind) && java.util.Arrays.asList("today", "calendar", "study/alberts", "habits", "read",
+                "tasks/week", "tasks/calendar", "tasks/alberts").contains(id))
                 || ("albertsLog".equals(kind) && "book".equals(id))
-                || (("habit".equals(kind) || "task".equals(kind) || "event".equals(kind) || ("shad".equals(kind) && id.matches("[1-9][0-9]{0,3}"))) && ID.matcher(id).matches()))
+                || (("habit".equals(kind) || "task".equals(kind) || "event".equals(kind)) && ID.matcher(id).matches()))
                 && (date == null || date.isEmpty() || DATE.matcher(date).matches());
     }
 
@@ -119,12 +123,6 @@ final class ReminderScheduler {
         refresh(c);
     }
 
-    static boolean focusInterrupted(Context c, long strictSince, long until) {
-        if (strictSince <= 0) return false;
-        long leftAt = prefs(c).getLong("focusLeftAt", 0);
-        return strictSince <= leftAt && leftAt < until;
-    }
-
     static synchronized void refresh(Context c) {
         AlarmManager alarm = c.getSystemService(AlarmManager.class);
         PendingIntent signal = PendingIntent.getBroadcast(c, 0,
@@ -140,25 +138,11 @@ final class ReminderScheduler {
         }
         for (int i = 0; i < reminders.length(); i++) {
             JSONObject item = reminders.optJSONObject(i);
-            if (item == null) continue;
+            if (item == null || !validTarget(item.optString("kind"), item.optString("id"), item.optString("date"))) continue;
             long at = due(item);
             String key = key(item);
             if (at < now - DAY) continue;
-            boolean focus = "page".equals(item.optString("kind")) && "board/focus".equals(item.optString("id"));
-            if (seen.has(key)) {
-                long recordedAt = seen.optLong(key, -1);
-                // Older strict timers recorded a departure as delivered even before the deadline.
-                // An updated WebView can confirm the same timer after the app is upgraded.
-                if (!focus || item.optLong("strictSince", -1) != 0 || recordedAt <= 0 || recordedAt >= at) continue;
-                seen.remove(key);
-                changed = true;
-            }
-            if (focus && focusInterrupted(c, item.optLong("strictSince"), at)) {
-                // A suspended renderer may deliver its old schedule after the user leaves.
-                try { seen.put(key, now); changed = true; }
-                catch (JSONException ignored) { }
-                continue;
-            }
+            if (seen.has(key)) continue;
             if (at > now) {
                 next = Math.min(next, at);
             } else if (post(c, item, key)) {
@@ -186,7 +170,6 @@ final class ReminderScheduler {
         PendingIntent tap = PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String label = "event".equals(kind) ? "Событие календаря" : "Напоминание о задаче";
         if ("test".equals(kind)) label = "Уведомления включены";
-        if ("page".equals(kind) && "board/focus".equals(item.optString("id"))) label = "Таймер на доске";
         Notification notification = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.zov_notification).setContentTitle(title).setContentText(label)
                 .setCategory(Notification.CATEGORY_REMINDER).setVisibility(Notification.VISIBILITY_PRIVATE)

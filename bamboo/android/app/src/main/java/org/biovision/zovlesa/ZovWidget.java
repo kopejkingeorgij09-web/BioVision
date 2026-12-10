@@ -35,16 +35,14 @@ public class ZovWidget extends AppWidgetProvider {
         }
         prefs(c).edit().putString("items",clean.toString()).putLong("updated",System.currentTimeMillis()).commit();
     }
-    static void clear(Context c) {prefs(c).edit().clear().commit();refresh(c);MonthWidget.refresh(c);ForestWidget.refresh(c);}
-    static void pin(Context c, boolean agenda) {
+    static void clear(Context c) {prefs(c).edit().clear().commit();refresh(c);MonthWidget.refresh(c);}
+    static void pin(Context c, Class<?> type) {
         AppWidgetManager m=AppWidgetManager.getInstance(c);
-        if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(c,agenda?AgendaWidget.class:TodayWidget.class),null,null);
+        if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(c,type),null,null);
         else android.widget.Toast.makeText(c,"Добавь виджет через меню рабочего стола Android",android.widget.Toast.LENGTH_LONG).show();
     }
     static void refresh(Context c) {
         AppWidgetManager m=AppWidgetManager.getInstance(c);
-        StudyWidget.refresh(c);
-        FocusWidget.refresh(c);
         for(Class<?> type:new Class<?>[]{TodayWidget.class,AgendaWidget.class})
             for(int id:m.getAppWidgetIds(new ComponentName(c,type)))render(c,m,id,type==AgendaWidget.class);
     }
@@ -112,8 +110,10 @@ public class ZovWidget extends AppWidgetProvider {
             JSONArray all=new JSONArray(prefs(c).getString("items","[]"));
             for(int i=0;i<all.length();i++) {
                 JSONObject x=all.getJSONObject(i);String date=x.optString("date");
+                String kind=x.optString("kind");
+                if (!kind.equals("task") && !kind.equals("event")) continue;
                 if(agenda) {if(date.compareTo(today)<0||date.compareTo(until)>0)continue;}
-                else if(date.compareTo(today)>0||(!date.equals(today)&&!x.optString("kind").equals("task")&&!x.optString("kind").equals("shad")))continue;
+                else if(date.compareTo(today)>0||(!date.equals(today)&&!kind.equals("task")))continue;
                 if(ended(x,clock))continue;
                 rows.add(x);
             }

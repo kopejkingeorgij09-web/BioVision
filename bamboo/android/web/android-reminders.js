@@ -34,11 +34,6 @@
         }
       }
     }
-    const focus=B.focus?.current()?.timer;
-    if(B.focus?.notifications() && focus?.running && focus.until>=now-60000){
-      items.push({kind:'page',id:'board/focus',at:focus.until,date:B.ymd(new Date(focus.until)),start:String(focus.until),
-        before:0,strictSince:B.focus.strictSince(),title:(focus.phase==='break'?'Перерыв завершён':'Фокус завершён')+(focus.title?' · '+focus.title:'')});
-    }
     const nearest = items.sort((a, b) => a.at - b.at).slice(0, 1800).map(({at, ...item}) => item);
     const payload = JSON.stringify({op: 'sync', items: nearest});
     if (payload === lastPayload) return;
@@ -63,10 +58,10 @@
   }
   B.on('change', tryPending);
   const legacyPages = {
-    'tasks/week':'calendar/week', 'tasks/calendar':'calendar', 'tasks/shad':'study/shad',
-    'tasks/alberts':'study/shad', 'study/alberts':'study/shad', habits:'today', read:'notes'
+    'tasks/week':'calendar/week', 'tasks/calendar':'calendar',
+    'tasks/alberts':'today', 'study/alberts':'today', habits:'today', read:'notes'
   };
-  const destinations = {habit:'#/today', albertsLog:'#/study/shad', event:'#/calendar', shad:'#/study/shad', task:'#/today'};
+  const destinations = {habit:'#/today', albertsLog:'#/today', event:'#/calendar', task:'#/today'};
   function open({kind, id, date}){
     const hash = kind === 'page' ? '#/' + (legacyPages[id] || id) : destinations[kind] || '#/today';
     const show = () => {
@@ -78,7 +73,6 @@
         return true;
       }
       if (kind === 'habit' || kind === 'albertsLog') return true;
-      if (kind === 'shad') { if (!B.shad.plan.some(p=>p.n===+id)) return false; B.acts.shadOpen({dataset:{n:id}}); return true; }
       if (kind === 'event') return B.calendarView.openReminder(id, date);
       const t = B.task(id);
       if (!t || t.deleted) return false;
@@ -118,23 +112,19 @@
       <p class="hint">Для проверки закрой приложение и дождись уведомления.</p>
       <h2>Виджеты рабочего стола</h2>
       <button class="btn" type="button" data-act="androidWidgetColors">Цвета размещённых виджетов</button>
-      <div class="row wrap"><button class="btn" data-act="androidPinForest">Лес фокуса</button><button class="btn" data-act="androidPinMonth">Календарь на месяц</button><button class="btn" data-act="androidPinToday">Дела на сегодня</button><button class="btn" data-act="androidPinAgenda">Ближайшие события</button><button class="btn" data-act="androidPinShadToday">ШАД сегодня</button><button class="btn" data-act="androidPinShadProgress">Прогресс ШАДа</button><button class="btn" data-act="androidPinShadWeek">ШАД на неделю</button></div>
+      <div class="row wrap"><button class="btn" data-act="androidPinMonth">Календарь на месяц</button><button class="btn" data-act="androidPinToday">Дела на сегодня</button><button class="btn" data-act="androidPinAgenda">Ближайшие события</button></div>
     </section>`;
   }
 
   const enable = () => { if (!status?.enabled) send('enable'); };
-  B.androidReminders = {refresh, queue, enable, settings, focusChanged:sync};
+  B.androidReminders = {refresh, queue, enable, settings};
   B.acts.androidEnableReminders = enable;
   B.acts.androidExactReminders = () => send('exact');
   B.acts.androidTestReminder = () => { send('test'); B.toast('Уведомление через 15 секунд. Можно закрыть приложение.'); };
   B.acts.androidWidgetColors = () => send('widgetColors');
-  B.acts.androidPinForest = () => send('pinForest');
   B.acts.androidPinMonth = () => send('pinMonth');
   B.acts.androidPinToday = () => send('pinToday');
   B.acts.androidPinAgenda = () => send('pinAgenda');
-  B.acts.androidPinShadToday = () => send('pinShadToday');
-  B.acts.androidPinShadProgress = () => send('pinShadProgress');
-  B.acts.androidPinShadWeek = () => send('pinShadWeek');
   B.acts.androidClearPrivate = () => send('clear');
   B.on('change', queue);
   document.addEventListener('visibilitychange', () => document.hidden ? sync() : refresh());

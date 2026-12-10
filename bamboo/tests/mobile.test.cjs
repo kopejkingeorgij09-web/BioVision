@@ -3,16 +3,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const widgetSource=fs.readFileSync('bamboo/android/web/widget-data.js','utf8');
-function widgets(tasks,events=[],plan=[]){
+function widgets(tasks,events=[]){
  const messages=[];
- const B={today:()=>new Date().toISOString().slice(0,10),tasks:()=>tasks,shad:{plan},shadStage:()=>0,on:()=>{},ymd:d=>d.toISOString().slice(0,10),add:(s,n)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10),nextRep:(d,r)=>B.add(d,1),calData:{validDate:d=>/^\d{4}-\d\d-\d\d$/.test(d||''),events:()=>events,occurrences:e=>e.occ||[e],dateOf:d=>d.slice(0,10)}};
+ const B={today:()=>new Date().toISOString().slice(0,10),tasks:()=>tasks,on:()=>{},ymd:d=>d.toISOString().slice(0,10),add:(s,n)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10),nextRep:(d,r)=>B.add(d,1),calData:{validDate:d=>/^\d{4}-\d\d-\d\d$/.test(d||''),events:()=>events,occurrences:e=>e.occ||[e],dateOf:d=>d.slice(0,10)}};
  vm.runInNewContext(widgetSource,{window:{B,ZovReminder:{postMessage:s=>messages.push(JSON.parse(s))},addEventListener:()=>{}},B,document:{addEventListener:()=>{}},setTimeout,clearTimeout});
  return messages.at(-1).items;
 }
 const today=new Date().toISOString().slice(0,10);
-test('widget includes unfinished tasks, event occurrences and placed SHAD; excludes completed and undated tasks',()=>{
- const items=widgets([{id:'a',due:today,time:'12:00',title:'Task'},{id:'b',due:today,done:true},{id:'c',title:'Undated'}],[{id:'e',start:today+'T10:00',end:today+'T11:00',title:'Event'}],[{n:5,t:'Complex',wp:true,w:{date:today,from:'11:00'},hp:false}]);
- assert.deepEqual(items.map(x=>x.kind),['event','shad','task']);assert.equal(items[1].id,'5');
+test('widget includes unfinished tasks and event occurrences; excludes completed and undated tasks',()=>{
+ const items=widgets([{id:'a',due:today,time:'12:00',title:'Task'},{id:'b',due:today,done:true},{id:'c',title:'Undated'}],[{id:'e',start:today+'T10:00',end:today+'T11:00',title:'Event'}]);
+ assert.deepEqual(items.map(x=>x.kind),['event','task']);assert.equal(items[1].id,'a');
 });
 test('recurrences are expanded, limited and snapshots remove deleted tasks',()=>{
  const items=widgets([{id:'r',due:today,rep:{},title:'Repeat'}]);assert.equal(items.length,15);
@@ -59,7 +59,7 @@ test('a pending habit action sets the recorded day once and acknowledges only du
  let saved=false;
  const B={today:()=>today,get:key=>habits.find(h=>'h_'+h.id===key),
    habitVal:(h,d)=>days[d]?.h?.[h.id]||0,editDay:(d,fn)=>{edits.push(d);fn(days[d] ||= {});},
-   persistLocal:()=>saved, tasks:()=>[],shad:{plan:[]},on:()=>{},ymd:d=>d.toISOString().slice(0,10),
+   persistLocal:()=>saved, tasks:()=>[],on:()=>{},ymd:d=>d.toISOString().slice(0,10),
    add:(s,n)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10),calData:{events:()=>[],validDate:d=>/^\d{4}-\d\d-\d\d$/.test(d)}};
  vm.runInNewContext(widgetSource,{window:{B,ZovReminder:{postMessage:s=>messages.push(JSON.parse(s))},addEventListener(){}},B,document:{addEventListener(){}},setTimeout,clearTimeout});
  const yesterday=B.add(today,-1), mark={id:'walk',date:yesterday,checked:true,token:'operation'};

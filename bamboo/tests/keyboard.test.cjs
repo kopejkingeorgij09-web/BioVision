@@ -8,7 +8,7 @@ function client(platform, hash) {
   const log = [], events = {}, location = {hash};
   const body = {closest: () => null, classList: {contains: () => false}};
   const document = {body, activeElement:body, addEventListener: (key, fn) => { events[key] = fn; }};
-  const state = {modal:false, editor:false, dialog:false, picker:'', studio:true};
+  const state = {modal:false, editor:false, dialog:false, picker:''};
   const actions = new Proxy({}, {get: (obj,k) => obj[k] || (() => log.push(k))});
   const B = {
     acts:actions, sheetOpen:() => state.modal,
@@ -16,7 +16,7 @@ function client(platform, hash) {
     $: sel => sel === '#dlgScrim' ? {hidden:!state.dialog} : sel === '.sheet .tw' && state.editor ? {} : null,
     $$: () => [], icon:() => '',
     calendarView:{deleteKeyItem:row => log.push(['remove',row])},
-    focus:{isStudio:() => state.studio},twPopNow:() => state.picker,handleHistory:redo => log.push(redo ? 'redo' : 'undo')
+    twPopNow:() => state.picker,handleHistory:redo => log.push(redo ? 'redo' : 'undo')
   };
   vm.runInNewContext(source, {B,document,location,navigator:{platform}});
   function press(code, extra = {}) {
@@ -29,7 +29,7 @@ function client(platform, hash) {
 
 test('primary modifier matches the platform; system shortcuts and composition pass through', () => {
   for (const [platform, modifier, other] of [['MacIntel','metaKey','ctrlKey'],['Win32','ctrlKey','metaKey']]) {
-    const {press,log,location,document,body} = client(platform,'#/board/focus');
+    const {press,log,location,document,body} = client(platform,'#/board');
     assert.equal(press('KeyZ',{[modifier]:true}),true);
     assert.equal(press('KeyZ',{[modifier]:true,shiftKey:true}),true);
     assert.equal(press('KeyZ',{[other]:true}),false);
@@ -37,7 +37,7 @@ test('primary modifier matches the platform; system shortcuts and composition pa
     assert.deepEqual(log,['undo','redo']);
     for (const extra of [{isComposing:true},{keyCode:229},{repeat:true},{getModifierState:() => true}])
       assert.equal(press('Digit1',extra),false);
-    assert.equal(location.hash,'#/board/focus');
+    assert.equal(location.hash,'#/board');
     document.activeElement = {closest:() => ({}),isContentEditable:true};
     assert.equal(press('Digit2'),false);
     assert.equal(press('Space'),false);
@@ -61,17 +61,16 @@ test('held Backspace never navigates back or applies a second delete', () => {
   press('Escape');
   assert.equal(log.at(-1),'dialog closed');
 });
-test('focus commands stay on the studio and keep Space activation on focused buttons', () => {
-  const {press,state,document,body,location,log} = client('Win32','#/board/focus');
-  press('Space'); press('KeyM'); press('KeyR',{shiftKey:true});
-  assert.deepEqual(log,['focusToggle','focusSound','focusReset']);
+test('board keeps the history shortcut and allows standard button activation', () => {
+  const {press,document,body,location,log} = client('Win32','#/board');
+  for(const [code,extra] of [['Space',{}],['KeyM',{}],['KeyR',{shiftKey:true}]]){
+    assert.equal(press(code,extra),false);
+  }
+  assert.deepEqual(log,[]);
   const button={closest:selector=>selector.includes('button,')?button:null};
   document.activeElement=button;
   assert.equal(press('Space'),false);
   document.activeElement=body;
-  state.studio=false;
-  assert.equal(press('Space'),false);
-  assert.equal(press('KeyM'),false);
   press('KeyH');
   assert.equal(location.hash,'#/board/history');
   press('Digit0');

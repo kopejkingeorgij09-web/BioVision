@@ -32,14 +32,6 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
-        <receiver android:name=".ForestWidget" android:exported="false" android:label="Лес фокуса">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_forest"/>
-        </receiver>
-        <receiver android:name=".FocusWidget" android:exported="false" android:label="Фокус · Зов леса">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_focus"/>
-        </receiver>
         <receiver android:name=".TodayWidget" android:exported="false" android:label="Дела на сегодня">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today"/>
@@ -52,14 +44,6 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_agenda"/>
         </receiver>
-        <receiver android:name=".ShadTodayWidget" android:exported="false" android:label="ШАД сегодня">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shad_today"/>
-        </receiver>
-        <receiver android:name=".ShadProgressWidget" android:exported="false" android:label="Прогресс ШАДа">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shad_progress"/>
-        </receiver>
         <receiver android:name=".AlbertsWidget" android:exported="false" android:label="Зов леса">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_retired_tracker"/>
@@ -67,10 +51,6 @@
         <receiver android:name=".BookmarkWidget" android:exported="false" android:label="Зов леса">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_retired_tracker"/>
-        </receiver>
-        <receiver android:name=".ShadWeekWidget" android:exported="false" android:label="ШАД на неделю">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shad_week"/>
         </receiver>
         <receiver android:name=".HabitWidget" android:exported="false" android:label="Зов леса">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>

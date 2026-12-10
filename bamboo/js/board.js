@@ -10,16 +10,9 @@ const get = id => B.boardData.get(id);
 const laneLabel = c => icon(c.icon) + '<span>' + c.title + '</span>';
 let historyDate='', historyMonth='';
 
-async function move(id,destination){
+function move(id,destination){
   const card=get(id);
   if(!card || !lane(destination) || card.lane===destination || !B.boardData.all().some(c=>c.id===id))return;
-  if(card.source==='event' && card.lane==='done'){
-    const workout=B.calData.workout({id:card.ref,on:card.on});
-    if(workout && B.workoutText(workout)){
-      if(!await B.confirm('Снять отметку тренировки и удалить её заметку?', 'Снять отметку',true))return;
-      if(B.calData.workout({id:card.ref,on:card.on})!==workout || get(id)?.lane!==card.lane)return;
-    }
-  }
   B.historyToast('Колонка · '+lane(destination).title,()=>B.boardData.move(card,destination));
 }
 B.acts.boardCheck=el=>{
@@ -27,10 +20,10 @@ B.acts.boardCheck=el=>{
   if(card)move(card.id,card.lane==='done'?'plan':'done');
 };
 
-function cardView(card,focused){
+function cardView(card){
   const id = esc(card.id), title = esc(card.title);
   const steps = card.steps || [];
-  return `<article class="bd-card${focused?' bd-in-focus':''}" data-board-card="${id}">
+  return `<article class="bd-card" data-board-card="${id}">
     <div class="bd-card-head">
       ${card.source==='phagi'?'':`<button type="button" class="bd-check" role="checkbox" aria-checked="${card.lane==='done'}"
         aria-label="${card.lane==='done'?'Снять отметку':'Завершить'} · ${title}" data-act="boardCheck" data-id="${id}">${icon('check')}</button>`}
@@ -43,24 +36,17 @@ function cardView(card,focused){
     ${steps.length ? `<ul class="bd-steps" aria-label="Шаги">${steps.map(s => `<li>
       <label><input type="checkbox" data-in="boardStep" data-card="${id}" data-id="${esc(s.id)}" ${s.done?'checked':''}>
       <span>${esc(s.title)}</span></label></li>`).join('')}</ul>` : ''}
-    ${card.lane==='done'?'':`<button type="button" class="bd-start-focus" data-act="focusStartCard" data-id="${id}" aria-label="${focused?'Открыть фокус':'Настроить фокус'} · ${title}">
-      ${icon(focused?'timer':'play')}${focused?'К таймеру':'Начать фокус'}</button>`}
   </article>`;
 }
-function focusDuration(ms){
-  if(ms<60000)return ms<1000?'меньше секунды':Math.floor(ms/1000)+' с';
-  const minutes=Math.floor(ms/60000), hours=Math.floor(minutes/60);
-  return hours ? hours+' ч'+(minutes%60?' '+minutes%60+' мин':'') : minutes+' мин';
-}
-function historyRows(rows,focusTimes){
-  return `<ul>${rows.map(c=>`<li>${icon('check')}<span><b>${esc(c.title)}</b>${c.context?`<small>${esc(c.context)}</small>`:''}${focusTimes.has(c.id)?`<small>В фокусе · ${focusDuration(focusTimes.get(c.id))}</small>`:''}</span>
+function historyRows(rows){
+  return `<ul>${rows.map(c=>`<li>${icon('check')}<span><b>${esc(c.title)}</b>${c.context?`<small>${esc(c.context)}</small>`:''}</span>
     ${c.completedAt?`<time>${B.hm(c.completedAt)}</time>`:''}</li>`).join('')}</ul>`;
 }
 const completedCount=n=>n+' '+B.plural(n,'дело','дела','дел');
 function historyView(){
   const today=B.today(), month=historyMonth || today.slice(0,7);
   const first=month+'-01', next=B.addMonth(first,1), gridStart=B.weekStart(first);
-  const days=new Map(), focusTimes=B.focus.timeByCard();
+  const days=new Map();
   for(const row of B.boardData.completed()){
     if(!days.has(row.day))days.set(row.day,[]);
     days.get(row.day).push(row);
@@ -89,30 +75,28 @@ function historyView(){
           <strong>${Number(d.slice(8))}</strong>${n?`<span>${n}</span>`:''}</button>`;
       }).join('')}</div>
       <section class="bd-history-day" aria-live="polite"><h3>${B.fmtW(selected)}</h3>
-        ${days.has(selected)?historyRows(days.get(selected),focusTimes):'<p class="bd-empty">В этот день нет завершённых дел</p>'}</section>
+        ${days.has(selected)?historyRows(days.get(selected)):'<p class="bd-empty">В этот день нет завершённых дел</p>'}</section>
     </div>
-    ${unknown.length?`<details class="bd-history-day"><summary>Дата выполнения не сохранена <span class="bd-count">${unknown.length}</span></summary>${historyRows(unknown,focusTimes)}</details>`:''}
+    ${unknown.length?`<details class="bd-history-day"><summary>Дата выполнения не сохранена <span class="bd-count">${unknown.length}</span></summary>${historyRows(unknown)}</details>`:''}
   </section>`;
 }
 function render(){
   const tab=location.hash.split('/')[2] || 'live', today=B.today();
   const cards=tab==='live'?B.boardData.all(today):[];
-  const session=tab==='live'?B.focus.current()?.timer:null;
-  const focused=session?.phase==='work' && B.focus.remaining(session,Date.now())>0?session.card:'';
-  return `<div class="page bd-page ${tab==='focus'?'bd-focus-page':''}">
-    ${tab==='focus'?'':`<header class="bd-header"><div><h1>${tab==='history'?'Завершённые дела':'Доска дел'}</h1>
+  return `<div class="page bd-page">
+    <header class="bd-header"><div><h1>${tab==='history'?'Завершённые дела':'Доска дел'}</h1>
       ${tab==='live'?`<p>Сегодня · ${B.fmtW(today)}</p>`:''}</div>
       ${tab==='live'?`<div class="bd-actions"><a class="btn" href="#/calendar">${icon('cal')} К календарю</a>
-      <button class="btn primary" data-act="boardAdd" data-lane="plan">${icon('plus')} Новое дело</button></div>`:''}</header>`}
-    <nav class="toggle bd-tabs" aria-label="Доска">${[['live','Дела'],['focus','Фокус'],['history','История']].map(([id,title])=>
+      <button class="btn primary" data-act="boardAdd" data-lane="plan">${icon('plus')} Новое дело</button></div>`:''}</header>
+    <nav class="toggle bd-tabs" aria-label="Доска">${[['live','Дела'],['history','История']].map(([id,title])=>
       `<a href="#/board${id==='live'?'':'/'+id}" class="${tab===id?'on':''}" ${tab===id?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
-    ${tab==='focus' ? B.focus.render() : tab==='history' ? historyView() : `${B.focus.boardSession()}<div class="bd-grid">${columns.map(c=>{
+    ${tab==='history' ? historyView() : `<div class="bd-grid">${columns.map(c=>{
       const items=cards.filter(item=>item.lane===c.id);
       return `<section class="bd-lane bd-${c.id}" data-board-lane="${c.id}" aria-labelledby="board-${c.id}">
         <header class="bd-lane-head"><div class="bd-lane-icon">${icon(c.icon)}</div>
           <h2 id="board-${c.id}">${c.title}</h2><span class="bd-count">${items.length}</span>
           <button class="icon-btn" data-act="boardAdd" data-lane="${c.id}" aria-label="Добавить дело · ${c.title}">${icon('plus')}</button></header>
-        <div class="bd-stack">${items.length?items.map(item=>cardView(item,item.id===focused)).join(''):
+        <div class="bd-stack">${items.length?items.map(cardView).join(''):
           `<p class="bd-empty">${({plan:'Нет запланированных дел',active:'Нет дел в работе',done:'Пока нет завершённых дел'})[c.id]}</p>`}</div></section>`;
     }).join('')}</div>`}</div>`;
 }
@@ -138,7 +122,6 @@ B.acts.boardAdd = el=>{
 };
 B.acts.boardEdit = el => {
   const c=get(el.dataset.id); if (!c) return;
-  if(c.source==='shad')return B.acts.acShadPick({dataset:{id:c.ref,part:c.part}});
   if(c.source==='phagi')return window.open(B.phagiTask(c.ref),'_blank','noopener');
   if(c.source==='task') return B.openTask(c.ref);
   if(c.source==='event') return B.acts.acOpen({dataset:{k:'event',id:c.ref,on:c.on,start:c.start,end:c.end}});
@@ -211,7 +194,7 @@ function mount(){
   }, true);
   page.addEventListener('pointerdown', ev => {
     const card = ev.target.closest('[data-board-card]');
-    if (!card || ev.button !== 0 || !ev.isPrimary || ev.target.closest('.bd-steps,.bd-check,.bd-start-focus') ||
+    if (!card || ev.button !== 0 || !ev.isPrimary || ev.target.closest('.bd-steps,.bd-check') ||
         ev.pointerType === 'touch' && !ev.target.closest('.bd-handle')) return;
     cancelDrag?.();
     const controller = new AbortController(), {signal} = controller;

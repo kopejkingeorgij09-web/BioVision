@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function planner(width = 390) {
+function planner(width = 390, saved = {}) {
   const noop = () => {};
-  const data = new Map();
+  const data = new Map(Object.entries(saved));
   class Evening extends Date {
     constructor(...args) { super(...(args.length ? args : [2026, 10, 18, 21])); }
     static now() { return +new Evening(); }
@@ -19,7 +19,7 @@ function planner(width = 390) {
   page.window = page;
   vm.createContext(page);
   function load(name) { vm.runInContext(fs.readFileSync('bamboo/js/' + name + '.js','utf8'),page); }
-  load('shad-stage'); load('core');
+  load('core');
   const B = page.B;
   Object.assign(B,{acts:{},inputs:{},views:{},icon:()=>'',bar:()=>'',PRI:[],render:noop});
   load('today'); load('tasks');
@@ -108,26 +108,24 @@ test('daily notes use the selected date, survive backup and preserve existing da
   assert.ok(B.reviewDone(older));
 });
 
-test('testing opens its own editor and restores formatted notes when choosing from history', () => {
+test('legacy testing notes remain in backups without appearing in the daily notebook', () => {
   const {B, page} = planner();
   const sheet = noteSheet({B, page});
-  const today = B.today(), yesterday = B.add(today, -1);
-  const html = '<h3>Проверил сайт</h3>';
-  B.writeTestNote(yesterday, {base:B.testNote(yesterday)}, {text:'Проверил сайт', html});
-  B.editDay(yesterday, day => { day.notebook = 'Личное'; });
-  sheet.open(today, 'testDayNotes');
-  assert.match(sheet.markup, /Журнал тестирования/);
-  assert.equal(sheet.note.text, '');
-  assert.deepEqual(sheet.history.options.map(option => option.value), ['', yesterday]);
-  sheet.select(yesterday, sheet.history);
-  assert.equal(sheet.date.value, yesterday);
-  assert.equal(sheet.note.html, html);
-  const editedHtml = '<h3>Проверил <strong>сайт</strong></h3>';
-  sheet.edit('Проверил сайт', editedHtml);
-  assert.equal(B.testNote(yesterday).html, editedHtml);
-  assert.equal(B.dailyNote(yesterday).text, 'Личное');
-  assert.equal(B.testNote(today).text, '');
-  assert.match(B.views.today.render(), /data-act="testNotes"/);
+  const day = B.today(), html = '<h3>Проверил сайт</h3>';
+  B.writeTestNote(day, {base:B.testNote(day)}, {text:'Проверил сайт',html});
+  B.editDay(day, entry => { entry.notebook = 'Личное'; });
+  sheet.open(day);
+  assert.match(sheet.markup, /Заметки дня/);
+  assert.doesNotMatch(sheet.markup, /Журнал тестирования|test-note-history/);
+  assert.equal(sheet.note.text, 'Личное');
+  sheet.edit('Новая личная запись');
+  assert.equal(B.testNote(day).html, html);
+  assert.equal(B.dailyNote(day).text, 'Новая личная запись');
+  const copy = JSON.parse(JSON.stringify(B.exportAll()));
+  const restored = planner().B;
+  restored.importAll(copy);
+  assert.equal(restored.testNote(day).html, html);
+  assert.doesNotMatch(B.views.today.render(), /data-act="testNotes"/);
 });
 
 test('two offline editors retain both versions and concurrent day changes after cloud sync', async () => {
@@ -216,51 +214,100 @@ test('action undo keeps unrelated edits and refuses to overwrite a later edit of
   assert.equal(B.get('event').start, '11:00');
 });
 
-test('SHAD stage and placement survive backup round trip and legacy import', () => {
-  const {B} = planner();
-  const mark = {s:2,o:{h:{date:'2026-11-21'}}};
-  B.shadRestore(1,mark);
-  const copy = JSON.parse(JSON.stringify(B.exportAll()));
-  const dest = planner().B;
+test('legacy study XP survives backup round trip without restoring the timetable or stages', () => {
+  const {B}=planner(), day=B.today(), at=+B.parse(day);
+  B.importAll({app:'bamboo',docs:{cfg:{start:day}},shadMarks:{1:{s:2,at,o:{h:{date:day}}}}});
+  assert.equal(B.calc().days[day].p.legacy,20);
+  assert.equal(B.calc().total,20);
+  assert.equal(B.shad,undefined);
+  const copy=JSON.parse(JSON.stringify(B.exportAll()));
+  const dest=planner().B;
   dest.importAll(copy);
-  dest.importAll({app:'bamboo',docs:{}});
-  assert.deepEqual(dest.shad.marks[1],mark);
+  assert.equal(dest.calc().total,20);
+  assert.equal(copy.shadMarks,undefined);
 });
 
-for (const width of [390,1440]) test('weekly SHAD placement opens from Today at width ' + width, () => {
-  const {B,page} = planner(width);
-  const date = B.today();
-  B.shad.plan = [{n:1,w:{date},wk:B.weekStart(date),t:'Матан'}, {n:2,w:{date},wp:true,wk:B.weekStart(date),t:'Уже назначен'}];
-  const visits = [];
-  B.calendarView = {selectDate(day){ visits.push(day); }};
-  let html;
-  B.sheet = value => { html = value; };
-  page.location.hash = '#/today';
-  B.acts.openWeekPool();
-  assert.equal(page.location.hash,'#/today');
-  assert.deepEqual(visits,[date]);
-  assert.match(html,/Матан/);
-  assert.doesNotMatch(html,/Уже назначен/);
-  assert.match(html,/data-act="acShadPick" data-id="1" data-part="web"/);
+test('legacy XP remains fixed across offline reloads even if the separate tracker changes', () => {
+  const prior='2026-11-17', at=+new Date(prior+'T12:00:00');
+  const docs=JSON.stringify({cfg:{start:prior}});
+  const {B,page}=planner(390,{'bamboo-docs':docs,'shad-track-progress':JSON.stringify({1:{s:2,at}})});
+  assert.equal(B.calc().total,20);
+  const reopened=planner(390,{
+    'bamboo-docs':docs,
+    'bamboo-legacy-xp-source':page.localStorage.getItem('bamboo-legacy-xp-source'),
+    'shad-track-progress':JSON.stringify({1:{s:4,at}})
+  });
+  assert.equal(reopened.B.calc().days[prior].p.legacy,20);
 });
 
-test('cloud status includes pending SHAD writes until acknowledgement', async () => {
-  const {B,page} = planner();
-  let confirmWrite;
-  const db = {
-    doc: () => ({set: () => new Promise(resolve => { confirmWrite = resolve; })}),
-    collection: () => ({onSnapshot() {}})
+test('parallel confirmed archives count each legacy topic once and respect the earliest transition', () => {
+  const {B,page}=planner(), day=B.today(), stamp=+B.parse(day), cutoff=page.Date.now();
+  B.importAll({app:'bamboo',docs:{
+    cfg:{start:day},
+    legacyXp_first:{at:cutoff,entries:{1:{s:3,at:stamp},2:{s:2,at:stamp}},credits:{1:{b:7,at:stamp}}},
+    legacyXp_second:{at:cutoff+5000,entries:{1:{s:3,at:stamp},2:{s:0,at:cutoff+1000},3:{s:2,at:stamp}},
+      credits:{1:{b:7,at:stamp},3:{b:5,at:cutoff+1000}}}
+  }});
+  assert.equal(B.calc().total,97);
+  assert.equal(B.legacyShadProgress(2).watched,true);
+  assert.equal(B.legacyShadProgress(1).homework,true);
+});
+
+test('legacy XP freezes at transition and reads cloud bonuses without subscribing to legacy stages', async () => {
+  const {B,page}=planner(), day=B.today(), stamp=+B.parse(day);
+  let snapshot, remoteReads=0, persist;
+  const subscriptions=[], writes=[], stampFuture=page.Date.now()+1000;
+  page.setTimeout=(fn,ms)=>{if(ms===600)persist=fn;};
+  const rows={
+    shad:[{id:'w01',data:{s:3,at:stamp}},{id:'w02',data:{s:4,at:stampFuture}}],
+    shadx:[{id:'w01',data:{at:stamp,b:7}},{id:'w02',data:{at:stamp,b:10}}],
   };
-  page.BVAUTH = {ready: Promise.resolve({role:'admin'})};
-  page.claude = {use: async () => db};
+  page.BVAUTH={ready:Promise.resolve({role:'admin'})};
+  page.claude={use:async()=>({
+    collection:name=>({
+      list:async()=>{remoteReads++;return rows[name];},
+      onSnapshot(fn){subscriptions.push(name);if(name==='bamboo')snapshot=fn;}
+    }),
+    doc:path=>({get:async()=>({exists:false}),set:async value=>writes.push([path,value])})
+  })};
+  const offline=planner().B.exportAll();
+  B.importAll(JSON.parse(JSON.stringify(offline)));
+  assert.equal(B.list('legacyXp_').length,0);
   await B.connect();
-  const saving = B.setShadStage(1,2);
-  assert.equal(B.shadPending(1),true);
-  assert.equal(B.sync.mode,'pending');
-  confirmWrite();
-  await saving;
-  assert.equal(B.shadPending(1),false);
-  assert.equal(B.sync.mode,'cloud');
+  const documents={docs:[{id:'cfg',data:()=>({start:day})}]};
+  snapshot(documents);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(B.calc().total,57);
+  assert.deepEqual(subscriptions,['bamboo','phx']);
+  assert.equal(remoteReads,2);
+  await persist();
+  assert.equal(writes.length,1);
+  assert.match(writes[0][0],/^bamboo\/legacyXp_/);
+  rows.shad[0].data={s:4,at:stamp};
+  snapshot({docs:[...documents.docs,{id:writes[0][0].slice('bamboo/'.length),data:()=>writes[0][1]}]});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(B.calc().total,57);
+  assert.equal(remoteReads,2);
+});
+
+for (const width of [390,1440]) test('Today shows ordinary SHAD-related tasks without a separate study interface at width ' + width, () => {
+  const {B,page} = planner(width);
+  page.TextEncoder = TextEncoder;
+  page.URLSearchParams = URLSearchParams;
+  vm.runInContext(fs.readFileSync('bamboo/js/calendar-data.js','utf8'),page);
+  vm.runInContext(fs.readFileSync('bamboo/js/calendar.js','utf8'),page);
+  const day=B.today();
+  B.saveTask(B.newTask({id:'manual',title:'Ручная задача ШАДа',due:day,time:'13:00'}));
+  B.phx.dl = {
+    shad:{id:'shad',due:day,shad:1,title:'Старое автоматическое ДЗ'},
+    fix:{id:'fix',due:day,shad:1,fix:true,title:'Исправление автоматического ДЗ'},
+    personal:{id:'personal',due:day,title:'Обычное задание на Фагах'}
+  };
+  const entries = B.calendarView.itemsBetween(day,day);
+  assert.deepEqual(Array.from(entries, e=>e.title), ['Обычное задание на Фагах','Ручная задача ШАДа']);
+  const html=B.views.today.render();
+  assert.match(html,/Ручная задача ШАДа/);
+  assert.doesNotMatch(html,/План ШАД|Хвосты ШАД|Вебинары недели|openWeekPool|shadSet/);
 });
 
 test('stored habit pins survive backup and restore, including archived definitions', () => {
@@ -309,34 +356,62 @@ test('restoring prior trackers preserves history and its experience without trac
   assert.equal(restored.views.read,undefined);
 });
 
-test('a gym series records only the completed occurrence in the workout tracker', () => {
-  const {B, page} = planner();
-  page.TextEncoder = TextEncoder;
-  page.URLSearchParams = URLSearchParams;
-  vm.runInContext(fs.readFileSync('bamboo/js/calendar-data.js', 'utf8'), page);
-  const C = B.calData, habit = {auto:'sport'};
-  const event = {id:'gym-series', title:'Зал · силовая тренировка',
-    start:'2026-11-18T14:20', end:'2026-11-18T16:05', repeat:{freq:'weekly',every:1}};
-  const [first, next] = C.occurrences(event,'2026-11-18','2026-11-25');
-
-  assert.equal(C.isTask(first),true);
-  assert.equal(C.isTask({...first,type:'event'}),false);
+test('a personal calendar task named like a workout keeps occurrence-specific ordinary marks', () => {
+  const {B}=linkedPlanner(), C=B.calData, day=B.today(), next=B.add(day,7);
+  const event={id:'gym-series',type:'task',title:'Зал · силовая тренировка',start:day+'T14:20',
+    end:day+'T16:05',repeat:{freq:'weekly'}};
+  B.put('e_'+event.id,event);
+  const [first,second]=C.occurrences(event,day,next);
   C.toggle(first);
   assert.equal(C.done(first),true);
-  assert.equal(C.done(next),false);
-  assert.equal(B.habitVal(habit,first.on),1);
-  assert.equal(B.habitVal(habit,next.on),0);
-  assert.equal(B.exportAll().docs['w_cal_gym-series_2026-11-18'].type,'gym');
-
-  const moved = {...first,id:'gym-moved',start:'2026-11-19T18:00',end:'2026-11-19T19:45',repeat:null,on:'2026-11-19'};
-  C.moveCompletions(event,moved,first.on,1,true);
+  assert.equal(C.done(second),false);
+  assert.equal(B.workouts().length,0);
+  assert.equal(B.get('ec_cal_gym-series_'+day).calendarId,event.id);
+  const shifted=B.add(day,1), moved={...first,id:'gym-moved',start:shifted+'T18:00',end:shifted+'T19:45',repeat:null,on:shifted};
+  C.moveCompletions(event,moved,day,1,true);
   assert.equal(C.done(first),false);
   assert.equal(C.done(moved),true);
-  assert.equal(B.habitVal(habit,moved.on),1);
-  B.put('w_manual',{id:'manual',date:moved.on});
   C.toggle(moved);
   assert.equal(C.done(moved),false);
-  assert.equal(B.habitVal(habit,moved.on),1);
+});
+
+test('retired workout plans stay archived and old automatic workout XP remains', () => {
+  const {B}=linkedPlanner(), day=B.today(), next=B.add(day,1);
+  const plan={id:'retired-gym',sportPlan:true,activity:'gym',type:'task',title:'План тренировки',start:day,end:next};
+  B.put('e_'+plan.id,plan);
+  B.put('w_cal_retired-gym_'+day,{id:'cal_retired-gym_'+day,calendarId:plan.id,date:day,type:'gym',at:+B.parse(day)});
+  B.put('h_sport',{id:'sport',auto:'sport',kind:'weekly',target:3,created:day});
+  assert.equal(B.calc().days[day].p.habits,B.XP.habit);
+  assert.equal(B.calData.events().length,0);
+  assert.equal(B.calData.allEvents()[0].id,plan.id);
+  assert.equal(B.boardData.completed().length,0);
+  B.put('boardlog_retired',{id:'retired',card:B.calData.boardCardId(plan,day),title:plan.title,at:+B.parse(day)},true,true);
+  B.put('boardlog_old-shad',{id:'old-shad',card:'shad:web:1',title:'Импортированный вебинар',at:+B.parse(day)},true,true);
+  B.put('boardlog_personal',{id:'personal',card:'task:manual',title:'Личная тренировка',at:+B.parse(day)},true,true);
+  assert.deepEqual(Array.from(B.boardData.historyLogs(day),x=>x.id),['personal']);
+  assert.equal(B.exportAll().docs['w_cal_retired-gym_'+day].calendarId,plan.id);
+});
+test('unchecking or moving an old calendar workout preserves the historical workout and XP', () => {
+  const {B}=linkedPlanner(), today=B.today(), next=B.add(today,1);
+  const event={id:'legacy-gym',type:'task',title:'Зал',start:today,end:next,on:today};
+  const id='cal_'+event.id+'_'+today;
+  B.put('e_'+event.id,event);
+  B.put('w_'+id,{id,calendarId:event.id,date:today,type:'gym',at:+B.parse(today)});
+  B.put('h_sport',{id:'sport',auto:'sport',kind:'weekly',target:3,created:today});
+  assert.equal(B.calData.done(event),true);
+  B.historyStep(()=>B.calData.toggle(event));
+  assert.equal(B.calData.done(event),false);
+  assert.equal(B.workouts().length,1);
+  assert.equal(B.calc().days[today].p.habits,B.XP.habit);
+  B.undo();
+  assert.equal(B.calData.done(event),true);
+
+  const moved={...event,id:'shifted-gym',on:next,start:next,end:B.add(next,1)};
+  B.calData.moveCompletions(event,moved,today,1,true);
+  assert.equal(B.calData.done(event),false);
+  assert.equal(B.calData.done(moved),true);
+  assert.equal(B.get('w_'+id).date,today);
+  assert.equal(B.calc().days[today].p.habits,B.XP.habit);
 });
 
 test('completing a regular calendar task leaves the workout tracker alone', () => {
@@ -436,10 +511,10 @@ test('onReady waits for first cloud snapshot, importAll clears undo and guards p
   assert.equal(next.remind, null);
 });
 
-test('Notes replaces Tasks in both navigation menus while old calendar and study links still open', () => {
+test('The upper navigation keeps legacy calendar, study, and notes routes reachable', () => {
   const {B, page} = planner();
   const stub = () => ({innerHTML: '', className: '', title: '', textContent: '', value: '', hidden: true, style: {}, scrollHeight: 24,
-    classList: {add() {}, remove() {}, toggle() {}}, addEventListener: () => {}, querySelector: () => stub(), querySelectorAll: () => [], contains: () => false});
+    classList: {add() {}, remove() {}, toggle() {}}, setAttribute() {}, addEventListener: () => {}, querySelector: () => stub(), querySelectorAll: () => [], contains: () => false});
   const elements = new Map();
   const getEl = id => { if (!elements.has(id)) elements.set(id, stub()); return elements.get(id); };
   page.document.getElementById = getEl;
@@ -461,7 +536,7 @@ test('Notes replaces Tasks in both navigation menus while old calendar and study
   vm.runInContext(fs.readFileSync('bamboo/js/calendar.js', 'utf8'), page);
   vm.runInContext(fs.readFileSync('bamboo/js/board.js', 'utf8'), page);
   B.views.notes = {render: () => '<h1>Заметки</h1>'};
-  B.shadPlanView = () => '<section>Темы ШАДа</section>';
+  B.views.shad = {render: () => '<h1>ШАД</h1>'};
   vm.runInContext(fs.readFileSync('bamboo/js/app.js', 'utf8'), page);
 
   assert.equal(B.views.tasks, undefined);
@@ -470,10 +545,15 @@ test('Notes replaces Tasks in both navigation menus while old calendar and study
     ['#/tasks/calendar/day','#/calendar/day',/data-cal-mode="day"/],
     ['#/tasks/week','#/calendar/week',/data-cal-mode="week"/],
     ['#/tasks/month','#/calendar/month',/data-cal-mode="month"/],
-    ['#/tasks/plan','#/study/shad',/Темы ШАДа/],
-    ['#/tasks/alberts','#/study/shad',/Темы ШАДа/],
-    ['#/study/alberts','#/study/shad',/Темы ШАДа/],
+    ['#/tasks/plan','#/today',/<h1>Сегодня<\/h1>/],
+    ['#/tasks/alberts','#/today',/<h1>Сегодня<\/h1>/],
+    ['#/study/alberts','#/today',/<h1>Сегодня<\/h1>/],
+    ['#/study/shad','#/shad',/<h1>ШАД<\/h1>/],
+    ['#/tasks/shad','#/shad',/<h1>ШАД<\/h1>/],
+    ['#/notes/testing','#/notes',/<h1>Заметки<\/h1>/],
     ['#/habits/history','#/today',/<h1>Сегодня<\/h1>/],
+    ['#/sport','#/today',/<h1>Сегодня<\/h1>/],
+    ['#/stats','#/today/stats',/<h1>Сегодня<\/h1>/],
     ['#/read/book','#/notes',/<h1>Заметки<\/h1>/],
     ['#/notes','#/notes',/<h1>Заметки<\/h1>/]
   ]){
@@ -482,17 +562,16 @@ test('Notes replaces Tasks in both navigation menus while old calendar and study
     assert.equal(page.location.hash, canonical);
     assert.match(getEl('main').innerHTML, content);
   }
-  for (const id of ['side', 'bottom']){
-    const menu = getEl(id).innerHTML;
-    assert.doesNotMatch(menu, /href="#\/(?:tasks|read|habits)/);
-    const notes = menu.indexOf('href="#/notes"'), calendar = menu.indexOf('href="#/calendar"'), board = menu.indexOf('href="#/board"');
-    assert.ok(notes > -1 && calendar > notes && board > calendar);
-  }
-  assert.equal((getEl('bottom').innerHTML.match(/class="bn\b/g) || []).length,5);
-  let more;
-  B.sheet = html => { more = html; };
-  B.acts.more();
-  assert.deepEqual([...more.matchAll(/href="#\/([^"]+)"/g)].map(match=>match[1]), ['sport','stats','search','settings']);
+  const menu = getEl('app-tabs').innerHTML;
+  assert.doesNotMatch(menu, /href="#\/(?:tasks|read|habits)/);
+  assert.deepEqual([...menu.matchAll(/href="#\/([^"]+)"/g)].map(match=>match[1]),
+    ['today','notes','calendar','board','shad']);
+  const row = getEl('app-navigation');
+  row.hidden = false;
+  B.acts.navToggle();
+  assert.equal(row.hidden,true);
+  B.acts.navToggle();
+  assert.equal(row.hidden,false);
 });
 
 test('ICS import opens the shared calendar choices with the inbox selected', () => {
@@ -519,39 +598,64 @@ function linkedPlanner({hidden} = {}) {
   if (hidden) page.localStorage.setItem('bamboo-calendar',JSON.stringify({hidden}));
   Object.assign(page,{TextEncoder,URLSearchParams});
   page.document.querySelector=()=>null;
-  for (const name of ['calendar-data','calendar','board-data','board','focus'])
+  for (const name of ['calendar-data','calendar','board-data','board','focus-history','main-task-streak'])
     vm.runInContext(fs.readFileSync('bamboo/js/'+name+'.js','utf8'),page);
   return {B,page};
 }
 
-test('Today preserves the saved crown and manual focus choices without bonus experience for extra tasks',()=>{
+test('Today preserves the saved crown and manual priorities without bonus experience for extra tasks',()=>{
   const {B}=linkedPlanner(), date=B.today();
   for (const [id,pri] of [['crown',4],['first',2],['second',2],['manual',4]]){
     B.saveTask(B.newTask({id,title:'Одинаковое название',due:date,pri}));
   }
   B.editDay(date,day=>{day.top=['crown']; day.focusExtras=['task:manual'];});
-  const chosen=()=>[...B.views.today.render().matchAll(/data-focus-card="([^"]+)" data-focus-role="(main|extra)"/g)]
-    .map(match=>[match[1],match[2]]);
-  assert.deepEqual(chosen(),[['task:crown','main'],['task:manual','extra'],['task:first','extra']]);
-  B.acts.todayFocusRemove({dataset:{id:'task:manual',d:date}});
-  assert.deepEqual(chosen(),[['task:crown','main'],['task:first','extra'],['task:second','extra']]);
-
-  let submit;
-  const error={hidden:true};
-  const form={elements:{main:{value:'task:second'},extra1:{value:'task:second'},extra2:{value:''}},
-    querySelector:()=>error,addEventListener:(_,fn)=>{submit=fn;}};
-  B.sheet=()=>{};
-  B.closeSheet=()=>{};
-  B.$=()=>form;
-  B.acts.todayFocusConfigure();
-  submit({preventDefault(){},currentTarget:form});
-  assert.match(error.textContent,/разные дела/);
-  form.elements.extra1.value='task:manual';
-  form.elements.extra2.value='task:first';
-  submit({preventDefault(){},currentTarget:form});
-  assert.deepEqual(chosen(),[['task:second','main'],['task:manual','extra'],['task:first','extra']]);
+  assert.match(B.views.today.render(),/data-act="crown"[^>]+data-id="crown"[^>]+aria-pressed="true"/);
+  assert.deepEqual(Array.from(B.day(date).focusExtras),['task:manual']);
   B.setDone(B.task('manual'),true);
   assert.equal(B.calc().days[date].p.tasks,B.XP.task);
+});
+
+test('Today uses an explicit main task and keeps it selected after ordinary completion',()=>{
+  const {B}=linkedPlanner(), date=B.today(), next=B.add(date,1);
+  B.saveTask(B.newTask({id:'selected',title:'Главное вручную',due:date}));
+  B.saveTask(B.newTask({id:'earlier',title:'Другое дело',due:date,time:'08:00'}));
+  const html=()=>B.views.today.render();
+  assert.equal(B.mainTaskForDay(date),null);
+  assert.match(html(),/data-act="todayMainPick"[^>]*>Выбрать главное дело/);
+  let sheet;
+  B.sheet=markup=>{sheet=markup;};
+  B.closeSheet=()=>{};
+  B.acts.todayMainPick({dataset:{d:date}});
+  assert.match(sheet,/Главное вручную/);
+  B.acts.todayMainSelect({dataset:{d:date,key:'task:selected:'+date}});
+  assert.equal(B.day(date).top[0],'selected');
+  assert.match(html(),/today-main-check[^>]*data-act="toggleTask"[^>]*data-id="selected"/);
+  assert.ok(html().indexOf('class="today-main"') < html().indexOf('class="card day-agenda"'));
+  B.setDone(B.task('selected'),true);
+  assert.equal(B.mainTaskForDay(date).done,true);
+  assert.match(html(),/today-main-check[^>]*aria-pressed="true"/);
+  assert.equal(B.calc().days[date].p.tasks,B.XP.taskP1);
+  assert.equal(B.mainTaskForDay(next),null);
+
+  B.setDone(B.task('selected'),false);
+  B.saveTask({...B.task('selected'),due:next});
+  assert.equal(B.mainTaskForDay(date),null);
+  assert.equal(B.mainTaskForDay(next),null);
+  assert.equal(B.day(date).top[0],'selected');
+});
+
+test('Today completes a crowned calendar task through the shared occurrence action',()=>{
+  const {B}=linkedPlanner(), date=B.today();
+  const event={id:'primary',type:'task',title:'Выбранное вхождение',
+    start:date+'T12:00',end:date+'T13:00',repeat:{freq:'daily',every:1}};
+  B.put('e_primary',event);
+  B.acts.crownItem({dataset:{d:date,id:'event:primary',card:B.boardData.eventId(event,date)}});
+  assert.match(B.views.today.render(),/today-main-check[^>]*data-act="acToggleTask"[^>]*data-id="primary"/);
+  B.acts.acToggleTask({dataset:{id:'primary',on:date}});
+  assert.equal(B.mainTaskForDay(date).done,true);
+  const next=B.add(date,1);
+  assert.equal(B.mainTaskForDay(next),null);
+  assert.equal(B.calData.done(B.calData.occurrences(B.calData.getEvent('primary'),next,next)[0]),false);
 });
 
 test('Today uses only visible calendar occurrences and preserves untimed tasks and the legacy crown',()=>{
@@ -644,69 +748,6 @@ test('Today updates its weekly invitation at Sunday evening and civil midnight w
   assert.doesNotMatch(B.views.today.render(),/Подведи итоги недели/);
 });
 
-function sportPlanner(){
-  const {B,page}=linkedPlanner();
-  B.historyToast = (_,action) => B.historyStep(action);
-  vm.runInContext(fs.readFileSync('bamboo/js/sport.js','utf8'),page);
-  return B;
-}
-
-test('training month ignores old gym schedules, preserves actuals and colors only explicit missed plans red', () => {
-  const B=sportPlanner(), today=B.today(), past=B.add(today,-2), other=B.add(today,-1), future=B.add(today,1);
-  const legacy={id:'legacy',date:other,type:'gym',note:'Старая запись',ex:[{name:'Приседания',sets:[{r:8,w:40}]}]};
-  B.put('e_gym',{id:'gym',title:'Зал',activity:'gym',type:'task',start:past,end:B.add(past,1),repeat:{freq:'daily',every:1}});
-  B.put('w_legacy',legacy);
-  const cell = day => B.views.sport.render(today.slice(0,7)).match(new RegExp('<button[^>]+data-d="'+day+'"[^>]*>'))?.[0];
-  assert.doesNotMatch(cell(past),/data-sport-state/);
-  assert.doesNotMatch(cell(today),/data-sport-state/);
-  assert.doesNotMatch(cell(future),/data-sport-state/);
-  assert.match(cell(other),/data-sport-state="done"/);
-  assert.match(B.views.sport.render(other),/Старая запись|Приседания/);
-  assert.doesNotMatch(B.views.sport.render(other),/data-act="sportPlanDay"/);
-  const plan=day=>B.acts.sportPlanDay({dataset:{d:day}});
-  plan(past); plan(today); plan(future); plan(other);
-  assert.equal(B.calData.events().filter(event=>event.sportPlan).length,3);
-  assert.match(cell(past),/data-sport-state="missed"/);
-  assert.match(cell(today),/data-sport-state="planned"/);
-  assert.match(cell(future),/data-sport-state="planned"/);
-  assert.doesNotMatch(B.views.sport.render(future),/data-in="sportEntry"|data-act="sportMarkDone"/);
-  const pending=B.calData.events().find(event=>event.sportPlan && event.start===future);
-  B.acts.sportCancelPlan({dataset:{d:future,id:pending.id}});
-  assert.doesNotMatch(cell(future),/data-sport-state/);
-  assert.deepEqual(B.get('w_legacy'),legacy);
-});
-
-test('explicit training uses the shared calendar workout key and moving its plan preserves the original actual', () => {
-  const B=sportPlanner(), C=B.calData, today=B.today(), tomorrow=B.add(today,1);
-  B.acts.sportPlanDay({dataset:{d:today}});
-  const plan=C.events()[0], item={...plan,on:today}, id='cal_'+plan.id+'_'+today;
-  assert.equal(plan.type,'task');
-  assert.equal(B.calendarView.plannerEventDays(today,today,()=>true).get(today)[0].id,plan.id);
-  B.acts.sportMarkDone({dataset:{d:today}});
-  assert.equal(B.workouts().length,1);
-  assert.equal(C.done(item),true);
-  assert.equal(B.get('w_'+id).calendarId,plan.id);
-  B.inputs.sportNoteOld({dataset:{id},value:'Бег и растяжка'});
-  B.acts.sportCancelPlan({dataset:{d:today,id:plan.id}});
-  assert.equal(B.get('e_'+plan.id),plan);
-  assert.doesNotMatch(B.views.sport.render(today),/data-act="sportCancelPlan"|data-act="sportShowMove"/);
-
-  B.calendarView.movePlannerEvent({...item,k:'event'},today,tomorrow);
-  const moved={...B.get('e_'+plan.id),on:tomorrow};
-  assert.equal(moved.start,tomorrow);
-  assert.equal(C.toggle(moved),false);
-  assert.equal(C.done(moved),false);
-  assert.equal(B.workouts().length,1);
-  assert.equal(B.get('w_'+id).date,today);
-  assert.equal(B.get('w_'+id).note,'Бег и растяжка');
-
-  const split = {...plan,id:'same-day-occurrence',on:today};
-  C.moveCompletions(plan,split,today,0,true);
-  assert.equal(B.workouts().length,1);
-  assert.equal(C.workout(split).date,today);
-  assert.equal(C.workout(split).note,'Бег и растяжка');
-});
-
 test('calendar week and expanded month keep ordinary events and add checkboxes only to tasks', () => {
   const {B}=linkedPlanner(), day=B.today();
   const slot={start:day+'T12:00',end:day+'T12:30'};
@@ -719,11 +760,11 @@ test('calendar week and expanded month keep ordinary events and add checkboxes o
   B.acts.acFullMonth();
   for(const view of ['week','month']){
     const html=B.views.calendar.render(view);
-    for (const id of ['vacuum','packing','travel']){
+    for (const id of ['vacuum','packing','travel','gym']){
       assert.match(html,new RegExp('data-id="'+id+'"'));
       assert.doesNotMatch(html,new RegExp('data-act="acToggleTask" data-id="'+id+'"'));
     }
-    for(const id of ['gym','practice','errand']) assert.match(html,new RegExp('data-act="acToggleTask" data-id="'+id+'"'));
+    for(const id of ['practice','errand']) assert.match(html,new RegExp('data-act="acToggleTask" data-id="'+id+'"'));
   }
   assert.equal(B.calendarView.itemsBetween(day,day).length,6);
   B.put('e_vacuum',{...B.get('e_vacuum'),type:'task'});
@@ -794,7 +835,7 @@ test('moving a calendar task preserves its lane but only the current occurrence 
   assert.equal(B.boardData.history('2026-11-18').done.filter(c=>c.id===first).length,1);
 });
 
-test('today board includes checkable slots, SHAD and live tasks in planner order', () => {
+test('today board includes checkable slots and live tasks in planner order', () => {
   const {B,page}=linkedPlanner(), day=B.today(), tomorrow=B.add(day,1), yesterday=B.add(day,-1);
   function putTask(id,due,extra={}){B.saveTask(B.newTask({id,title:id,due,...extra}));}
   putTask('Вторая',day,{ord:20});
@@ -809,12 +850,12 @@ test('today board includes checkable slots, SHAD and live tasks in planner order
   B.put('h_py',{id:'py',name:'Питон',created:yesterday});
   B.put('e_py',{id:'py',habitId:'py',title:'Python',type:'task',repeat:{freq:'daily'},start:yesterday+'T16:00',end:yesterday+'T17:00'});
   B.put('e_slot',{id:'slot',title:'Слот',type:'task',start:day,end:tomorrow});
-  B.shad.plan=[
-    {n:1,t:'Линал',wp:true,hp:true,w:{date:day},h:{date:day,from:'09:30'}},
-    {n:2,t:'Без дня',w:{date:day},wk:B.weekStart(day)}, {n:3,t:'Позже',w:{date:tomorrow},wp:true}];
-  B.phx.dl={normal:{id:'normal',due:day,title:'Только просмотр'},mirror:{id:'mirror',due:day,shad:1,title:'Основное ДЗ'},elsewhere:{id:'elsewhere',due:day,shad:3,title:'Срок сдачи'},fix:{id:'fix',due:day,shad:1,fix:true,title:'Пересдача'}};
+  B.put('p_shad',{id:'shad',name:'ШАД'});
+  putTask('Ручная задача ШАДа',day,{proj:'shad',ord:15});
+  B.put('e_manual',{id:'manual',title:'Ручное событие ШАДа',proj:'shad',start:day+'T09:00',end:day+'T09:50'});
+  B.phx.dl={normal:{id:'normal',due:day,title:'Только просмотр'}};
   const ids=()=>Array.from(B.boardData.all(),c=>c.id);
-  assert.deepEqual(ids(),['event:slot:single','task:Первая','task:Вторая','shad:web:1','phagi:elsewhere','phagi:fix','shad:hw:1','task:Обед','event:py:'+day]);
+  assert.deepEqual(ids(),['event:slot:single','task:Первая','task:Ручная задача ШАДа','task:Вторая','task:Обед','event:py:'+day]);
   B.boardData.move(B.boardData.get('event:py:'+day),'done');
   assert.equal(B.day(day).h.py,1);
   const py=Array.from(B.boardData.completed()).filter(c=>c.title==='Python');
@@ -840,12 +881,8 @@ test('completion archive uses actual marks, deduplicates and removes re-opened i
   B.put('e_just-meeting',{id:'just-meeting',title:'Обычное событие',start:prev,end:B.add(prev,1)});
   B.put('e_just-meeting',null);
   assert(!B.list('boardlog_').some(x=>x.source==='event' && x.card==='event:just-meeting:single'));
-  B.shad.plan=[{n:4,t:'Непрерывность',wp:true,hp:true,w:{date:day},h:{date:day}}];
-  B.shad.marks[4]={s:3,at:stamp};
   const archive=()=>Array.from(B.boardData.completed(),x=>[x.title,x.day]);
-  assert.deepEqual(archive(),[['Зал',prev],['Непрерывность',''],['Непрерывность','']]);
-  B.boardData.move(B.boardData.get('shad:hw:4'),'active');
-  assert.equal(B.boardData.completed().filter(x=>x.title==='Непрерывность').length,1);
+  assert.deepEqual(archive(),[['Зал',prev]]);
   B.setDone(B.task('arch'),false);
   B.boardData.move(B.boardData.get('event:g:single'),'plan');
   assert(!archive().some(([title])=>title==='Зал'||title==='Решено раньше'));
@@ -880,40 +917,36 @@ test('overnight tasks use today’s visible time and completed exceptions surviv
   assert(!B.boardData.completed().some(c=>c.id==='event:daily:'+day));
 });
 
-test('SHAD webinar and homework keep independent completion dates in both clients', async () => {
-  const {B,page}=linkedPlanner(), day=B.today(), next=B.add(day,1);
-  B.shad.plan=[{n:35,t:'Матанализ',wp:true,w:{date:day},hp:true,h:{date:next}}];
-  await B.setShadStage(35,2);
-  const w=B.shad.marks[35].at, h=+B.parse(next);
-  const ext=page.ShadStages.change(B.shad.marks[35],3,h);
-  assert.equal(page.ShadStages.completionTimes(ext).web,w);
-  assert.equal(page.ShadStages.completionTimes(ext).hw,h);
-  B.shad.marks[35]={...ext,note:'Решил заново'};
-  const dates=()=>Object.fromEntries(Array.from(B.boardData.completed(),c=>[c.part,c.day]));
-  assert.deepEqual(dates(),{hw:next,web:day});
-  const externalReset=page.ShadStages.change(ext,1,h+100);
-  assert(!externalReset.completed.web && !externalReset.completed.hw);
-  B.shad.marks[35]=externalReset;assert.deepEqual(dates(),{});
-  B.shad.marks[35]={...externalReset,s:3,at:h+200};
-  assert.deepEqual(dates(),{web:'',hw:''}); // Older app wrote a new stage without completion timestamps.
-});
-
 test('two devices completing the same Pomodoro phase contribute one session', () => {
   const {B,page}=linkedPlanner();
-  const start=page.Date.now(),total=60000;
+  const start=page.Date.now()-120000,total=60000;
   const t={id:'work',phase:'work',mode:'pomo',running:true,left:total,total,until:start+total};
   const put=(id,parent,at,timer)=>B.put('focusop_'+id,{id,parent,at,timer},false,true);
   put('work','',start,t);
   put('pause2','work',start+10000,{...t,running:false,left:50000});
   put('pause1','work',start+10000,{...t,running:false,left:50000});
   put('resume','pause1',start+30000,{...t,until:start+80000});
-  assert.equal(B.focus.sessions(start+60000).length,0);
-  assert.equal(B.focus.sessions(start+80000).length,1);
+  assert.equal(B.focusHistory.sessions(start+60000).length,0);
+  assert.equal(B.focusHistory.sessions(start+80000).length,1);
   put('break2','resume',start+82000,{...t,id:'b2',phase:'break',until:start+900000});
   put('break1','resume',start+81500,{...t,id:'b1',phase:'break',until:start+900000});
-  assert.equal(B.focus.current().id,'break1');
-  assert.equal(B.focus.sessions(start+1000000).length,1);
-  assert.equal(B.focus.activity(B.today()).length,4);
+  assert.equal(B.focusHistory.activity(B.today()).at(-1).время,B.hm(start+81500));
+  assert.equal(B.focusHistory.sessions(start+1000000).length,1);
+  assert.equal(B.focusHistory.activity(B.today()).length,4);
+});
+
+test('an unfinished timer stays outside history after its deadline and after reload', () => {
+  const {B,page}=linkedPlanner();
+  const launch=page.Date.now(), total=60000;
+  for (const [id,at] of [['done',launch-120000],['open',launch-30000]]){
+    B.put('focusop_'+id,{id,parent:id==='done'?'':'done',at,timer:{id,phase:'work',running:true,total,until:at+total}});
+  }
+  const sessionIds=()=>Array.from(B.focusHistory.sessions(),s=>s.id);
+  assert.deepEqual(sessionIds(),['done']);
+  page.Date.now=()=>launch+120000;
+  assert.deepEqual(sessionIds(),['done']);
+  vm.runInContext(fs.readFileSync('bamboo/js/focus-history.js','utf8'),page);
+  assert.deepEqual(sessionIds(),['done']);
 });
 
 test('weekly export compares the same weekdays and keeps the daily notebook private', () => {
@@ -982,7 +1015,99 @@ test('moving a calendar row from the second day moves just its occurrence and bo
   assert.equal(B.calData.events().length,2);
 });
 
-test('pre-existing detached occurrences resolve both focus links and count each original session once',()=>{
+test('main task streak only counts new selected completions and survives undo, redo and backup', () => {
+  const {B,page}=linkedPlanner(), today=B.today(), next=B.add(today,1);
+  const old=page.Date.now()-86400000;
+  const make=(id,due,done=false)=>B.saveTask(B.newTask({id,due,done,doneAt:done?old:null}));
+  make('already',today,true);
+  B.editDay(today,d=>{d.top=['already'];});
+  assert.equal(B.mainTaskStreak().count,0);
+  make('first',today);
+  make('other',today);
+  B.editDay(today,d=>{d.top=['first'];});
+  B.historyStep(()=>B.setDone(B.task('other'),true));
+  assert.equal(B.mainTaskStreak().count,0);
+  B.historyStep(()=>B.setDone(B.task('first'),true));
+  assert.equal(B.mainTaskStreak().count,1);
+  assert.equal(B.undo(),true);
+  assert.equal(B.mainTaskStreak().count,0);
+  assert.equal(B.redo(),true);
+  assert.equal(B.mainTaskStreak().count,1);
+  page.Date.now=()=>+B.parse(next);
+  assert.equal(B.mainTaskStreak().count,1);
+  assert.equal(B.mainTaskStreak().completedToday,false);
+  make('second',next);
+  B.editDay(next,d=>{d.top=['second'];});
+  B.boardData.move(B.boardData.get('task:second'),'done');
+  assert.equal(B.mainTaskStreak().count,2);
+  assert.equal(B.mainTaskStreak().completedToday,true);
+  const restored=linkedPlanner().B;
+  restored.importAll(JSON.parse(JSON.stringify(B.exportAll())));
+  assert.equal(restored.mainTaskStreak(next).count,2);
+  B.setDone(B.task('second'),false);
+  assert.equal(B.mainTaskStreak(next).count,1);
+  B.setDone(B.task('second'),true);
+  assert.equal(B.mainTaskStreak(B.add(next,2)).count,0);
+});
+
+test('main task streak credits the chosen calendar occurrence', () => {
+  const {B}=linkedPlanner(), today=B.today(), next=B.add(today,1);
+  const series={id:'main-repeat',type:'task',title:'Тренировка',start:today+'T10:00',end:today+'T11:00',repeat:{freq:'daily'}};
+  B.put('e_'+series.id,series);
+  B.editDay(today,d=>{d.focus='event:'+series.id;d.focusOccurrence=B.boardData.eventId(series,today);});
+  B.calData.toggle({...series,on:next});
+  assert.equal(B.mainTaskStreak().count,0);
+  B.historyStep(()=>B.calData.toggle({...series,on:today}));
+  assert.equal(B.mainTaskStreak().count,1);
+  B.calData.toggle({...series,on:today});
+  assert.equal(B.mainTaskStreak().count,0);
+});
+
+test('a transferred task cannot earn the old day and a stale legacy choice does not hide a valid one', () => {
+  const {B}=linkedPlanner(), today=B.today(), next=B.add(today,1);
+  for(const id of ['moved-main','valid-main','other-main'])B.saveTask(B.newTask({id,due:today}));
+  B.editDay(today,d=>{d.top=['moved-main','valid-main'];});
+  B.saveTask({...B.task('moved-main'),due:next});
+  B.boardData.move(B.boardData.get('task:moved-main'),'done');
+  assert.equal(B.mainTaskStreak().count,0);
+  assert.equal(B.mainTaskForDay(today).id,'task:valid-main');
+  B.setDone(B.task('valid-main'),true);
+  B.editDay(today,d=>{d.top=['other-main'];});
+  B.setDone(B.task('other-main'),true);
+  assert.equal(B.mainTaskStreak().count,1);
+  B.setDone(B.task('other-main'),false);
+  assert.equal(B.mainTaskStreak().count,1);
+  B.setDone(B.task('valid-main'),false);
+  assert.equal(B.mainTaskStreak().count,0);
+
+  B.saveTask(B.newTask({id:'moved-and-done',due:today}));
+  B.editDay(today,d=>{d.top=['moved-and-done'];});
+  B.saveTask({...B.task('moved-and-done'),due:next,done:true,doneAt:Date.now()});
+  assert.equal(B.mainTaskStreak().count,0);
+});
+
+test('a cloud snapshot restores earned days without crediting old completed main tasks', async () => {
+  const {B,page}=linkedPlanner(), today=B.today(), prior=B.add(today,-1);
+  let snapshot;
+  page.BVAUTH={ready:Promise.resolve({role:'admin'})};
+  page.claude={use:async()=>({
+    collection:name=>({onSnapshot(fn){if(name==='bamboo')snapshot=fn;}})
+  })};
+  await B.connect();
+  const base={
+    cfg:{start:prior},
+    ['d_'+today]:{top:['old']},
+    t_old:B.newTask({id:'old',due:today,done:true,doneAt:+B.parse(prior)})
+  };
+  const publish=docs=>snapshot({docs:Object.entries(docs).map(([id,value])=>({id,data:()=>value}))});
+  publish(base);
+  assert.equal(B.mainTaskStreak().count,0);
+  publish({...base,['mainstreak_'+prior+'_task%3Aother']:{date:prior,card:'task:other',owner:'task:other'}});
+  assert.equal(B.mainTaskStreak().count,1);
+  assert.equal(B.mainTaskStreak().completedToday,false);
+});
+
+test('pre-existing detached occurrences preserve both recorded sessions',()=>{
   const {B,page}=linkedPlanner(), day=B.today(), next=B.add(day,1);
   const previous='event:past-series:'+day, current='event:past-exception:single';
   B.put('e_past-series',{id:'past-series',type:'task',title:'Серия',start:day,end:next,repeat:{freq:'daily'},skip:[day]});
@@ -999,33 +1124,22 @@ test('pre-existing detached occurrences resolve both focus links and count each 
     assert.equal(card.ref,'past-exception');
   }
   assert.equal(B.boardData.all(next).filter(card=>card.id===current).length,1);
-  assert.deepEqual(Array.from(B.focus.timeByCard(),([id,ms])=>[id,ms]),[[current,20*60000]]);
-  assert.deepEqual(Array.from(B.focus.sessions(),s=>[s.card,s.minutes]),[[previous,10],[current,10]]);
+  assert.deepEqual(Array.from(B.focusHistory.sessions(),s=>[s.card,s.minutes]),[[previous,10],[current,10]]);
 });
 
-test('full month shows every scheduled item and the unassigned items for each week', () => {
-  const {B,page}=linkedPlanner(), day=B.today(), next=B.add(day,1), week=B.weekStart(day);
+test('full month shows every scheduled item in its calendar day', () => {
+  const {B,page}=linkedPlanner(), day=B.today(), next=B.add(day,1);
   B.$=()=>null;
   for(let i=1;i<=6;i++) B.put('e_event'+i,{id:'event'+i,title:'Событие '+i,start:day+'T09:15',end:day+'T10:45'});
   B.put('e_overnight',{id:'overnight',title:'Ночное занятие',start:day+'T22:10',end:next+'T01:20'});
-  B.shad.plan=[
-    {n:17,t:'Вебинар без дня',w:{date:day},wk:week},
-    {n:18,t:'Следующая неделя',h:{date:B.add(day,7)},hk:B.add(week,7)},
-    {n:19,t:'Отложено',w:{date:day,someday:true},wk:week}
-  ];
   const render=()=>B.views.calendar.render('month');
   assert.match(render(),/Ещё 4/);
   B.acts.acFullMonth();
   const html=render();
-  assert.doesNotMatch(html,/class="ac-more"/);
+  assert.doesNotMatch(html,/class="ac-more"|class="ac-week-plan"/);
   assert.equal((html.match(/<small class="ac-month-time">09:15–10:45/g)||[]).length,6);
   assert.match(html,/>С 22:10<\/small>/);
   assert.match(html,/>До 01:20<\/small>/);
-  const plans=new Map(Array.from(html.matchAll(/class="ac-week-plan" data-week="([^"]+)"[^>]*>([\s\S]*?)<\/section>/g),m=>[m[1],m[2]]));
-  assert.equal(plans.size,6);
-  assert.match(plans.get(week),/Вебинар без дня/);
-  assert.doesNotMatch(plans.get(week),/Следующая неделя|Отложено/);
-  assert.match(plans.get(B.add(week,7)),/Следующая неделя/);
   assert.equal(JSON.parse(page.localStorage.getItem('bamboo-calendar')).fullMonth,true);
   B.acts.acFullMonth();
   assert.match(render(),/Ещё 4/);
@@ -1050,7 +1164,7 @@ test('year overview shows all twelve months, leap days, and available dates', ()
 });
 
 test('«Когда-нибудь» сохраняет задачу и отдельное вхождение события, допускает отмену и переживает перезапуск',()=>{
-  const {B}=linkedPlanner({hidden:['@shad']}), day=B.today(), next=B.add(day,1), C=B.calData;
+  const {B}=linkedPlanner(), day=B.today(), next=B.add(day,1), C=B.calData;
   B.historyToast=(_,action)=>B.historyStep(action);B.closeSheet=()=>{};B.toast=()=>{};
   B.updTask=(id,fields)=>B.saveTask({...B.task(id),...fields});
   const task=B.newTask({id:'prepare',title:'Подготовка к ПР',due:day,time:'13:00',est:40,notes:'План',remind:{at:B.add(day,-1)+'T17:45'}});
@@ -1076,11 +1190,11 @@ test('«Когда-нибудь» сохраняет задачу и отдел�
   assert.equal(C.done({...saved,on:day}),true);assert.equal(C.occurrences(saved,day,next).length,0);
   assert.equal(B.calendarView.itemsBetween(day,day).length,0);
   assert.equal(B.calendarView.itemsBetween(next,next).filter(e=>e.id==='lesson').length,1);
-  const restored=linkedPlanner({hidden:['@shad']}).B;
+  const restored=linkedPlanner().B;
   restored.importAll(JSON.parse(JSON.stringify(B.exportAll())));
-  restored.acts.acShadToggle();
+  restored.acts.acUndatedToggle();
   const html=restored.views.calendar.render('day');
-  assert.match(html,/Когда-нибудь · 1/);assert.match(html,/Выполненные · 1/);assert.match(html,/data-act="acUndatedPick" data-k="task" data-id="prepare"/);
+  assert.match(html,/Без даты · .*?>1<\/span>/);assert.match(html,/Выполненные · 1/);assert.match(html,/data-act="acUndatedPick" data-k="task" data-id="prepare"/);
   assert.equal(restored.calData.undatedEvents()[0].seriesId,'lesson');
   const parkedTask=restored.task(task.id);
   restored.saveTask({...parkedTask,due:next});
@@ -1089,19 +1203,20 @@ test('«Когда-нибудь» сохраняет задачу и отдел�
   assert.equal(restored.task('independent').remind.at,next+'T08:00');
 });
 
-test('счётчик «Без даты» учитывает видимые незавершённые дела и раздельные стадии веба и ДЗ',()=>{
+test('счётчик «Без даты» учитывает видимые незавершённые дела',()=>{
   const {B}=linkedPlanner({hidden:['other']});
   B.put('p_other',{id:'other',name:'Скрытые'});
   B.saveTask(B.newTask({id:'old',title:'Готовая задача',done:true}));
   B.saveTask(B.newTask({id:'hidden',title:'Скрытая задача',proj:'other'}));
-  B.shad.plan=[{n:20,t:'Прошёл веб',w:{someday:true},h:{someday:true}},
-    {n:21,t:'Готовы оба',w:{someday:true},h:{someday:true}},
-    {n:22,t:'Неделя',w:{date:B.today()},wk:B.weekStart(B.today())}];
-  B.shad.marks={20:{s:2},21:{s:3}};
-  B.acts.acShadToggle();
+  B.saveTask(B.newTask({id:'own',title:'Личная задача по ШАДу'}));
+  B.put('e_own',{id:'own',title:'Личное событие по ШАДу',start:'',end:'',undatedSlot:{start:B.today(),end:B.add(B.today(),1)}});
+  B.acts.acUndatedToggle();
   const html=B.views.calendar.render('day');
-  assert.match(html,/Когда-нибудь · 1/);assert.match(html,/ШАД на неделю · 1/);
+  assert.match(html,/Без даты · .*?>2<\/span>/);
+  assert.match(html,/<h2 class="ac-undated-title">Когда-нибудь<\/h2>/);
+  assert.doesNotMatch(html,/ШАД на неделю|Скрытая задача/);
   const [open,closed]=html.split('class="ac-undated-done"');
-  assert.match(open,/data-id="20" data-part="hw"/);assert.doesNotMatch(open,/data-id="20" data-part="web"|Готовая задача|Готовы оба/);
-  assert.match(closed,/Выполненные · 4/);assert.match(closed,/Готовая задача/);assert.doesNotMatch(html,/Скрытая задача/);
+  assert.match(open,/Личная задача по ШАДу/);assert.match(open,/Личное событие по ШАДу/);
+  assert.doesNotMatch(open,/Готовая задача/);
+  assert.match(closed,/Выполненные · 1/);assert.match(closed,/Готовая задача/);
 });

@@ -1,8 +1,11 @@
 <resources>
-    <style name="ZovTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#14221A</item>
-        <item name="android:statusBarColor">#14221A</item>
-        <item name="android:navigationBarColor">#14221A</item>
-        <item name="android:colorAccent">#86C99A</item>
+    <style name="ZovTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#303030</item>
     </style>
 </resources>

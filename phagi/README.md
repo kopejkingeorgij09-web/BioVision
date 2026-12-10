@@ -79,6 +79,4 @@ node phagi/tests/forest-scene.cjs
 node phagi/tests/forest-pwa.cjs http://127.0.0.1:18754/phagi/
 node phagi/tests/lesson-workflows.cjs http://127.0.0.1:18754/phagi/
 node phagi/tests/calendar-workflows.cjs http://127.0.0.1:18754/phagi/
-node --test bamboo/tests/grove-days.test.cjs bamboo/tests/grove-light.test.cjs
-node bamboo/tests/grove-shadows.cjs
 ```

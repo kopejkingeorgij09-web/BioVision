@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Зов леса</title>
-<meta name="description" content="Зов леса: план дня, заметки, календарь и тренировки. Завершённые сеансы фокуса выращивают лес.">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#F4EFE4">
+<meta name="description" content="Зов леса: план дня, заметки, календарь и тренировки.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FFFFFF">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -16,59 +16,56 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;1,500&family=JetBrains+Mono:wght@400;500&display=swap">
 <!-- Поднимай v= у всех файлов при каждом изменении, иначе телефон возьмёт старые из кеша -->
-<link rel="stylesheet" href="style.css?v=20261206-calendar-forest">
-<link rel="stylesheet" href="notes-library.css?v=20261205-notes-library">
+<link rel="stylesheet" href="style.css?v=20261210-today-stats">
+<link rel="stylesheet" href="notes-library.css?v=20261210-organize">
 <link rel="stylesheet" href="notes-map.css?v=20261205-notes-library">
-<link rel="stylesheet" href="calendar.css?v=20261206-entry-spruce">
-<link rel="stylesheet" href="board.css?v=20261205-today">
-<link rel="stylesheet" href="focus.css?v=20261201-grove-light">
-<link rel="stylesheet" href="grove.css?v=20261206-entry-spruce">
-<!-- облако и вход по коду общие с БиоВизом и трекером ШАДа -->
+<link rel="stylesheet" href="calendar.css?v=20261210-top-tabs">
+<link rel="stylesheet" href="board.css?v=20261210-planner">
+<!-- Облако и вход по коду общие с БиоВизом. -->
 <script src="../bioviz/x/cloud.js?v=5"></script>
 </head>
 <body>
-<aside class="side" id="side"></aside>
 <header class="topbar" id="topbar">
-  <a class="tb-brand" href="#/today"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-5"/><path d="M12 3 6 11h3l-4 6h14l-4-6h3z"/></svg><b>Зов леса</b></a>
-  <a class="tb-search" href="#/search" aria-label="Поиск"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></a>
-  <button class="tb-theme" data-act="themeNext" aria-label="Сменить тему" title="Сменить тему"></button>
-  <a class="tb-lvl" href="#/stats" aria-label="Уровень и итоги"></a>
-  <a class="tb-sync sync" href="#/settings" aria-label="Синхронизация"><i></i></a>
+  <button class="nav-toggle" type="button" data-act="navToggle" aria-controls="app-navigation" aria-expanded="true" aria-label="Скрыть разделы" title="Скрыть разделы">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+  <div class="nav-row" id="app-navigation">
+    <nav class="nav-tabs" id="app-tabs" aria-label="Разделы"></nav>
+    <div class="nav-tools">
+      <a class="nav-tool" href="#/search" aria-label="Поиск" title="Поиск"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></a>
+      <a class="nav-tool nav-settings sync" id="app-sync" href="#/settings" aria-label="Настройки"><span aria-hidden="true" data-nav-gear></span><i aria-hidden="true"></i></a>
+    </div>
+  </div>
 </header>
 <main id="main"></main>
-<nav class="bottom bd-nav" id="bottom"></nav>
 
 <div class="scrim" id="scrim" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="scrim dlg-scrim" id="dlgScrim" hidden><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/shad-stage.js?v=1"></script>
-<script src="js/core.js?v=20261206-entry-spruce"></script>
+<script src="js/core.js?v=20261210-midnight"></script>
 <script src="js/ui.js?v=20261206-entry-spruce"></script>
 <script src="js/alberts-model.js?v=2"></script>
 <script src="js/day-plan.js?v=1"></script>
-<script src="js/note-editor.js?v=20261205-notes-library"></script>
-<script src="js/notes-library.js?v=20261205-today"></script>
+<script src="js/note-editor.js?v=20261210-text-editor"></script>
+<script src="js/notes-library.js?v=20261210-workspace"></script>
 <script src="js/note-map.js?v=20261205-notes-library"></script>
-<script src="js/today.js?v=20261206-entry-spruce"></script>
-<script src="js/notes.js?v=20261205-today"></script>
-<script src="js/tasks.js?v=20261206-entry-spruce"></script>
-<script src="js/calendar-data.js?v=20261206-entry-spruce"></script>
+<script src="js/today.js?v=20261210-today-stats"></script>
+<script src="js/notes.js?v=20261210-text-editor"></script>
+<script src="js/tasks.js?v=20261210-organize"></script>
+<script src="js/calendar-data.js?v=20261210-organize"></script>
 <script src="js/calendar-clock.js?v=1"></script>
-<script src="js/calendar.js?v=20261206-entry-spruce"></script>
-<script src="js/board-data.js?v=20261206-entry-spruce"></script>
-<script src="js/board.js?v=20261206-entry-spruce"></script>
-<script src="js/grove-location.js?v=20261206-calendar-forest"></script>
-<script src="js/focus-grove.js?v=20261206-entry-spruce"></script>
-<script src="js/grove-ledger.js?v=20261206-entry-spruce"></script>
-<script src="js/focus.js?v=20261206-entry-spruce"></script>
-<script src="js/shadplan.js?v=10"></script>
+<script src="js/calendar.js?v=20261210-today-stats"></script>
+<script src="js/board-data.js?v=20261210-organize"></script>
+<script src="js/board.js?v=20261210-today-stats"></script>
+<script src="js/focus-history.js?v=1"></script>
+<script src="js/main-task-streak.js?v=20261210-organize"></script>
 <script src="js/alberts.js?v=20261205-today"></script>
-<script src="js/sport.js?v=20261205-training-plan"></script>
-<script src="js/music.js?v=3"></script>
-<script src="js/stats.js?v=20261206-entry-spruce"></script>
-<script src="js/search.js?v=20261205-today"></script>
-<script src="js/keys.js?v=20261206-entry-spruce"></script>
-<script src="js/app.js?v=20261206-calendar-forest"></script>
+<script src="js/stats.js?v=20261210-today-stats"></script>
+<script src="js/search.js?v=20261210-today-stats"></script>
+<script src="js/keys.js?v=20261210-today-stats"></script>
+<script src="js/shad-catalog.js?v=1"></script>
+<script src="js/shad-tracker.js?v=1"></script>
+<script src="js/app.js?v=20261210-date-tab"></script>
 </body>
 </html>

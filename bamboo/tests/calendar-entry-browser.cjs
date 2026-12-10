@@ -148,48 +148,56 @@ async function run() {
     await field('endAt').fill(links.shifted+'T15:45');
     await save();
     await page.reload();
-    await page.waitForFunction(()=>window.B?.focus && document.querySelector('.ac'));
+    await page.waitForFunction(()=>window.B?.focusHistory && document.querySelector('.ac'));
     const afterSplit=await page.evaluate(({singleCard,laterCard,future,shifted})=>{
       const project=(id,on)=>{
         const card=B.boardData.get(id);
         return {key:card?.id,title:card?.title,on:card?.on,lane:card?.lane,ref:card?.ref,
-          scheduled:B.boardData.all(on).filter(c=>c.id===id).length,minutes:B.focus.timeByCard().get(id)/60000};
+          scheduled:B.boardData.all(on).filter(c=>c.id===id).length};
       };
       return {one:project(singleCard,future),later:project(laterCard,B.add(shifted,1)),journal:JSON.stringify(B.list('focusop_')),
-        laterDay:B.add(shifted,1),sessions:B.focus.sessions().map(s=>[s.card,s.title,s.minutes])};
+        laterDay:B.add(shifted,1),sessions:B.focusHistory.sessions().map(s=>[s.card,s.title,s.minutes])};
     },links);
     for(const [card,key,title,on] of [[afterSplit.one,links.singleCard,'Отдельное дело',links.future],[afterSplit.later,links.laterCard,'Новая часть серии',afterSplit.laterDay]]){
       assert.equal(card.key,key);assert.equal(card.title,title);assert.equal(card.on,on);
-      assert.equal(card.lane,'active');assert.equal(card.scheduled,1);assert.equal(card.minutes,25);
+      assert.equal(card.lane,'active');assert.equal(card.scheduled,1);
       assert(card.ref && card.ref!=='linked-series');
     }
     assert.notEqual(afterSplit.one.ref,afterSplit.later.ref);
     assert.equal(afterSplit.journal,links.journal);
     assert.deepEqual(afterSplit.sessions,[[links.singleCard,'Исходное название',25],[links.laterCard,'Исходное название',25]]);
-    await page.evaluate(()=>{location.hash='#/board/focus/studio';});
-    await page.locator('.gr-linked[data-id="'+links.laterCard+'"]').click();
+    const openLinked=async ()=>{
+      await page.evaluate(({laterCard})=>{
+        const card=B.boardData.get(laterCard);
+        B.calendarView.selectDate(card.on);
+        B.acts.acMode({dataset:{v:'day'}});
+      },links);
+      const ref=await page.evaluate(laterCard=>B.boardData.get(laterCard).ref,links.laterCard);
+      await page.locator('.ac-item[data-id="'+ref+'"][data-on="'+afterSplit.laterDay+'"] .ac-open').first().click();
+    };
+    await openLinked();
     assert.equal(await field('title').inputValue(),'Новая часть серии');
     assert.equal(await field('startAt').inputValue(),afterSplit.laterDay+'T15:00');
     await field('scope').selectOption('one');
     await field('title').fill('Отделено из новой серии');
     await save();
     await page.reload();
-    await page.locator('.gr-linked[data-id="'+links.laterCard+'"]').click();
+    await openLinked();
     assert.equal(await field('title').inputValue(),'Отделено из новой серии');
     assert.equal(await field('startAt').inputValue(),afterSplit.laterDay+'T15:00');
     const again=await page.evaluate(({laterCard,journal})=>{
       const card=B.boardData.get(laterCard);
       return {id:card.id,lane:card.lane,ref:card.ref,count:B.boardData.all(card.on).filter(c=>c.id===laterCard).length,
-        minutes:B.focus.timeByCard().get(laterCard)/60000,untouched:JSON.stringify(B.list('focusop_'))===journal};
+        untouched:JSON.stringify(B.list('focusop_'))===journal};
     },links);
     assert.notEqual(again.ref,afterSplit.later.ref);
-    assert.deepEqual({...again,ref:''},{id:links.laterCard,lane:'active',ref:'',count:1,minutes:25,untouched:true});
+    assert.deepEqual({...again,ref:''},{id:links.laterCard,lane:'active',ref:'',count:1,untouched:true});
     await cancel();
     await page.evaluate(()=>{location.hash='#/calendar/day';});
     await page.locator('.ac').waitFor();
 
     await page.setViewportSize({width:390,height:750});
-    await page.evaluate(date => B.calendarView.selectDate(date),day);
+    await page.evaluate(date => B.acts.acDay({dataset:{d:date}}),day);
     await open('legacy');
     await form.locator('summary').first().click();
     await form.locator('[type=submit]').scrollIntoViewIfNeeded();

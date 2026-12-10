@@ -142,12 +142,14 @@ test('rich text protects formatted conflicts and independent metadata edits', ()
   merge(b,a);
   const received = B.readText(entry.id);
   assert.equal(received.versions, 2);
+  assert.equal(B.textPreviews([entry.id]).get(entry.id), received.text);
   assert.deepEqual(received.parts.map(part => part.html).sort().join(' '),
     '<h3>Заголовок</h3> <p><strong>С телефона</strong></p>');
   assert.equal(B.note(entry.id).title, 'Новое имя');
   const head = B.writeText(entry.id, {base:received}, 'Объединено');
   merge(a,b);
   assert.deepEqual(copy(A.readText(entry.id)), {text:'Объединено', heads:[head], versions:1});
+  assert.equal(A.textPreviews([entry.id]).get(entry.id), 'Объединено');
   a.historyStep(() => A.removeNote(entry.id));
   assert.equal(A.readText(entry.id), null);
   assert.ok(a.undo());

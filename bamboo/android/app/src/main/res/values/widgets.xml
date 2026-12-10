@@ -12,9 +12,6 @@
     <string name="widget_desc_month">Месяц и расписание. Нажми на число, чтобы открыть день.</string>
     <string name="widget_desc_today">Ближайшие дела и задачи на сегодня</string>
     <string name="widget_desc_agenda">Расписание, аудитория и преподаватель</string>
-    <string name="widget_desc_shad_today">Назначенные на сегодня вебинары и домашние работы</string>
-    <string name="widget_desc_shad_progress">Прогресс курса и ближайшая работа</string>
-    <string name="widget_desc_shad_week">Недельный план, отдельные счётчики вебинаров и домашних работ</string>
     <style name="WidgetPreviewTitle">
         <item name="android:layout_width">match_parent</item><item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">@color/widget_ink</item><item name="android:textStyle">bold</item><item name="android:textSize">20sp</item>
@@ -23,7 +20,7 @@
     <style name="WidgetPreviewSubtitle" parent="WidgetPreviewTitle">
         <item name="android:textStyle">normal</item><item name="android:textColor">@color/widget_sub</item><item name="android:textSize">14sp</item>
     </style>
-    <style name="WidgetPreviewFocus" parent="WidgetPreviewTitle">
+    <style name="WidgetPreviewHighlight" parent="WidgetPreviewTitle">
         <item name="android:layout_marginTop">8dp</item><item name="android:background">@drawable/widget_card_active</item>
         <item name="android:padding">7dp</item><item name="android:textColor">@color/widget_inverse_ink</item>
     </style>

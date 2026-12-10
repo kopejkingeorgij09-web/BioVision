@@ -149,38 +149,69 @@ B.acts.todayMainSelect = el => {
 function dayEntries(date){
   return B.calendarView?.itemsBetween(date,date) || [];
 }
-function agendaRow(date,day,e,next,selectable){
+function agendaRow(date,e,next,selectable){
   const timed = e.start.includes('T'), featured = next === e;
   const task = e.kind === 'task' ? B.task(e.id) : null;
   const link = e.link;
-  const detail = task ? [B.proj(task.proj)?.name,(day.when || {})[e.id]].filter(Boolean).join(' · ') : e.location;
   const title = e.title || 'Без названия', tag = link ? 'a' : 'button';
+  const start = timed ? (e.start < date ? '00:00' : e.start.slice(11,16)) : '';
+  const finish = timed ? (e.end.slice(0,10) > date ? '24:00' : e.end.slice(11,16)) : '';
   const body = `<${tag} class="agenda-line" ${link ? `href="${esc(link)}"` : `type="button" ${agendaAttrs(e)}`}>
-      ${timed ? `<time>${e.start<date ? '00:00' : e.start.slice(11,16)}</time>` : ''}${icon(task || e.calendarTask ? 'list' : 'cal')}
-      <span>${featured ? '<small class="agenda-upcoming-label">Дальше</small>' : ''}<b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</span></${tag}>`;
+      ${timed ? `<time><span class="agenda-start">${start}</span><span class="agenda-interval">${start}–${finish}</span></time>` : '<span class="agenda-interval">—</span>'}
+      <b class="agenda-record">${esc(title)}</b></${tag}>`;
   const id = cardIdFor(e), key = agendaKey(e);
   const complete = (task && !e.ghost) || e.calendarTask ? B.calendarView.calendarCheck(e,true) : '';
   const crown = !e.ghost && !e.done && selectable.has(id) ? crownButton(date,key,title,id)
-    : isCrowned(day,id,key) ? `<span class="agenda-saved-crown" title="Главное дело" aria-label="Главное дело">${icon('crown')}</span>` : '';
+    : isCrowned(B.day(date),id,key) ? `<span class="agenda-saved-crown" title="Главное дело" aria-label="Главное дело">${icon('crown')}</span>` : '';
   const actions = complete + crown;
   return `<div class="agenda-entry${timed ? '' : ' agenda-untimed'}${featured ? ' agenda-upcoming' : ''}${e.done ? ' agenda-done' : ''}" data-agenda-key="${esc(occurrenceKey(e))}">
     ${body}${actions ? `<div class="agenda-actions">${actions}</div>` : ''}</div>`;
 }
-function dayAgenda(date, day, entries, cards){
+let agendaWide = false;
+function agendaWidthControl(){
+  const label = agendaWide ? 'Вернуть заметки дня' : 'Развернуть расписание';
+  return `<button type="button" class="icon-btn agenda-wide-toggle" data-act="todayAgendaWide" aria-label="${label}" title="${label}" aria-pressed="${agendaWide}">${icon(agendaWide ? 'shrink' : 'expand')}</button>`;
+}
+B.acts.todayAgendaWide = el => {
+  agendaWide = !agendaWide;
+  el.closest('.today-layout')?.classList.toggle('is-wide',agendaWide);
+  const label = agendaWide ? 'Вернуть заметки дня' : 'Развернуть расписание';
+  el.setAttribute('aria-label',label);
+  el.setAttribute('aria-pressed',String(agendaWide));
+  el.title = label;
+  el.innerHTML = icon(agendaWide ? 'shrink' : 'expand');
+};
+function dayAgenda(date, entries, cards){
   const now = new Date(), at = B.ymd(now) + 'T' + B.hm(now.getTime());
   const timed = entries.filter(e=>e.start.includes('T'));
   const allDay = entries.filter(e=>!e.start.includes('T') && e.kind==='event' && !e.calendarTask);
   const withoutTime = entries.filter(e=>!e.start.includes('T') && !allDay.includes(e));
   const next = timed.find(e=>!e.done && e.start>=at);
   const selectable = new Set(cards.map(card=>card.id));
-  const row = e => agendaRow(date,day,e,next,selectable);
+  const row = e => agendaRow(date,e,next,selectable);
   const fold = (id,label,rows,render) => rows.length ? `<details class="agenda-fold" data-fold="${id}"><summary>${label} (${rows.length})</summary>${rows.map(render).join('')}</details>` : '';
   return `<section class="card day-agenda">
-    <div class="row between"><h2>Расписание</h2><button type="button" class="agenda-link" data-act="todayCalendar" data-d="${date}">В календарь ${icon('right')}</button></div>
+    <div class="row between"><h2>Расписание</h2><div class="row agenda-tools"><button type="button" class="agenda-link" data-act="todayCalendar" data-d="${date}">В календарь ${icon('right')}</button>${agendaWidthControl()}</div></div>
     ${quickTask(date)}
     ${allDay.length ? `<div class="agenda-all-day"><h3>Весь день</h3>${allDay.map(row).join('')}</div>` : ''}
     ${timed.map(row).join('') || '<p class="empty sm">Сегодня нет записей со временем.</p>'}
     ${fold('today-without-time','Без времени',withoutTime,row)}</section>`;
+}
+
+function dayNotePreview(date) {
+  return `<section class="card today-note-preview" aria-labelledby="today-note-preview-title">
+    <div class="row between"><h2 id="today-note-preview-title">Заметки дня</h2>
+      <button type="button" class="btn ghost sm today-note-preview-open" data-act="dayNotes" data-d="${date}" aria-haspopup="dialog">Открыть</button>
+    </div>
+    <div class="today-note-preview-content" data-day-note-preview="${date}" role="region" aria-label="Текст заметки дня" tabindex="0"></div>
+  </section>`;
+}
+function refreshDayNotePreview() {
+  const box = B.$?.('[data-day-note-preview]');
+  if (!box || !B.noteEditor) return;
+  const note = B.dailyNote(box.dataset.dayNotePreview);
+  if (note.text.trim()) B.noteEditor.render(box,note);
+  else box.innerHTML = '<p class="empty">На сегодня пока нет заметки.</p>';
 }
 
 const dayEndDefault='22:30';
@@ -366,6 +397,7 @@ function updateNoteStatus(){
 B.acts.dayNotes = el => {
   const date = el.dataset.d;
   if (!B.calData.validDate(date)) return;
+  const previewTrigger = el.classList?.contains('today-note-preview-open');
   noteEdit?.destroy();
   B.sheet(`<section class="day-notes-editor">
     <h2>Заметки дня</h2>
@@ -384,7 +416,8 @@ B.acts.dayNotes = el => {
     requestAnimationFrame(() => {
       if (B.$('#scrim').classList.contains('on')) return;
       const source = '#main [data-act="dayNotes"]';
-      (B.$(`${source}[data-d="${date}"]`) || B.$(source))?.focus({preventScroll:true});
+      const preview = previewTrigger && B.$('.today-note-preview-open');
+      (preview?.offsetWidth ? preview : (B.$(`${source}[data-d="${date}"]`) || B.$(source)))?.focus({preventScroll:true});
     });
   });
   const sheet = B.$('#sheet');
@@ -393,6 +426,7 @@ B.acts.dayNotes = el => {
     status:B.$('#day-notes-status', root), reload:B.$('#day-notes-reload', root)};
   session.editor = B.noteEditor.mount(B.$('.day-notes-content', root), value => {
     session.head = B.writeDailyNote(session.date, session, value) || session.head;
+    refreshDayNotePreview();
     updateNoteStatus();
   });
   session.destroy = () => {
@@ -493,13 +527,16 @@ B.acts.todayStatsClose = () => {
   else location.replace('#/today');
 };
 addEventListener('hashchange',()=>{
-  if (!['#/today','#/today/stats'].includes(location.hash)) statsReturn = null;
+  if (!['#/today','#/today/stats'].includes(location.hash)) {
+    statsReturn = null;
+    agendaWide = false;
+  }
 });
 B.views.today = {
   title: 'Сегодня',
   render(arg){
     const showStats = arg === 'stats' && !!B.todayStats;
-    const c = B.calc(), d = B.day(c.today);
+    const c = B.calc();
     const entries = dayEntries(c.today), cards = crownCandidates(c.today);
     const plan=dayPlanning(c.today);
     const r=c.days[c.today] || {};
@@ -518,12 +555,11 @@ B.views.today = {
       <div id="today-schedule"${showStats?' hidden':''}>
         ${mainTaskRow(c.today)}
         ${weekStrip(c.today)}
-        <div class="cols">
-          <div class="col">
-            ${dayPlanningCard(plan)}
-            ${dayAgenda(c.today,d,entries,cards)}
-          </div>
-          <div class="col">
+        ${dayPlanningCard(plan)}
+        <div class="today-layout${agendaWide ? ' is-wide' : ''}">
+          ${dayAgenda(c.today,entries,cards)}
+          <div class="col today-aside">
+            ${dayNotePreview(c.today)}
             ${deadlineCard(c)}
             ${bigCard()}
           </div>
@@ -535,6 +571,7 @@ B.views.today = {
   navigate(arg){ return showStats(arg === 'stats'); },
   mount(arg){
     refreshWeekInvitation();
+    refreshDayNotePreview();
     if (arg === 'stats' && !statsReturn) requestAnimationFrame(() => {
       if (location.hash === '#/today/stats') focusStats();
     });

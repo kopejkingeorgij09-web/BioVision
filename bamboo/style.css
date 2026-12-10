@@ -1179,14 +1179,11 @@ body.pl-dragging,body.pl-dragging *{cursor:grabbing!important;-webkit-user-selec
 .today-quick{min-width:0;margin-bottom:8px}
 .today-quick .day-new{min-width:0;min-height:44px}
 .today-quick :is(.btn,.icon-btn){min-height:44px;min-width:44px}
-.agenda-line{display:grid;grid-template-columns:48px 32px minmax(0,1fr);align-items:center;gap:10px;padding:12px 0;border:0;border-bottom:1px solid var(--rule);background:none;color:var(--ink);text-align:left}
+.agenda-line{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:10px;padding:12px 0;border:0;border-bottom:1px solid var(--rule);background:none;color:var(--ink);text-align:left}
 .agenda-line:last-child{border:0}
-.agenda-line time,.agenda-line small{color:var(--ink-2);font-size:13px}
-.agenda-line>.ic{padding:6px;border-radius:8px;width:32px;height:32px;background:var(--accent-soft);color:var(--accent)}
-.agenda-line span{display:grid;overflow-wrap:anywhere}
+.agenda-line time{color:var(--ink-2);font-size:13px}
+.agenda-record{min-width:0;overflow-wrap:anywhere}
 .agenda-entry.agenda-upcoming{border:0;border-radius:11px;background:var(--accent-soft)}
-.agenda-upcoming .agenda-upcoming-label{font-size:12px;font-weight:650;color:var(--accent)}
-.agenda-upcoming .agenda-line>.ic{background:var(--sheet)}
 .agenda-actions{--action-size:28px;display:flex;align-items:center;gap:2px}
 .agenda-actions .ac-check,.agenda-actions .icon-btn{width:var(--action-size);height:var(--action-size);padding:0}
 .agenda-actions .ac-check[aria-pressed=true]{color:var(--accent);background:var(--accent-soft)}
@@ -1197,7 +1194,7 @@ body.pl-dragging,body.pl-dragging *{cursor:grabbing!important;-webkit-user-selec
 .agenda-fold>summary,.agenda-all-day h3{min-height:44px;margin:0;padding:12px 0;font:600 14px var(--f-body);color:var(--ink-2)}
 .agenda-fold>summary{cursor:pointer}
 .agenda-fold .task{min-width:0}
-.agenda-untimed .agenda-line{grid-template-columns:32px minmax(0,1fr);padding-block:8px;min-height:48px}
+.agenda-untimed .agenda-line{grid-template-columns:minmax(0,1fr);padding-block:8px;min-height:48px}
 .day-planning{padding-block:9px}
 .day-planning-head,.day-planning-free{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px;min-width:0}
 .day-planning-free>.ic{width:17px;height:17px;flex:none;color:var(--accent)}
@@ -1228,9 +1225,7 @@ body.pl-dragging,body.pl-dragging *{cursor:grabbing!important;-webkit-user-selec
   .agenda-link{min-height:44px}
 }
 @media(max-width:398px){
-  .agenda-line{grid-template-columns:44px 28px minmax(0,1fr);gap:6px}
-  .agenda-line>.ic{width:28px;height:28px;padding:5px}
-  .agenda-untimed .agenda-line{grid-template-columns:28px minmax(0,1fr)}
+  .agenda-line{grid-template-columns:44px minmax(0,1fr);gap:6px}
 }
 .habit-count{font-size:17px;font-weight:650;color:var(--accent);margin:0 0 16px}
 .habit-week-nav{display:flex;align-items:center;gap:8px;background:var(--paper-2);border-radius:12px;padding:6px 12px;margin:0 0 12px}
@@ -1320,3 +1315,36 @@ body.pl-dragging,body.pl-dragging *{cursor:grabbing!important;-webkit-user-selec
 .shad-marks label{display:flex;align-items:center;gap:5px;min-height:44px;white-space:nowrap;cursor:pointer}
 .shad-marks input{height:16px;width:16px}
 @media (max-width:640px){.shad-lesson{grid-template-columns:minmax(0,1fr);gap:0}.shad-lesson small{margin-bottom:2px}}
+
+/* Расписание и заметки дня на широком экране. */
+.today-layout{display:grid;gap:14px;align-items:start}
+#today-schedule>.day-planning{margin-block-end:14px}
+.today-note-preview,.agenda-wide-toggle,.agenda-line .agenda-interval{display:none}
+@media(min-width:1000px){
+  .page.today{max-width:1264px}
+  .today-layout{grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:18px}
+  .today-layout.is-wide{grid-template-columns:minmax(0,1fr)}
+  .today-layout.is-wide .today-note-preview{display:none}
+  .agenda-tools .agenda-wide-toggle{display:grid;place-items:center}
+
+  .today-aside{min-width:0}
+  .today-note-preview{display:grid;gap:0;min-width:0;padding:0}
+  .today-note-preview>.row{padding:10px 14px;border-bottom:1px solid var(--rule)}
+  .today-note-preview h2,.day-agenda h2{font-size:20px}
+  .today-note-preview-open{min-height:44px}
+  .today-note-preview-content{min-width:0;padding:13px 15px 16px;max-height:24em;overflow:auto;overflow-wrap:anywhere}
+  .today-note-preview-content .empty{padding:0}
+  .day-agenda{min-width:0;padding:0}
+  .day-agenda>.row{margin:0;padding:12px 14px;border-bottom:1px solid var(--rule)}
+  .day-agenda .today-quick{margin:0;padding:8px 12px}
+  .agenda-entry{grid-template-columns:minmax(0,1fr) 64px;gap:8px;padding-inline:12px}
+  .agenda-entry,.agenda-entry.agenda-upcoming{border-bottom:1px solid var(--rule);border-radius:0}
+  .agenda-entry:last-child{border-bottom:0}
+  .agenda-entry.agenda-upcoming{box-shadow:inset 3px 0 var(--accent)}
+  .agenda-entry .agenda-line{grid-template-columns:105px minmax(0,1fr);gap:12px;width:100%;padding-block:9px;min-height:47px}
+  .agenda-line .agenda-start{display:none}
+  .agenda-line .agenda-interval{display:block;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+  .agenda-record{font-size:15px;line-height:1.25}
+  .agenda-actions{justify-self:end}
+  .agenda-all-day h3,.agenda-fold>summary,.day-agenda>.empty{padding-inline:12px}
+}

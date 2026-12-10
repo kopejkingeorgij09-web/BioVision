@@ -14,6 +14,7 @@ import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.TextView;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -116,6 +117,75 @@ public final class NativeChecks extends Instrumentation {
         }
     }
 
+    private boolean hasReminder(JSONArray schedule,String kind,String id) throws JSONException {
+        for (int i=0;i<schedule.length();i++) {
+            JSONObject item=schedule.getJSONObject(i);
+            if (kind.equals(item.optString("kind")) && id.equals(item.optString("id"))) return true;
+        }
+        return false;
+    }
+
+    private void checkRetiredReminders(Context c) throws Exception {
+        NotificationManager manager = c.getSystemService(NotificationManager.class);
+        android.content.SharedPreferences store = c.getSharedPreferences("reminders",Context.MODE_PRIVATE);
+        String previous = store.getString("schedule","[]");
+        String previousDelivered = store.getString("delivered","{}");
+        String previousRetired = store.getString("retiredTargets","[]");
+        String due = LocalDateTime.now().minusMinutes(1).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+        String future = LocalDateTime.now().plusDays(1).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+        String retired = "mirea-native-fixture", alias = "retired-alias-fixture", ordinary = alias+"-ordinary";
+        String retiredTask = "retired-task-fixture";
+        String retiredTag = "event/"+retired+"/"+due+"/0", aliasTag = "event/"+alias+"/"+future+"/0";
+        String retiredTaskTag="task/"+retiredTask+"/"+future+"/0";
+        JSONObject prototype = new JSONObject().put("kind","event").put("before",0).put("title","Тестовое событие");
+        JSONArray legacy = new JSONArray()
+            .put(new JSONObject(prototype.toString()).put("id",retired).put("start",due).put("date",due.substring(0,10)))
+            .put(new JSONObject(prototype.toString()).put("id",alias).put("start",future).put("date",future.substring(0,10)))
+            .put(new JSONObject(prototype.toString()).put("id",ordinary).put("start",due).put("date",due.substring(0,10)))
+            .put(new JSONObject(prototype.toString()).put("kind","task").put("id",retiredTask).put("start",future).put("date",future.substring(0,10)))
+            .put(new JSONObject(prototype.toString()).put("kind","task").put("id",alias).put("start",due).put("date",due.substring(0,10)));
+        try {
+            store.edit().putString("schedule",legacy.toString()).commit();
+            android.app.Notification old = new android.app.Notification.Builder(c,"reminders")
+                .setSmallIcon(R.drawable.zov_notification).setContentTitle("Предыдущее уведомление").build();
+            manager.notify(retiredTag,0,old);
+            manager.notify(aliasTag,0,old);
+            manager.notify(retiredTaskTag,0,old);
+            new ReminderReceiver().onReceive(c,new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+            JSONArray afterUpgrade = new JSONArray(store.getString("schedule","[]"));
+            check(!hasReminder(afterUpgrade,"event",retired) && hasReminder(afterUpgrade,"event",ordinary)
+                && hasReminder(afterUpgrade,"event",alias) && hasReminder(afterUpgrade,"task",retiredTask),
+                "Upgrade must remove only notifications in the known retired namespace");
+            ReminderScheduler.retireTargets(c,new JSONArray().put(alias),new JSONArray().put(retiredTask));
+            ReminderScheduler.refresh(c);
+            JSONArray afterSync = new JSONArray(store.getString("schedule","[]"));
+            check(!hasReminder(afterSync,"event",alias) && !hasReminder(afterSync,"task",retiredTask)
+                && hasReminder(afterSync,"event",ordinary) && hasReminder(afterSync,"task",alias),
+                "The WebView must retire only exact old targets from the stored schedule");
+            boolean keptEvent = false, keptTask = false, oldVisible = false;
+            for (int attempt=0;attempt<30;attempt++) {
+                keptEvent=false;
+                keptTask=false;
+                oldVisible=false;
+                for (var notification : manager.getActiveNotifications()) {
+                    String tag = notification.getTag();
+                    oldVisible |= retiredTag.equals(tag) || aliasTag.equals(tag) || retiredTaskTag.equals(tag);
+                    keptEvent |= tag != null && tag.startsWith("event/"+ordinary+"/");
+                    keptTask |= tag != null && tag.startsWith("task/"+alias+"/");
+                }
+                if (keptEvent && keptTask && !oldVisible) break;
+                Thread.sleep(100);
+            }
+            check(!oldVisible,"A retired event notification is still visible");
+            check(keptEvent && keptTask,"Ordinary event and task reminders must still be delivered after retirement");
+        } finally {
+            manager.cancelAll();
+            store.edit().putString("schedule",previous).putString("delivered",previousDelivered)
+                .putString("retiredTargets",previousRetired).apply();
+            ReminderScheduler.refresh(c);
+        }
+    }
+
     private String visibleText(View v){
         if(v.getVisibility()!=View.VISIBLE)return "";
         if(v instanceof TextView)return ((TextView)v).getText().toString()+"\n";
@@ -135,7 +205,7 @@ public final class NativeChecks extends Instrumentation {
             check(rows.getChildCount()>0,"Widget has no visible cards at "+width+"x"+height);
             for(int i=0;i<rows.getChildCount();i++)check(rows.getChildAt(i).getBottom()<=rows.getHeight(),"Widget card clipped at "+width+"x"+height);
             String text=visibleText(widget);
-            check(text.contains("Корпус В-86")&&text.contains("К-215")&&text.contains("Кожухарь"),"Calendar details missing from rendered widget");
+            check(text.contains("Корпус Главный")&&text.contains("215")&&text.contains("Ирина Н."),"Calendar details missing from rendered widget");
             android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);
             widget.draw(new android.graphics.Canvas(bitmap));
             try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(c.getExternalFilesDir(null),name+".png"))){bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}
@@ -202,6 +272,7 @@ public final class NativeChecks extends Instrumentation {
                 +"const linked=B.boardData.get(card?.closest('[data-board-card]').dataset.boardCard);"
                 +"B.put('e_nativeboard',null);location.hash='#/today';return copied && linked?.ref===source.id && !B.boardData.get(linked.id);})()")),
                 "Calendar and board must share the same occurrence in the bundled WebView");
+            checkRetiredReminders(c);
             checkCalendarReminder(c);
             checkCalendarFullscreen(activity);
             String start=LocalDateTime.now().plusSeconds(90).withSecond(0).withNano(0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
@@ -209,7 +280,7 @@ public final class NativeChecks extends Instrumentation {
             c.getSystemService(NotificationManager.class).cancelAll();
             checkWidgetColors(c);
             js("B.put('t_nativecheck',{id:'nativecheck',title:'Native task',due:'"+date+"',remind:{at:'"+start+"'}});"
-                +"B.put('e_nativeevent',{id:'nativeevent',title:'Информатика · практика',location:'К-215 (В-86)',notes:'РТУ МИРЭА · ХББО-04-26\\n4-я пара · чётная неделя\\nКожухарь О. Ю.',start:'"+start+"',end:'"+LocalDateTime.parse(start).plusHours(1)+"',alerts:[0]});true");
+                +"B.put('e_nativeevent',{id:'nativeevent',title:'Рабочая встреча',building:'Главный',room:'215',teacher:'Ирина Н.',start:'"+start+"',end:'"+LocalDateTime.parse(start).plusHours(1)+"',alerts:[0]});true");
             check("true".equals(js("B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));"
                 +"B.alberts.pagesOn(B.today())===18 && B.habitDone(B.get('h_read'),B.today()) && !!B.exportAll().docs.study_alberts")),
                 "Reading history no longer contributes to experience or backup");
@@ -250,7 +321,7 @@ public final class NativeChecks extends Instrumentation {
                 check((view.get().findViewById(R.id.month_agenda).getVisibility()==View.VISIBLE)==expanded,"Month agenda resize failed");
             }
             String snapshot=c.getSharedPreferences("widgets",Context.MODE_PRIVATE).getString("items","[]");
-            check(snapshot.contains("Кожухарь")&&snapshot.contains("Корпус В-86"),"WebView did not extract calendar details");
+            check(snapshot.contains("Ирина Н.")&&snapshot.contains("Корпус Главный"),"WebView did not extract calendar details");
             // Fixtures exercise long titles, two subgroups, narrow widgets and large system text.
             JSONArray fixtures=new JSONArray(snapshot);
             fixtures.put(new org.json.JSONObject().put("kind","event").put("id","preview-long").put("date",date).put("time","23:40")

@@ -26,6 +26,7 @@ let fullMonth = prefs.fullMonth === true;
 let monthScroll, yearScroll;
 let dayFullscreen = false;
 const androidDay = () => mode === 'day' && !!window.ZovAndroid;
+const touchEntry = () => matchMedia('(max-width: 700px) and (pointer:coarse)').matches;
 let cardFont = cardFontSizes.includes(prefs.cardFont) ? prefs.cardFont : 11;
 function weekTitle(start){
   const end = add(start,6), sameYear = start.slice(0,4) === end.slice(0,4);
@@ -274,7 +275,7 @@ function timeGrid(ds,byDay){
       ${allDay(ds,byDay)}
     </div>
     <div class="ac-hours"><div class="ac-axis">${Array.from({length:24},(_,i)=>`<span style="top:${i*100/24}%">${B.pad(i)}:00</span>`).join('')}</div>
-      ${ds.map(d=>`<div class="ac-col ${d===today()?'now':''}" data-col="${d}" aria-label="${esc(fmt(d))}">
+      ${ds.map(d=>`<div class="ac-col ${d===today()?'now':''}" data-col="${d}" role="group" tabindex="${d===date?0:-1}" aria-label="${esc(fmt(d))}">
         ${layoutTimed(byDay.get(d)||[],d).map(s=>{
           const pos=`--top:${s.start/C.DAY*100}%;--span:${(s.end-s.start)/C.DAY*100}%;--left:${s.col/s.cols*100}%;--width:${100/s.cols}%`;
           return chip(s.e,pos,s);
@@ -311,6 +312,7 @@ function compactDayToolbar(title){
     <button class="icon-btn" data-act="acShift" data-n="-1" aria-label="Предыдущий день">${icon('left')}</button>
     <button class="ac-day-date" data-act="acGoto" aria-haspopup="dialog" aria-label="${esc(title)}, выбрать дату">${esc(title)}</button>
     <button class="icon-btn" data-act="acShift" data-n="1" aria-label="Следующий день">${icon('right')}</button>
+    <button type="button" class="icon-btn ac-add" data-act="acAdd" aria-label="Добавить запись в календарь" aria-haspopup="dialog">${icon('plus')}</button>
     <button class="icon-btn ac-day-exit" data-act="acDayFullscreen" aria-label="Выйти из полноэкранного режима" title="Выйти из полноэкранного режима">${icon('shrink')}</button>
   </div>`;
 }
@@ -334,7 +336,7 @@ function render(arg){
       <div class="ac-main">
         ${dayFullscreen?compactDayToolbar(title):`<div class="ac-toolbar">
           <div class="ac-controls"><button class="icon-btn" data-act="acSidebar" aria-label="Список календарей" aria-pressed="${side}">${icon('list')}</button>
-            <button class="icon-btn ac-add" data-act="acAdd" aria-label="Добавить запись в календарь" aria-haspopup="menu" title="Добавить (N)">${icon('plus')}</button>
+            <button class="icon-btn ac-add" data-act="acAdd" aria-label="Добавить запись в календарь" aria-haspopup="${touchEntry()?'dialog':'menu'}" title="Добавить (N)">${icon('plus')}</button>
             <button class="icon-btn" data-act="acGoto" aria-label="Перейти к дате" title="Перейти к дате">${icon('cal')}</button>
             <button class="icon-btn" data-act="acSearch" aria-label="Поиск по календарю" title="Поиск по календарю (/)">${icon('search')}</button></div>
           <div class="ac-modes" role="group" aria-label="Вид календаря">${Object.entries(MODES).map(([k,v])=>`<button data-act="acMode" data-v="${k}" aria-pressed="${mode===k}">${v}</button>`).join('')}</div>
@@ -1011,7 +1013,11 @@ function createMenu(draft,anchor,point,includeReminder=false){
   });
   items[0].focus({preventScroll:true});
 }
-B.acts.acAdd=el=>createMenu(newTimed(date),el?.getBoundingClientRect?el:B.$('.ac-add'),null,true);
+B.acts.acAdd=el=>{
+  const draft=newTimed(date);
+  if (touchEntry()) return editor({...draft,type:'event'},null,true);
+  createMenu(draft,el?.getBoundingClientRect?el:B.$('.ac-add'),null,true);
+};
 B.acts.acNewDay=el=>createMenu(newAll(el.dataset.d),el,null,true);
 function fromNode(el){
   const {k,id,on,start,end}=el.dataset;
@@ -1353,6 +1359,22 @@ setInterval(fireAlerts,30000);
 addEventListener('focus',fireAlerts);
 
 const minuteAt=(col,y,end=false)=>B.clamp(snap((y-col.getBoundingClientRect().top)/col.offsetHeight*C.DAY),0,C.DAY-(end?0:dragStep));
+const mac = () => /^Mac/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+const macContextClick = event => event.button===0 && event.ctrlKey && !event.metaKey && mac();
+let keyboardHour = 9;
+function calendarKeyboardSlot(column, reveal=false) {
+  const hourHeight = column.offsetHeight/24;
+  column.style.setProperty('--ac-key-hour',(keyboardHour*100/24)+'%');
+  column.setAttribute('aria-label',fmt(column.dataset.col)+', '+B.pad(keyboardHour)+':00. Стрелки вверх и вниз выбирают час, Shift+F10 открывает меню');
+  const sc = column.closest('.ac-scroll');
+  const bounds = column.getBoundingClientRect();
+  const top = bounds.top + keyboardHour*hourHeight, bottom = top+hourHeight;
+  if (reveal && sc) {
+    const frame = sc.getBoundingClientRect(), sticky = sc.querySelector('.ac-sticky')?.offsetHeight || 0;
+    if (top < frame.top+sticky) sc.scrollTop -= frame.top+sticky-top;
+    else if (bottom > frame.bottom) sc.scrollTop += bottom-frame.bottom;
+  }
+}
 function contextAction(ev,keyboard=false){
   const el=ev.target;
   if(!(el instanceof Element) || el.closest('input,textarea,select,[contenteditable=true]'))return;
@@ -1374,8 +1396,14 @@ function contextAction(ev,keyboard=false){
   const anchor=col||cell||day;
   if(!anchor)return;
   ev.preventDefault();
-  const draft=col?(keyboard?newTimed(col.dataset.col):clickedHour(col,ev.clientY)):newAll((cell||day).dataset.all||day.dataset.d);
-  createMenu(draft,keyboard&&el.matches('button')?el:anchor,keyboard?null:{x:ev.clientX,y:ev.clientY});
+  const draft=col?(keyboard?newTimed(col.dataset.col,keyboardHour*hour):clickedHour(col,ev.clientY)):newAll((cell||day).dataset.all||day.dataset.d);
+  let point = keyboard ? null : {x:ev.clientX,y:ev.clientY};
+  if (keyboard && col) {
+    calendarKeyboardSlot(col,true);
+    const rect=col.getBoundingClientRect();
+    point={x:rect.left+6,y:rect.top+rect.height*keyboardHour/24+6};
+  }
+  createMenu(draft,keyboard&&el.matches('button')?el:anchor,point);
 }
 let cancelSecondaryDrag, lastSecondaryEnd=0;
 document.addEventListener('contextmenu',ev=>{
@@ -1386,7 +1414,15 @@ document.addEventListener('contextmenu',ev=>{
   contextAction(ev,ev.button!==2 && !ev.clientX && !ev.clientY);
 });
 document.addEventListener('keydown',ev=>{
-  if(!ev.defaultPrevented && (ev.key==='ContextMenu' || ev.key==='F10'&&ev.shiftKey))contextAction(ev,true);
+  if (ev.defaultPrevented) return;
+  if (ev.target.matches?.('[data-col]') && ['ArrowDown','ArrowUp'].includes(ev.key)
+    && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
+    ev.preventDefault();
+    keyboardHour = B.clamp(keyboardHour+(ev.key==='ArrowDown'?1:-1),0,23);
+    calendarKeyboardSlot(ev.target,true);
+    return;
+  }
+  if(ev.key==='ContextMenu' || ev.key==='F10'&&ev.shiftKey)contextAction(ev,true);
 });
 function secondaryDrag(e,root){
   const card=e.target.closest('.ac-item'), button=root.querySelector('.ac-undated-toggle');
@@ -1438,6 +1474,7 @@ function secondaryDrag(e,root){
 }
 function rangePointer(e,root){
   if(e.button===2 && e.pointerType!=='touch')return secondaryDrag(e,root);
+  if(macContextClick(e))return;
   const touch=e.pointerType==='touch';
   if(e.button!==0||e.target.closest('.ac-check,a')||
     (touch?!e.target.closest('.ac-resize,.ac-grab,.ac-card-menu'):e.target.closest('.ac-card-menu')))return;
@@ -1677,7 +1714,7 @@ function mountWeekPan(root,sc){
   },{passive:true});
 }
 let stopClock;
-function unmount(){ cancelSecondaryDrag?.();stopClock?.(); stopClock=null; }
+function unmount(){ dismissCreate?.();cancelSecondaryDrag?.();stopClock?.(); stopClock=null; }
 function mount(){
   const root=B.$('.ac'), sc=root?.querySelector('.ac-scroll');
   if(!sc)return;
@@ -1720,8 +1757,14 @@ function mount(){
   mountGestures(sc,mode==='week');
   if(editContext?.selected)markDraft(editContext.e,editContext.task);
   refreshEditorAnchor?.();
+  root.addEventListener('focusin',e=>{ if(e.target.matches('[data-col]')) calendarKeyboardSlot(e.target); });
   root.addEventListener('pointerdown',e=>rangePointer(e,root));
   root.addEventListener('click',e=>{
+    if (macContextClick(e)) {
+      if (!dismissCreate && !B.sheetOpen()) contextAction(e,false);
+      else e.preventDefault();
+      if (e.defaultPrevented) { e.stopImmediatePropagation(); return; }
+    }
     if(Date.now()-draggedAt<350&&e.target.closest('[data-col],[data-all],.ac-undated-card')){e.stopImmediatePropagation();e.preventDefault();}
   },true);
   root.addEventListener('dblclick',e=>{

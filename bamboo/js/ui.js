@@ -312,16 +312,18 @@ B.projectOptions = (project='inbox') => {
 B.entryEditor = (o, onClose, onDismiss) => {
   const project = o.project || 'inbox';
   const projectDot = id => 'pdot c-' + (B.proj(id)?.color || 'ink');
+  const projectField = `<label class="field entry-project"><span><i class="${esc(projectDot(project))}" aria-hidden="true"></i> Календарь</span>${o.fixedProject?`<input value="${esc(o.fixedProject)}" readonly>`:`<select name="project" ${o.projectAttrs || ''}>${B.projectOptions(project)}</select>`}</label>`;
+  const noteField = `<label class="field entry-notes">Заметки<textarea name="notes" rows="2" ${o.noteAttrs || ''}>${esc(o.notes || '')}</textarea></label>`;
   B.sheet(`<form id="${o.id}" class="entry-editor ${o.classes || ''}" ${o.attrs || ''}>
     <header class="entry-head"><h2>${esc(o.heading)}</h2>${o.types || ''}</header>
     <div class="entry-title-row"><label class="field entry-title">Название
       <textarea rows="1" name="title" ${o.titleAttrs || ''} placeholder="${esc(o.placeholder || 'Название')}" required>${esc(o.title || '')}</textarea></label>${o.complete || ''}</div>
     <div class="entry-grid">${o.schedule}</div>
-    <label class="field entry-project"><span><i class="${esc(projectDot(project))}" aria-hidden="true"></i> Календарь</span>${o.fixedProject?`<input value="${esc(o.fixedProject)}" readonly>`:`<select name="project" ${o.projectAttrs || ''}>${B.projectOptions(project)}</select>`}</label>
+    ${o.coreInDetails ? '' : projectField}
     ${o.scope || ''}
-    <label class="field entry-notes">Заметки<textarea name="notes" rows="2" ${o.noteAttrs || ''}>${esc(o.notes || '')}</textarea></label>
+    ${o.coreInDetails ? '' : noteField}
     ${o.body || ''}
-    ${o.details ? `<details class="entry-extra ${o.extraClass || ''}" ${o.expanded?'open':''}><summary>Подробности</summary><div>${o.details}</div></details>` : ''}
+    ${o.details ? `<details class="entry-extra ${o.extraClass || ''}" ${o.expanded?'open':''}><summary>Подробности</summary><div>${o.coreInDetails ? projectField + noteField : ''}${o.details}</div></details>` : ''}
     <p class="ac-error" role="alert" hidden></p>
     <footer class="entry-actions">${o.actions || ''}${o.live?'<small class="entry-save-status" role="status">Автосохранение</small>':''}
       <button type="submit" class="btn primary">${o.live?'Готово':'Сохранить'}</button></footer>

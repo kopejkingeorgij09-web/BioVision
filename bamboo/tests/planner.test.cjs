@@ -715,7 +715,7 @@ test('Today shows tasks scheduled from brain dump once, with and without a time'
   const html=B.views.today.render();
   const keys=[...html.matchAll(/data-agenda-key="([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(keys,[`task:${timedTask.id}:${date}`,`task:${untimedTask.id}:${date}`]);
-  assert.match(html,/<time>09:30<\/time>/);
+  assert.match(html,/<span class="agenda-start">09:30<\/span><span class="agenda-interval">09:30–10:00<\/span>/);
   assert.match(html,/Без времени \(1\)/);
 });
 

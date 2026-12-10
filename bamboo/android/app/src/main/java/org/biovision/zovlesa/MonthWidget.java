@@ -44,8 +44,8 @@ public final class MonthWidget extends AppWidgetProvider {
     static JSONObject snapshot(Context context) {
         try {
             JSONObject data = new JSONObject(context.getSharedPreferences("widgets",0).getString("month","{}"));
-            // Earlier snapshots may contain study rows without a source field.
-            if (data.optInt("version") == 2) return data;
+            // Earlier snapshots can still contain retired imported events.
+            if (data.optInt("version") == 3) return data;
         } catch (JSONException ignored) { }
         return new JSONObject();
     }

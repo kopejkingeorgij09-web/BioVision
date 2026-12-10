@@ -22,6 +22,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** The next alarm belongs to Android. The WebView only supplies the saved schedule. */
@@ -34,6 +35,8 @@ final class ReminderScheduler {
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,100}");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern MINUTE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}");
+
+    private static final Pattern RETIRED_IMPORT = Pattern.compile("^mirea(?:[-_:]|$)", Pattern.CASE_INSENSITIVE);
 
     private ReminderScheduler() {}
 
@@ -51,16 +54,64 @@ final class ReminderScheduler {
         catch (JSONException e) { return new JSONObject(); }
     }
 
+    static Set<String> retiredTargets(Context c) {
+        Set<String> targets = new HashSet<>();
+        try {
+            JSONArray saved = new JSONArray(prefs(c).getString("retiredTargets", "[]"));
+            for (int i = 0; i < saved.length(); i++) targets.add(saved.getString(i));
+        } catch (JSONException ignored) { }
+        return targets;
+    }
+
+    static boolean retiredTarget(String kind, String id, Set<String> retired) {
+        return id != null && (retired.contains(kind+"/"+id)
+                || ("event".equals(kind) && RETIRED_IMPORT.matcher(id).find()));
+    }
+
+    private static boolean retiredTag(String tag, Set<String> retired) {
+        if (tag == null || (!tag.startsWith("event/") && !tag.startsWith("task/"))) return false;
+        int first = tag.indexOf('/'), last = tag.lastIndexOf('/');
+        int separator = tag.lastIndexOf('/',last - 1);
+        return separator > first + 1
+                && retiredTarget(tag.substring(0,first),tag.substring(first+1,separator),retired);
+    }
+
+    private static boolean addRetiredTargets(Set<String> retired, String kind, JSONArray input) {
+        boolean changed = false;
+        for (int i = 0; input != null && i < input.length(); i++) {
+            if (input.opt(i) instanceof String id && !id.isEmpty() && id.length() <= 256)
+                changed |= retired.add(kind+"/"+id);
+        }
+        return changed;
+    }
+
+    static synchronized boolean retireTargets(Context c, JSONArray eventIds, JSONArray taskIds) {
+        if ((eventIds == null || eventIds.length() == 0) && (taskIds == null || taskIds.length() == 0)) return false;
+        Set<String> retired = retiredTargets(c);
+        boolean eventsChanged = addRetiredTargets(retired,"event",eventIds);
+        boolean tasksChanged = addRetiredTargets(retired,"task",taskIds);
+        if (!eventsChanged && !tasksChanged) return false;
+        prefs(c).edit().putString("retiredTargets",new JSONArray(retired).toString()).commit();
+        NotificationManager manager = c.getSystemService(NotificationManager.class);
+        for (var notification : manager.getActiveNotifications()) {
+            if (retiredTag(notification.getTag(),retired))
+                manager.cancel(notification.getTag(),notification.getId());
+        }
+        return true;
+    }
+
     static void createChannel(Context c) {
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Напоминания", NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription("Задачи и события «Зова леса»");
         channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         NotificationManager manager = c.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(channel);
+        Set<String> retired = retiredTargets(c);
         for (var notification : manager.getActiveNotifications()) {
             String tag = notification.getTag();
             if (tag != null && (tag.startsWith("page/board/focus/") || tag.startsWith("shad/")
-                    || tag.startsWith("page/study/shad/") || tag.startsWith("page/tasks/shad/"))) manager.cancel(tag, notification.getId());
+                    || tag.startsWith("page/study/shad/") || tag.startsWith("page/tasks/shad/") || retiredTag(tag,retired)))
+                manager.cancel(tag, notification.getId());
         }
     }
 
@@ -110,9 +161,11 @@ final class ReminderScheduler {
             if (item != null) existing.add(key(item));
         }
         long now = System.currentTimeMillis();
+        Set<String> retired = retiredTargets(c);
         for (int i = 0; i < Math.min(input.length(), 1800); i++) {
             JSONObject item = input.optJSONObject(i);
-            if (item == null || !validTarget(item.optString("kind"), item.optString("id"), item.optString("date"))) continue;
+            if (item == null || !validTarget(item.optString("kind"), item.optString("id"), item.optString("date"))
+                    || retiredTarget(item.optString("kind"),item.optString("id"),retired)) continue;
             long at = due(item);
             String key = key(item);
             if (at < now - (existing.contains(key) ? DAY : 10 * 60_000L) || !included.add(key)) continue;
@@ -127,14 +180,22 @@ final class ReminderScheduler {
         AlarmManager alarm = c.getSystemService(AlarmManager.class);
         PendingIntent signal = PendingIntent.getBroadcast(c, 0,
                 new Intent(c, ReminderReceiver.class).setAction(FIRE), PendingIntent.FLAG_IMMUTABLE);
+        Set<String> retired = retiredTargets(c);
+        JSONArray previous = entries(c), reminders = new JSONArray();
+        for (int i = 0; i < previous.length(); i++) {
+            JSONObject item = previous.optJSONObject(i);
+            if (item != null && !retiredTarget(item.optString("kind"),item.optString("id"),retired)) reminders.put(item);
+        }
+        if (reminders.length() != previous.length())
+            prefs(c).edit().putString("schedule",reminders.toString()).commit();
         if (!enabled(c)) { alarm.cancel(signal); return; }
         long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
-        JSONArray reminders = entries(c);
         JSONObject seen = delivered(c);
         boolean changed = false;
         Iterator<String> keys = seen.keys();
         while (keys.hasNext()) {
-            if (seen.optLong(keys.next()) < now - 2 * DAY) { keys.remove(); changed = true; }
+            String tag = keys.next();
+            if (seen.optLong(tag) < now - 2 * DAY || retiredTag(tag,retired)) { keys.remove(); changed = true; }
         }
         for (int i = 0; i < reminders.length(); i++) {
             JSONObject item = reminders.optJSONObject(i);

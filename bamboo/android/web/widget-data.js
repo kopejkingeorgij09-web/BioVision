@@ -12,18 +12,9 @@
     if(!teacher){
       const labelled = notes.filter(x=>/^(?:преподаватель|преподаватели|ведущий)\s*:/i.test(x));
       if(labelled.length) teacher = labelled.map(x=>x.replace(/^[^:]+:\s*/, '')).join('\n');
-      // The imported MIREA calendar stores teachers after its group and lesson headers.
-      // Do not infer a teacher from arbitrary private notes or from a subject's name.
-      else if(/^РТУ МИРЭА · ХББО-04-26$/.test(notes[0] || '') && /^\d+-я пара · (?:нечётная|чётная) неделя$/.test(notes[1] || ''))
-        teacher = notes.slice(2).join('\n').replace(/(\d)-я подгруппа\s*[—–-]\s*/g, '$1-я п/г · ');
     }
     const building = text(e.building, 70), room = text(e.room, 70);
     if(building || room) location = [building && 'Корпус '+building, room && 'Ауд. '+room, !room && location].filter(Boolean).join(' · ');
-    else {
-      const match = location.match(/^(.+?)\s*\((В-86|МП-1)\)$/);
-      if(match) location = 'Корпус '+match[2]+' · '+(/^ФОК$/i.test(match[1])?'ФОК':'ауд. '+match[1]);
-      else if(/^[А-ЯA-Z]-\d[\dа-яa-z]*(?:\s*\/\s*[А-ЯA-Z]-\d[\dа-яa-z]*)*$/i.test(location)) location = 'Ауд. '+location;
-    }
     return {location:text(location), teacher:text(teacher)};
   }
   let lastMonth = '';
@@ -39,7 +30,7 @@
         title:text(item.title,100), time:item.start.startsWith(date+'T') ? item.start.slice(11,16) : ''
       }))};
     }
-    const packet = JSON.stringify({op:'monthSnapshot',month:{version:2,from,to,days}});
+    const packet = JSON.stringify({op:'monthSnapshot',month:{version:3,from,to,days}});
     if(packet !== lastMonth){bridge.postMessage(packet);lastMonth=packet;}
   }
   function sync(){

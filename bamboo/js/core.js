@@ -247,6 +247,7 @@ function onRemote(snap){
   for (const id of Object.keys(docs)) if (!seen.has(id) && !dirty[id]) { delete docs[id]; ch = true; }
   useCivilMarkers();
   ch=!!B.retiredWorkouts?.purge(docs) || ch;
+  ch=!!B.retiredMirea?.purge(docs) || ch;
   if (!firstSnap){
     firstSnap=true;
     if (!docs.cfg) seed();
@@ -265,9 +266,6 @@ function seed(){
   const mk = (id, data) => { if (!docs[id]) { docs[id] = Object.assign({_seed: true}, data); dirty[id] = 1; } };
   mk('cfg', {start: t, readGoal: 30});
   mk('p_inbox', {id: 'inbox', name: 'Входящие', color: 'ink', order: 0});
-  mk('p_uni', {id: 'uni', name: 'Вуз', color: 'blue', order: 1});
-  mk('p_phys', {id: 'phys', name: 'Физика', parent: 'uni', color: 'blue', order: 2});
-  mk('p_chem', {id: 'chem', name: 'Химия', parent: 'uni', color: 'teal', order: 3});
   mk('p_life', {id: 'life', name: 'Личное', color: 'amber', order: 5});
   mk('h_read', {id: 'read', name: 'Чтение', icon: 'book', kind: 'daily', auto: 'read', min: 30, order: 0, created: t});
   mk('h_sleep', {id: 'sleep', name: 'Сон до 00:00', icon: 'moon', kind: 'daily', order: 2, created: t});
@@ -357,6 +355,7 @@ let connecting = false;
 B.connect = async (retry = false) => {
   if (db || connecting) return;
   B.retiredWorkouts?.purge(docs);
+  B.retiredMirea?.purge(docs);
   connecting = true;
   const me = window.BVAUTH ? await (retry ? BVAUTH.restore() : BVAUTH.ready) : null;
   if (me && me.role === 'admin' && window.claude){
@@ -416,6 +415,7 @@ B.importAll = obj => {
   }
   useCivilMarkers();
   B.retiredWorkouts?.purge(docs);
+  B.retiredMirea?.purge(docs);
   B.clearUndo();
   changed();
 };

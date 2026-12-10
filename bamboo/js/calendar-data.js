@@ -29,13 +29,14 @@ function storedPlannerEvent(t){
 }
 function getEvent(id){
   const planner=plannerId(id), owner=planner && B.task(planner);
-  return owner && !owner.deleted && owner.calendarEntry?.id===id ? storedPlannerEvent(owner) : B.get('e_'+id);
+  const event=owner && !owner.deleted && owner.calendarEntry?.id===id ? storedPlannerEvent(owner) : B.get('e_'+id);
+  return B.retiredMirea?.matches(event)?undefined:event;
 }
 let cachedAt=-1, cachedEvents=[];
 function allEvents(){
   if(cachedAt!==B.ver){
     cachedAt=B.ver;
-    cachedEvents=B.list('e_').concat(B.list('t_').filter(t=>!t.deleted && t.calendarEntry).map(storedPlannerEvent));
+    cachedEvents=B.list('e_').filter(e=>!B.retiredMirea?.matches(e)).concat(B.list('t_').filter(t=>!t.deleted && t.calendarEntry).map(storedPlannerEvent));
   }
   return cachedEvents;
 }
@@ -278,7 +279,8 @@ function importICS(source){
     const get = key => fields[key]?.value || '';
     const title = unescape(get('SUMMARY')).trim() || 'Событие';
     try {
-      const uid = get('UID') ? unescape(get('UID')) : '';
+      const uid = get('UID') ? unescape(get('UID')) : '', notes=unescape(get('DESCRIPTION'));
+      if(B.retiredMirea?.matches({icsUid:uid,notes}))continue;
       if (get('RECURRENCE-ID') && get('STATUS') === 'CANCELLED'){
         detached.push({uid, on: dateOf(readDate(get('RECURRENCE-ID'), fields['RECURRENCE-ID']?.zone))});
         continue;
@@ -294,9 +296,10 @@ function importICS(source){
       if (on) detached.push({uid, on});
       const repeat = get('RRULE') ? readRepeat(get('RRULE'), start) : null;
       const skip = excluded.flatMap(x => x.value.split(',').map(v => dateOf(readDate(v, x.zone))));
-      items.push({title,start,end,repeat,skip,alerts: [...new Set(alerts)].slice(0, 2),
-        location: unescape(get('LOCATION')),notes: unescape(get('DESCRIPTION')),url: unescape(get('URL')),
-        icsUid: uid && (on ? uid + '/' + on : uid)});
+      const event={title,start,end,repeat,skip,alerts:[...new Set(alerts)].slice(0,2),
+        location:unescape(get('LOCATION')),notes,url:unescape(get('URL')),
+        icsUid:uid && (on ? uid + '/' + on : uid)};
+      if(!B.retiredMirea?.matches(event))items.push(event);
     } catch (_) { rejected.push(title); }
   }
   detached.forEach(({uid,on}) => { const series = uid && items.find(e => e.icsUid === uid && e.repeat); if (series && !series.skip.includes(on)) series.skip.push(on); });

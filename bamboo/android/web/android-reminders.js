@@ -35,7 +35,8 @@
       }
     }
     const nearest = items.sort((a, b) => a.at - b.at).slice(0, 1800).map(({at, ...item}) => item);
-    const payload = JSON.stringify({op: 'sync', items: nearest});
+    const payload = JSON.stringify({op: 'sync', items: nearest,
+      retiredEventIds: B.retiredMirea?.eventIds() || [], retiredTaskIds: B.retiredMirea?.taskIds?.() || []});
     if (payload === lastPayload) return;
     bridge.postMessage(payload);
     lastPayload = payload;

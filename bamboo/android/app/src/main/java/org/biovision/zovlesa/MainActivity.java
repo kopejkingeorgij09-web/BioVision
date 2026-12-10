@@ -146,6 +146,8 @@ public final class MainActivity extends Activity {
                 case "updateCheck": updater.check(); break;
                 case "updateInstall": updater.install(); break;
                 case "sync":
+                    if (ReminderScheduler.retireTargets(this,packet.optJSONArray("retiredEventIds"),packet.optJSONArray("retiredTaskIds")))
+                        ZovWidget.refresh(this);
                     ReminderScheduler.replace(this, packet.getJSONArray("items"));
                     break;
                 case "widgets":
@@ -174,7 +176,8 @@ public final class MainActivity extends Activity {
                     if (ReminderScheduler.OPEN.equals(intent.getAction())) {
                         String kind = intent.getStringExtra("kind"), id = intent.getStringExtra("id");
                         String date = intent.getStringExtra("date");
-                        if (ReminderScheduler.validTarget(kind, id, date)) {
+                        if (ReminderScheduler.validTarget(kind, id, date)
+                                && !ReminderScheduler.retiredTarget(kind,id,ReminderScheduler.retiredTargets(this))) {
                             status.put("open", new JSONObject().put("kind", kind).put("id", id).put("date", date));
                         }
                         setIntent(new Intent(this, MainActivity.class));

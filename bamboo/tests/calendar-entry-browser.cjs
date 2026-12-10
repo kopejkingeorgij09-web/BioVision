@@ -39,6 +39,48 @@ async function run() {
     const cancel = async () => {await page.keyboard.press('Escape');await closed();};
     const open = id => page.locator('.ac-item[data-id="'+id+'"] .ac-open').first().click();
 
+    const column = page.locator('.ac-col[tabindex="0"]');
+    const createMenu = page.getByRole('menu',{name:'Добавить запись'});
+    async function visibleHour(hour,part=.42) {
+      await column.evaluate((node,h)=>{
+        const sc=node.closest('.ac-scroll'), hourHeight=node.offsetHeight/24;
+        sc.scrollTop=Math.max(0,(h-2)*hourHeight);
+      },hour);
+      const bounds=await column.boundingBox();
+      return [bounds.x+bounds.width/2,bounds.y+bounds.height*(hour+part)/24];
+    }
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await page.mouse.click(...await visibleHour(12),{button:'right'});
+    await createMenu.waitFor();
+    assert.equal(await createMenu.getByRole('menuitem').count(),2);
+    await createMenu.getByRole('menuitem',{name:'Событие'}).click();
+    assert.equal(await field('startAt').inputValue(),day+'T12:00');
+    await cancel();
+    if (await page.evaluate(()=>/^Mac/i.test(navigator.userAgentData?.platform || navigator.platform || ''))) {
+      const point=await visibleHour(13);
+      await page.keyboard.down('Control');
+      await page.mouse.click(...point);
+      await page.keyboard.up('Control');
+      await createMenu.getByRole('menuitem',{name:'Задача'}).click();
+      assert.equal(await field('startAt').inputValue(),day+'T13:00');
+      await cancel();
+    }
+    await column.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+F10');
+    await createMenu.getByRole('menuitem',{name:'Задача'}).click();
+    assert.equal(await field('startAt').inputValue(),day+'T10:00');
+    await cancel();
+    const dragStart=await visibleHour(12,.25);
+    const box=await column.boundingBox();
+    await page.mouse.move(...dragStart);
+    await page.mouse.down();
+    await page.mouse.move(dragStart[0],dragStart[1]+box.height/24,{steps:10});
+    await page.mouse.up();
+    assert.equal(await field('startAt').inputValue(),day+'T12:15');
+    assert.equal(await field('endAt').inputValue(),day+'T13:15');
+    await cancel();
+
     for (const [title,link] of [['Простая задача',''],['Задача со ссылкой','https://example.org/lesson']]) {
       await page.locator('[data-act=acAdd]').click();
       await page.locator('[role=menuitem][data-kind=task]').click();
@@ -156,6 +198,7 @@ async function run() {
     }
     assert.notEqual(afterSplit.one.ref,afterSplit.later.ref);
     const openLinked=async ()=>{
+      await page.waitForFunction(()=>typeof window.B?.render==='function' && document.querySelector('.ac'));
       await page.evaluate(({laterCard})=>{
         const card=B.boardData.get(laterCard);
         B.calendarView.selectDate(card.on);

@@ -25,9 +25,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.EnumMap;
 import java.util.Locale;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
 
 public final class WidgetConfigActivity extends Activity {
     private static final String MANAGE = "org.biovision.zovlesa.MANAGE_WIDGET_COLORS";
@@ -42,7 +39,7 @@ public final class WidgetConfigActivity extends Activity {
     private WidgetKind kind;
     private AppWidgetManager manager;
     private FrameLayout preview;
-    private int id=AppWidgetManager.INVALID_APPWIDGET_ID, previewWidth, previewHeight, lightMode;
+    private int id=AppWidgetManager.INVALID_APPWIDGET_ID, previewWidth, previewHeight;
     private boolean fromSettings;
 
     static void open(Context c){c.startActivity(new Intent(c,WidgetConfigActivity.class).setAction(MANAGE));}
@@ -63,7 +60,6 @@ public final class WidgetConfigActivity extends Activity {
             colors.reset();
             Bundle saved=state.getBundle("colors");
             if(saved!=null)for(var field:kind.fields)if(saved.containsKey(field.name()))colors.change(field,saved.getInt(field.name()));
-            lightMode=state.getInt("light");
             redraw();
         }
     }
@@ -71,7 +67,6 @@ public final class WidgetConfigActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         state.putInt("widget",id);
-        state.putInt("light",lightMode);
         if(colors==null)return;
         Bundle saved=new Bundle();
         for(var field:kind.fields)if(colors.has(field))saved.putInt(field.name(),colors.color(field,0));
@@ -124,7 +119,7 @@ public final class WidgetConfigActivity extends Activity {
         AppWidgetProviderInfo info=manager.getAppWidgetInfo(widget);
         kind=info==null?null:WidgetKind.find(info.provider,getPackageName());
         if(kind==null){if(fromSettings)showList();else finish();return;}
-        id=widget;colors=WidgetPalette.read(this,id);lightMode=0;swatches.clear();
+        id=widget;colors=WidgetPalette.read(this,id);swatches.clear();
         LinearLayout shell=surface();
         shell.addView(text(kind.label,24,INK,true));
         TextView subtitle=text("Цвета элементов",13,MUTED,false);shell.addView(subtitle);
@@ -140,18 +135,6 @@ public final class WidgetConfigActivity extends Activity {
         LinearLayout.LayoutParams previewParams=new LinearLayout.LayoutParams(dp(previewWidth),dp(previewHeight));
         previewParams.gravity=Gravity.CENTER_HORIZONTAL;previewParams.topMargin=dp(12);previewParams.bottomMargin=dp(8);
         shell.addView(preview,previewParams);
-        if(kind==WidgetKind.FOREST){
-            LinearLayout time=new LinearLayout(this);
-            String[] labels={"Сейчас","День","Ночь"};
-            for(int i=0;i<labels.length;i++){
-                final int choice=i;
-                Button button=button(labels[i],false);
-                time.addView(button,new LinearLayout.LayoutParams(0,dp(44),1));
-                button.setOnClickListener(v->{lightMode=choice;refreshPreview();});
-            }
-            shell.addView(time);
-        }
-
         LinearLayout list=scroll(shell);
         for(var field:kind.fields){
             LinearLayout row=new LinearLayout(this);
@@ -194,7 +177,7 @@ public final class WidgetConfigActivity extends Activity {
     private void redraw(){
         for(var field:kind.fields){
             TextView value=swatches.get(field);
-            int color=colors.color(field,kind.sample(field));
+            int color=colors.color(field,field.sample);
             value.setText(colors.has(field)?hex(color):"Исходный");
             value.setTextColor(luma(color)>.45f?Color.BLACK:Color.WHITE);
             value.setBackground(shape(color,BORDER,9));
@@ -204,12 +187,7 @@ public final class WidgetConfigActivity extends Activity {
 
     private void refreshPreview(){
         preview.removeAllViews();
-        android.widget.RemoteViews content;
-        if(kind==WidgetKind.FOREST&&lightMode!=0){
-            long now=java.time.Instant.parse(lightMode==1?"2026-06-10T09:00:00Z":"2026-06-10T22:00:00Z").toEpochMilli();
-            content=ForestWidget.views(this,forestExample(now),now,previewWidth,previewHeight,colors);
-        }else content=kind.preview(this,id,previewWidth,previewHeight,colors);
-        View rendered=content.apply(this,preview);
+        View rendered=kind.preview(this,id,previewWidth,previewHeight,colors).apply(this,preview);
         rendered.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         preview.addView(rendered,new FrameLayout.LayoutParams(-1,-1));
         View overlay=new View(this);
@@ -217,40 +195,16 @@ public final class WidgetConfigActivity extends Activity {
         preview.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
     }
 
-    private JSONObject forestExample(long now){
-        JSONObject data=ForestWidget.snapshot(this);
-        try{
-            data.remove("place");
-            JSONArray trees=data.optJSONArray("trees");
-            if(trees==null||trees.length()==0){
-                trees=new JSONArray();
-                for(int i=0;i<18;i++){
-                    double angle=i*2.399963, radius=2.85*Math.sqrt(i);
-                    trees.put(new JSONArray().put(Math.cos(angle)*radius).put(Math.sin(angle)*radius).put(0)
-                        .put(new String[]{"spruce","aspen","birch","pine"}[i%4]).put(.8+i%4*.13).put(i%2));
-                }
-                data.put("trees",trees);
-            }
-            data.put("session",new JSONObject().put("title","Чтение главы").put("phase","work")
-                .put("until",lightMode==1?now+725_000:0).put("left",725_000).put("total",1_500_000));
-        }catch(JSONException ignored){}
-        return data;
-    }
-
     private void picker(WidgetPalette.Field field){
         LinearLayout box=new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),0,dp(18),dp(5));
-        boolean opacity=switch(field){
-            case SKY,CLOUDS,RIDGE,GRASS,TREES->false;
-            default->true;
-        };
         EditText code=new EditText(this);
         code.setSingleLine(true);code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(opacity?9:7)});
-        code.setText(hex(colors.color(field,kind.sample(field))));code.setHint("#RRGGBB");
+        code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(9)});
+        code.setText(hex(colors.color(field,field.sample)));code.setHint("#RRGGBB");
         code.setContentDescription("Код цвета HEX");
         box.addView(code,new LinearLayout.LayoutParams(-1,dp(52)));
-        TextView hint=text(opacity?"Шесть знаков для цвета, восемь — с прозрачностью.":"Цвет применяется с учётом времени суток.",12,MUTED,false);
+        TextView hint=text("Шесть знаков для цвета, восемь — с прозрачностью.",12,MUTED,false);
         box.addView(hint);
         GridLayout grid=new GridLayout(this);grid.setColumnCount(5);
         for(int shade:SWATCHES){
@@ -268,7 +222,7 @@ public final class WidgetConfigActivity extends Activity {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String value=code.getText().toString().trim();
             if(!value.startsWith("#"))value="#"+value;
-            if(!value.matches(opacity?"#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})":"#[0-9A-Fa-f]{6}")){code.setError("Проверь код цвета");return;}
+            if(!value.matches("#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")){code.setError("Проверь код цвета");return;}
             colors.change(field,Color.parseColor(value));dialog.dismiss();redraw();
         });
     }

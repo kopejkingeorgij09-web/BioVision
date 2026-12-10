@@ -1,4 +1,4 @@
-/* Зов леса: поиск по задачам, заметкам, книгам и тренировкам. */
+/* Зов леса: поиск по задачам и заметкам. */
 (function(){
 const {esc, icon} = B;
 let q = '';
@@ -28,7 +28,7 @@ function undatedTasks(){
 }
 function results(){
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return `<p class="muted">Задачи, заметки и тренировки.</p>${undatedTasks()}`;
+  if (!words.length) return `<p class="muted">Задачи и заметки.</p>${undatedTasks()}`;
   const has = text => { const t = String(text || '').toLowerCase(); return words.every(w => t.includes(w)); };
   const groups = [];
   const tasks = B.tasks().filter(t => has(t.title + ' ' + (t.notes || '') + ' ' + (t.subs || []).map(s => s.t).join(' '))).slice(0, 30);
@@ -42,8 +42,6 @@ function results(){
     if (notes.length === 30) break;
   }
   if (notes.length) groups.push(['Заметки', 'note', notes]);
-  const ws = B.workouts().filter(w => has(B.workoutText ? B.workoutText(w) : w.note)).slice(0, 20);
-  if (ws.length) groups.push(['Тренировки', 'run', ws.map(w => `<a class="sr" href="#/sport/${encodeURIComponent(w.date)}"><b>${B.fmtW(w.date)}</b><span class="muted">${hl(snip(B.workoutText(w), words[0]), words)}</span></a>`)]);
   if (!groups.length) return '<p class="empty">Ничего не нашлось.</p>';
   return groups.map(([t, ic, rows]) => `<div class="sub-h">${t} <span class="muted">${rows.length}</span></div><div class="sr-list">${rows.join('')}</div>`).join('');
 }

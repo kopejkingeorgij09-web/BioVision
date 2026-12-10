@@ -20,19 +20,12 @@ final class WidgetPalette {
         CHECK("Значок привычки без отметки",0xFF20392F), HALF("Значок частичного выполнения",0xFFFFFCF2),
         DONE("Значок выполненной привычки",0xFFFFFCF2), ENTRY("Ссылка на запись привычки",0xFF52665B),
         ACTIVE_ENTRY("Ссылка на запись выполненной привычки",0xFFFFFCF2),
-        METRIC("Фон блока прогресса",0xFFE6EBD9), VALUE("Число прогресса",0xFF20392F), CAPTION("Подпись прогресса",0xFF52665B),
-        PROGRESS("Заполненная часть шкалы",0xFF275841), TRACK("Незаполненная часть шкалы",0xFFBFC8B9),
         WEEKDAY("Дни недели",0xFF52665B), DAY("Даты без событий",0xFF20392F), OUTSIDE("Даты соседнего месяца",0xFF81877C),
         TODAY("Число сегодняшнего дня",0xFFFFFCF2), TODAY_BG("Круг сегодняшнего дня",0xFFB55032),
         BUSY("Даты с событиями",0xFF275841), BUSY_DOT("Точка под датой с событиями",0xFFA34F32),
         AGENDA_BG("Фон расписания",0xFF254F40), AGENDA_EMPTY("Текст пустого расписания",0xFFDAE9D6),
         AGENDA_DATE("Заголовки дат в расписании",0xFFD2E1C1), AGENDA_TIME("Время в расписании",0xFFD5E2BB),
-        AGENDA_NAME("Названия в расписании",0xFFFFFCF2),
-        CLOCK("Таймер",0xFFFFFCF2), PAUSED_CLOCK("Таймер на паузе",0xFFF4F7E5), DETAIL("Детали",0xFFDEEBDA),
-        STATUS("Статус сеанса",0xFFBCD6A6), ARROW("Стрелка перехода",0xFFBED6A7),
-        REFRESH("Значок обновления",0xFFF4F7E5), REFRESH_BG("Фон кнопки обновления",0xC01B322D),
-        SKY("Небо",0xFF427FA6), CLOUDS("Облака",0xFFF6F7ED), STAR("Звёзды",0xFFE2EFFA), SUN("Солнце",0xFFFFF8DB),
-        RIDGE("Хребет",0xFFE6EBDA), GRASS("Поляна",0xFF778E52), TREES("Деревья",0xFFE2E8CD), SHADE("Тени деревьев",0xFF152220);
+        AGENDA_NAME("Названия в расписании",0xFFFFFCF2);
         final String label;
         final int sample;
         Field(String label,int sample){this.label=label;this.sample=sample;}

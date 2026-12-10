@@ -11,7 +11,7 @@ const groupInfo = {
   nav: ['Разделы', 'grid'],
   common: ['Общие команды', 'key'],
   calendar: ['Календарь', 'cal'],
-  board: ['Доска и фокус', 'board'],
+  board: ['Доска дел', 'board'],
   card: ['Редактор записи', 'note']
 };
 let guideGroup = 'nav', pointerMode = null;
@@ -32,9 +32,10 @@ function command(group, scope, combos, title, run, note = ''){
 }
 const sections = [
   ['1','Сегодня','today'], ['2','Заметки','notes'], ['3','Календарь','calendar'],
-  ['4','Доска дел','board'], ['6','Итоги','stats'], ['9','Фокус','board/focus'], ['0','Настройки','settings']
+  ['4','Доска дел','board'], ['0','Настройки','settings']
 ];
 sections.forEach(([n,label,path]) => command('nav', 'global', 'Digit' + n, label, () => go(path)));
+command('common','global','Digit6','Итоги в «Сегодня»',() => B.acts.todayStatsOpen());
 command('common','global','Slash','Поиск по приложению',() => go('search'));
 command('common','global','Shift+Slash','Справочник клавиш',() => B.acts.keysHelp());
 command('common','global','Mod+KeyZ','Отменить изменение',() => B.handleHistory(false));
@@ -46,7 +47,7 @@ command('common','escape','Escape','Закрыть открытое окно',()
   else return false;
 },'Возвращает скрытое боковое меню календаря.');
 
-const deleteNote = 'На серии удаляет одно вхождение. У запланированного ШАДа, привычки или тренировки снимает время. Отмена возвращает запись.';
+const deleteNote = 'На серии удаляет одно вхождение. У запланированной привычки снимает время. Отмена возвращает запись.';
 command('calendar','calendar','Delete Backspace','Удалить дело под курсором или в фокусе',() => {
   B.calendarView.deleteKeyItem(B.keyTarget(B.$('.page.ac'), '.ac-item'));
 },deleteNote);
@@ -59,17 +60,7 @@ command('calendar','calendar','KeyN','Новая запись',act('acAdd'));
 
 command('board','board','KeyL','Дела на сегодня',() => go('board'));
 command('board','board','KeyH','История готовых дел',() => go('board/history'));
-command('board','board','KeyF','Открыть фокус',() => go('board/focus'));
 command('board','boardLive','KeyN','Новое дело на доске',act('boardAdd',{lane:'plan'}));
-command('board','focus','Space','Запустить или приостановить таймер',act('focusToggle'));
-command('board','focus','Shift+KeyR','Сбросить таймер',act('focusReset'));
-command('board','focus','KeyB','Начать перерыв помодоро',() => {
-  const button = B.$('[data-act=focusBreak]:not(:disabled)');
-  if (!button) return false;
-  button.click();
-});
-command('board','focus','KeyM','Включить или приостановить фон',act('focusSound'));
-command('board','focus','Shift+KeyM','Вернуть фон к началу',act('focusAudioReset'));
 
 command('card','entryEditor','Mod+Enter','Сохранить запись',() => {
   const form = B.$('.sheet form.entry-editor');
@@ -115,7 +106,7 @@ function commandTile(cmd){
 }
 function drawCommands(group){
   const items = commands.filter(cmd => cmd.group === group);
-  const sections = group === 'board' ? [['На доске',['board','boardLive']],['Во время фокуса',['focus']]] :
+  const sections = group === 'board' ? [['На доске',['board','boardLive']]] :
     group === 'card' ? [['В любом редакторе',['entryEditor']],['В карточке задачи',['taskEditor','taskPicker']]] : [];
   if (!sections.length) return items.map(commandTile).join('');
   return sections.map(([title,scopes]) => '<h3 class="kg-subtitle">' + title + '</h3>' +
@@ -157,7 +148,6 @@ function scopes(){
   if (page === 'board'){
     result.push('board');
     if (!tab || tab === 'live') result.push('boardLive');
-    if (B.focus?.isStudio()) result.push('focus');
   }
   return result;
 }

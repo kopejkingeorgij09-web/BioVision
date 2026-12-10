@@ -562,7 +562,7 @@ async function check(browser, width, dark) {
     assert.equal(await student.locator('#forest-corner').isVisible(), false);
     await student.locator('#motivation-forest').click();
 
-    if (screenshots) await capture(browser, student, db, width);
+    if (screenshots) await capture(student, width);
     await nav(student, 'forest');
     await checkCamera(student, width === 390);
     const fallback = await start(pupil.code, { disableWebGL: true });
@@ -590,31 +590,11 @@ async function check(browser, width, dark) {
   }
 }
 
-async function capture(browser, student, db, width) {
+async function capture(student, width) {
   await nav(student, 'forest');
   const phagi = scene(student);
   await phagi.waitFor();
   await shot(phagi, 'phagi', width);
-  const plants = (await db.forest()).plants;
-  const box = await phagi.boundingBox();
-  const original = await browser.newPage({ viewport: { width, height: 895 }, reducedMotion: 'reduce' });
-  try {
-    await original.route('**/grove-comparison.html', route => route.fulfill({ contentType: 'text/html', body:
-      '<meta charset="utf-8"><style>body{margin:0;display:grid;place-items:start center}main{overflow:hidden}</style><main></main><script src="/bamboo/js/focus-grove.js"></script>' }));
-    await original.clock.setFixedTime(new Date('2026-06-18T13:15:00Z'));
-    await original.goto(new URL('/grove-comparison.html', site).href);
-    await original.evaluate(({ plants, width, height }) => {
-      const stage = document.querySelector('main');
-      stage.style.width = width + 'px';
-      stage.style.height = height + 'px';
-      FocusGrove.mount(stage, { plants });
-    }, { plants: plants.filter(plant => !plant.historical), width: box.width, height: box.height });
-    await original.locator('canvas[data-renderer]').waitFor();
-    await original.waitForLoadState('networkidle');
-    await shot(original.locator('canvas'), 'zov-lesa-same-plants', width);
-  } finally {
-    await original.close();
-  }
 }
 
 (async () => {

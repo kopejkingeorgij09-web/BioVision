@@ -3,6 +3,6 @@
     <ImageView android:id="@+id/widget_symbol" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/widget_ic_calendar" android:importantForAccessibility="no"/>
     <TextView style="@style/WidgetPreviewTitle" android:text="Ближайшие события"/>
     <TextView style="@style/WidgetPreviewSubtitle" android:text="Четверг, 19 ноября"/>
-    <TextView style="@style/WidgetPreviewFocus" android:text="09:00–10:30"/>
+    <TextView style="@style/WidgetPreviewHighlight" android:text="09:00–10:30"/>
     <TextView style="@style/WidgetPreviewSubtitle" android:text="Лекция · ауд. А-61"/>
 </LinearLayout>

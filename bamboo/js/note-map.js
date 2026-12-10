@@ -5,6 +5,7 @@
   const svgNS = 'http://www.w3.org/2000/svg';
   const minWidth = 144, minHeight = 100, maxSize = 2000;
   const size = {w: 240, h: 136};
+  const stickySize = {w: 176, h: 136};
   const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
   const newId = () => window.crypto?.randomUUID?.() || B.uid();
   let clipboard;
@@ -82,8 +83,9 @@
     const buttons = new Map(), cards = new Map(), paths = new Map();
     const pointers = new Map();
     let nodes, edges, selection = {nodes:new Set(), edges:new Set()};
-    let mode = 'select', arrowStart, rewire, touchEditing = false, picked = [], transform, penPointer, lastPointerType;
+    let mode = 'select', arrowStart, rewire, touchEditing = !!options.defaultTouchEdit, picked = [], transform, penPointer, lastPointerType;
     let draft = new Map(), gestureMoved = false, lasso, safariScale, frame, startFrame;
+    let lastTap, stickyEdit, spacePan = false;
     const camera = {x:0, y:0, zoom:1};
 
     root.classList.add('note-map');
@@ -112,7 +114,7 @@
       <p class="note-map-status" role="status" hidden></p>
       <div class="note-map-marquee" hidden></div>
       <div class="note-map-picker" role="group" aria-label="Объекты в этой точке" hidden></div>
-      <p class="note-map-empty" hidden>${editable ? 'Добавьте блок, чтобы начать карту.' : 'На холсте пока нет блоков.'}</p>
+      <p class="note-map-empty" hidden>${editable ? 'Дважды нажмите на холст, чтобы добавить стикер.' : 'На холсте пока нет блоков.'}</p>
     </div>`;
     for (const button of root.querySelectorAll('[data-map-action]')) buttons.set(button.dataset.mapAction, button);
     const viewport = root.querySelector('.note-map-viewport');
@@ -219,6 +221,7 @@
     function createCard(node) {
       const card = make('article', 'note-map-card');
       card.dataset.mapNode = node.id;
+      if (node.kind === 'sticky') card.dataset.mapKind = 'sticky';
       const body = make('div', 'note-map-card-content');
       if (!editable) body.tabIndex = 0;
       if (editable) {
@@ -274,7 +277,7 @@
       sorted.forEach((node, index) => {
         const entry = cards.get(node.id) || createCard(node);
         entry.card.style.zIndex = String(index + 1);
-        if (entry.text === node.text && entry.html === node.html) return;
+        if (stickyEdit?.id === node.id || (entry.text === node.text && entry.html === node.html)) return;
         entry.text = node.text;
         entry.html = node.html;
         entry.body.replaceChildren();
@@ -316,6 +319,7 @@
         const items = source === 'nodes' ? nodes : edges;
         selection[source] = new Set([...selection[source]].filter(id => items.has(id)));
       }
+      if (stickyEdit && !nodes.has(stickyEdit.id)) finishSticky(false);
       if (!nodes.has(arrowStart)) arrowStart = undefined;
       if (rewire && !edges.has(rewire.id)) setMode('select');
       if (transform && [...transform.boxes.keys()].some(id => !nodes.has(id))) cancelTransform();
@@ -447,6 +451,67 @@
     }
 
     const nextZ = () => [...nodes.values()].reduce((z, node) => Math.max(z, node.z || 0), 0) + 1;
+    function finishSticky(save) {
+      if (!stickyEdit) return;
+      const {id, field, before} = stickyEdit;
+      stickyEdit = undefined;
+      const current = nodes.get(id), entry = cards.get(id);
+      if (entry) entry.text = undefined;
+      if (save && current && field.value !== before) {
+        const text = current.text === before || current.text === field.value ? field.value
+          : [current.text, field.value].filter(Boolean).join('\n\n');
+        const {html, ...node} = current;
+        commit({nodes:[{...node,text}]});
+      } else if (current) render();
+    }
+
+    function editSticky(id) {
+      if (stickyEdit?.id === id) { stickyEdit.field.focus(); return; }
+      finishSticky(true);
+      const entry = cards.get(id), node = nodes.get(id);
+      if (!entry || node?.kind !== 'sticky') return;
+      select([{kind:'nodes',id}]);
+      const field = make('textarea','note-map-sticky-input');
+      field.setAttribute('aria-label','Текст стикера');
+      field.value = node.text;
+      stickyEdit = {id,field,before:node.text};
+      entry.body.replaceChildren(field);
+      on(field,'blur',()=>{ if (stickyEdit?.field === field) finishSticky(true); });
+      on(field,'keydown',event=>{
+        if (event.isComposing || (event.key !== 'Escape' && (event.key !== 'Enter' || event.shiftKey))) return;
+        event.preventDefault();
+        event.stopPropagation();
+        finishSticky(event.key !== 'Escape');
+        viewport.focus({preventScroll:true});
+      });
+      field.focus({preventScroll:true});
+      field.setSelectionRange(field.value.length,field.value.length);
+    }
+
+    function addSticky(point) {
+      const position = toWorld(point);
+      const node = {id:newId(),kind:'sticky',text:'',x:position.x - stickySize.w / 2,
+        y:position.y - stickySize.h / 2,...stickySize,z:nextZ()};
+      if (commit({nodes:[node]})) editSticky(node.id);
+    }
+
+    function tapOrEdit(point, event) {
+      if (!canEdit(event)) return;
+      const now = event.timeStamp;
+      const double = mode === 'select' && lastTap?.type === event.pointerType &&
+        now - lastTap.at < 370 && distance(lastTap.point,point) < 22;
+      lastTap = double ? undefined : {point,type:event.pointerType,at:now};
+      if (double) {
+        const hits = hitObjects(toWorld(point));
+        if (!hits.length) { addSticky(point); return; }
+        if (hits.length === 1 && hits[0].kind === 'nodes' && nodes.get(hits[0].id)?.kind === 'sticky') {
+          editSticky(hits[0].id);
+          return;
+        }
+      }
+      tap(point,event);
+    }
+
     function addNode(parent) {
       const point = toWorld(viewportCenter());
       const base = parent && nodeBox(parent);
@@ -557,7 +622,7 @@
     }
     function pointerDown(event) {
       if (event.button !== 0 && event.button !== 1) return;
-      if (event.target.closest('.note-map-picker')) return;
+      if (event.target.closest('.note-map-picker,.note-map-sticky-input')) return;
       if (event.pointerType === 'pen' && touchEditing) { event.preventDefault(); return; }
       if (event.pointerType === 'touch' && penPointer !== undefined) { event.preventDefault(); return; }
       if (event.pointerType === 'pen') {
@@ -570,13 +635,14 @@
       if (pointers.size && [...pointers.values()][0].type !== event.pointerType) return;
       const point = local(event), type = event.pointerType;
       const control = event.target.closest('[data-card-action]');
-      const card = control?.closest('[data-map-node]');
+      const card = control?.closest('[data-map-node]') || event.target.closest('[data-map-kind=sticky]');
+      const pan = event.button === 1 || (type !== 'touch' && spacePan);
       const resize = event.target.closest('.note-map-resize');
       const endpoint = event.target.closest('[data-map-endpoint]');
-      const editing = canEdit(event) && event.button === 0;
+      const editing = canEdit(event) && !pan;
       if (!pointers.size) {
         gestureMoved = false;
-        if (mode === 'select' && !resize && (event.target.closest('a[href]') ||
+        if (!pan && mode === 'select' && !resize && (event.target.closest('a[href]') ||
             editing && control && control.dataset.cardAction !== 'move')) return;
         hidePicker();
         viewport.focus({preventScroll:true});
@@ -589,6 +655,7 @@
           showLasso(point, point);
         }
       } else if (type === 'touch') {
+        lastTap = undefined;
         gestureMoved = true;
         cancelTransform();
         if (rewire?.pointer !== undefined) setMode('select');
@@ -596,8 +663,8 @@
         marquee.hidden = true;
       } else return;
       event.preventDefault();
-      const scroll = !editable && type === 'touch' ? event.target.closest('.note-map-card-content') : null;
-      pointers.set(event.pointerId, {start:point, point, type, button:event.button, scroll});
+      const scroll = type === 'touch' && card?.dataset.mapKind !== 'sticky' ? event.target.closest('.note-map-card-content') : null;
+      pointers.set(event.pointerId, {start:point, point, type, button:event.button, pan, scroll});
       viewport.setPointerCapture(event.pointerId);
     }
     function pointerMove(event) {
@@ -606,7 +673,10 @@
       const before = [...pointers.values()].map(item => item.point);
       const last = pointer.point, point = local(event);
       pointer.point = point;
-      if (!gestureMoved && distance(pointer.start, point) >= 4) gestureMoved = true;
+      if (!gestureMoved && distance(pointer.start, point) >= 4) {
+        gestureMoved = true;
+        lastTap = undefined;
+      }
       if (rewire?.pointer === event.pointerId) {
         if (gestureMoved) { rewire.point = toWorld(point); scheduleLayout(); }
         return;
@@ -661,7 +731,7 @@
         }
       } else if (transform?.pointer === event.pointerId) cancelTransform(event.type === 'pointerup');
       else if (lasso === event.pointerId) { lasso = undefined; finishLasso(pointer, event, final); }
-      else if (event.type === 'pointerup' && !gestureMoved && pointer.button === 0) tap(final, event);
+      else if (event.type === 'pointerup' && !gestureMoved && !pointer.pan && pointer.button === 0) tapOrEdit(final, event);
     }
 
     const actions = {
@@ -728,10 +798,28 @@
       if (!node || !canEdit(event)) return;
       if ((mode === 'arrow' || mode === 'rewire') && !event.detail) { choose({kind:'nodes', id:node.id}); return; }
       if (mode !== 'select') return;
-      if (button.dataset.cardAction === 'edit') { select([{kind:'nodes', id:node.id}]); onEdit?.(node.id); }
+      if (button.dataset.cardAction === 'edit') {
+        if (node.kind === 'sticky') editSticky(node.id);
+        else { select([{kind:'nodes', id:node.id}]); onEdit?.(node.id); }
+      }
       if (button.dataset.cardAction === 'branch') addNode(node);
     }, {capture:true});
     on(root, 'keydown', keydown);
+    function setSpacePan(on) {
+      spacePan = on;
+      viewport.toggleAttribute('data-space-pan',on);
+      if (on) lastTap = undefined;
+    }
+    on(window,'keydown',event=>{
+      if (event.code !== 'Space' || event.defaultPrevented || event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+      const target = event.target;
+      if (target.isContentEditable || target.closest?.('button,a,input,textarea,select,[role=button]')) return;
+      if (target !== viewport && !(target === doc.body && viewport.matches(':hover'))) return;
+      event.preventDefault();
+      setSpacePan(true);
+    });
+    on(window,'keyup',event=>{ if (event.code === 'Space') setSpacePan(false); });
+    on(window,'blur',()=>setSpacePan(false));
     on(viewport, 'pointerdown', pointerDown);
     on(viewport, 'pointermove', pointerMove);
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(viewport, type, pointerEnd);
@@ -770,6 +858,7 @@
       fit,
       refresh,
       destroy() {
+        finishSticky(true);
         abort.abort();
         if (frame) cancelAnimationFrame(frame);
         cancelAnimationFrame(startFrame);

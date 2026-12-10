@@ -14,6 +14,7 @@ import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.TextView;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -32,7 +33,7 @@ public final class NativeChecks extends Instrumentation {
         return value.get();
     }
     private void waitForBundledUI() throws InterruptedException {
-        String ready="document.readyState==='complete'&&!!window.B?.shad?.plan?.length&&!!window.B?.alberts?.book";
+        String ready="document.readyState==='complete'&&!!window.B?.views?.today&&!!window.B?.alberts?.book";
         long deadline=android.os.SystemClock.elapsedRealtime()+60_000;
         while(android.os.SystemClock.elapsedRealtime()<deadline){
             CountDownLatch latch=new CountDownLatch(1);
@@ -44,33 +45,6 @@ public final class NativeChecks extends Instrumentation {
         throw new AssertionError("Bundled planner did not become ready in the emulator");
     }
     private void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
-    private void markStep(String label) {
-        Bundle status=new Bundle();
-        status.putString("stream","Focus background check · "+label+"\n");
-        sendStatus(1,status);
-    }
-    private long visibleFocusDeadline() throws Exception {
-        // WebView can serialize epoch milliseconds in scientific notation.
-        return new java.math.BigDecimal(js("B.focus.current().timer.until")).longValueExact();
-    }
-    private void expectFocusAlarm(Context context, long deadline, String step) throws Exception {
-        long scheduled = 0;
-        for (int attempt = 0; attempt < 50; attempt++) {
-            JSONArray items = new JSONArray(context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
-                    .getString("schedule", "[]"));
-            scheduled = 0;
-            for (int i = 0; i < items.length(); i++) {
-                org.json.JSONObject item = items.getJSONObject(i);
-                if ("board/focus".equals(item.optString("id"))) scheduled = item.getLong("start");
-            }
-            if (scheduled == deadline) return;
-            Thread.sleep(100);
-        }
-        throw new AssertionError(step + ": expected native focus deadline " + deadline + ", got " + scheduled
-                + "; WebView state " + js("({notifications:B.focus.notifications(),running:B.focus.current()?.timer?.running,"
-                +"until:B.focus.current()?.timer?.until,visibility:document.visibilityState})"));
-    }
-
     private void expectTaskAlarm(Context context, String id, String day, boolean present) throws Exception {
         for (int attempt = 0; attempt < 50; attempt++) {
             JSONArray items = new JSONArray(context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
@@ -97,10 +71,13 @@ public final class NativeChecks extends Instrumentation {
                 +"const cell=B.$('[data-all=\"'+day+'\"]');"
                 + "if(!cell.querySelector('.ac-all-new'))B.$('.ac-axis-label').click();"
                 +"B.$('[data-all=\"'+day+'\"] .ac-all-new').click();"
-                +"B.$('.ac-create-menu [data-kind=reminder]').click();"
-                +"const form=B.$('#acEditor');form.elements.title.value=title;form.requestSubmit();"
-                +"const task=B.tasks().find(t=>t.title===title);return [task.id,day,task.due,task.time];})()");
-        check(created != null && created.startsWith("["), "All-day menu did not create a reminder");
+                +"const form=B.$('#acEditor');"
+                +"const taskType=form?.querySelector('[data-act=acType][data-v=task]');"
+                +"if(!taskType)return 'All-day button did not open the touch editor';"
+                +"taskType.click();form.elements.title.value=title;form.querySelector('details.entry-extra').open=true;"
+                +"form.elements.absoluteReminder.value=day+'T09:00';form.requestSubmit();"
+                +"const task=B.tasks().find(t=>t.title===title);return task?[task.id,day,task.due,task.time]:form.querySelector('.ac-error').textContent;})()");
+        check(created != null && created.startsWith("["), "All-day editor did not create a reminder: " + created);
         JSONArray result = new JSONArray(created);
         String id = result.getString(0), day = result.getString(1);
         String task = "B.get('t_'+" + JSONObject.quote(id) + ")";
@@ -122,8 +99,8 @@ public final class NativeChecks extends Instrumentation {
             check("true".equals(js("(()=>{const expand=B.$('.ac-day-expand'),sc=B.$('.ac-scroll');if(!expand)return false;"
                 +"sc.scrollTop=520;window.dayPreview={height:sc.clientHeight,top:sc.scrollTop};expand.click();"
                 +"const full=B.$('.ac-scroll');return !!B.$('.ac[data-day-fullscreen] .ac-item[data-id=fullscreen_fixture]')"
-                +"&&getComputedStyle(B.$('#topbar')).display==='none'&&getComputedStyle(B.$('#bottom')).display==='none'"
-                +"&&full.clientHeight>dayPreview.height+50&&Math.abs(full.scrollTop-dayPreview.top)<2;})()")),
+                +"&&getComputedStyle(B.$('#topbar')).display!=='none'&&!B.$('#bottom')"
+                +"&&full.clientHeight>dayPreview.height&&Math.abs(full.scrollTop-dayPreview.top)<2;})()")),
                 "Android day did not expand or lost its event/scroll");
             js("B.$('.ac-day-date').click();true");
             runOnMainSync(activity::onBackPressed);
@@ -143,176 +120,75 @@ public final class NativeChecks extends Instrumentation {
         }
     }
 
-    private void checkWorkoutBack(Activity activity) throws Exception {
-        String day = new JSONArray(js("[B.add(B.today(),-2)]")).getString(0);
-        js("location.hash='#/sport/"+day.substring(0,7)+"';B.render(true);"
-                +"B.$('.sport-date[data-d=\""+day+"\"]').click()");
-        String field="textarea[data-in=sportEntry]";
-        for(int i=0;i<40 && !"true".equals(js("!!B.$('"+field+"')"));i++)Thread.sleep(100);
-        check("true".equals(js("(()=>{const add=B.$('[data-act=sportPlanDay]');if(!add)return false;"
-                +"add.click();B.render(true);"
-                +"window.nativeWorkoutId=B.calData.events().find(e=>e.sportPlan&&e.start==='"+day+"')?.id;"
-                +"return !!nativeWorkoutId&&!!B.$('.sport-date[data-sport-state=missed][data-d=\""+day+"\"]')"
-                +"&&!B.workouts().some(w=>w.date==='"+day+"');})()")),"A past plan should appear as missed without adding a workout record");
-        check("true".equals(js("(()=>{const field=B.$('"+field+"');if(!field)return false;"
-                +"field.value='Native workout';field.dispatchEvent(new Event('input',{bubbles:true}));return true;})()")),
-                "Workout day did not open");
-        runOnMainSync(activity::onBackPressed);
-        for(int i=0;i<40 && !"true".equals(js("!B.$('.sport-editor')"));i++)Thread.sleep(100);
-        check("true".equals(js("!!B.$('.sport-date[data-sport-state=done][data-d=\""+day+"\"]') && !B.$('.sport-editor')"
-                +" && B.workouts().filter(w=>w.date==='"+day+"').length===1"
-                +" && B.workouts().some(w=>w.date==='"+day+"' && w.calendarId===nativeWorkoutId && w.note==='Native workout')")),
-                "Android Back must retain the workout and return to its month");
-        js("B.workouts().filter(w=>w.date==='"+day+"' && w.note==='Native workout').forEach(w=>B.put('w_'+w.id,null));"
-                +"B.put('e_'+nativeWorkoutId,null);delete window.nativeWorkoutId;location.hash='#/today';true");
+    private boolean hasReminder(JSONArray schedule,String kind,String id) throws JSONException {
+        for (int i=0;i<schedule.length();i++) {
+            JSONObject item=schedule.getJSONObject(i);
+            if (kind.equals(item.optString("kind")) && id.equals(item.optString("id"))) return true;
+        }
+        return false;
     }
 
-    private void checkFocusAlarms(Context context) throws Exception {
-        js("B.put('focuspref_notify',{value:true});B.put('focuspref_work',{value:20});"
-                +"location.hash='#/board/focus';B.render(true);true");
-        for (String mode : new String[]{"timer","pomo"}) {
-            js("document.querySelector('[data-act=focusMode][data-mode="+mode+"]').click();"
-                    +"B.acts.focusContinueTree({dataset:{id:backgroundTree}});"
-                    +"document.querySelector('[data-act=focusToggle]').click();true");
-            check("true".equals(js("B.focus.current().timer.mode==='"+mode+"'")), "Timer mode selection");
-            expectFocusAlarm(context, visibleFocusDeadline(), "Start " + mode);
-            js("document.querySelector('[data-act=focusToggle]').click();true");
-            expectFocusAlarm(context, 0, "Pause " + mode);
-            if ("timer".equals(mode)) {
-                js("document.querySelector('[data-act=focusReset]').click();"
-                        +"document.querySelector('[data-act=dlgYes]').click();true");
-                check("true".equals(js("!B.focus.current().timer")), "Confirmed interruption did not reset focus");
-            } else {
-                // Resume a saved twenty-minute session with one minute left, then close the WebView.
-                js("(()=>{const op=B.focus.current();"
-                        +"B.put('focusop_'+op.id,{...op,timer:{...op.timer,left:60000}});"
-                        +"document.querySelector('[data-act=focusToggle]').click();return true;})()");
-                expectFocusAlarm(context, visibleFocusDeadline(), "Resume " + mode);
+    private void checkRetiredReminders(Context c) throws Exception {
+        NotificationManager manager = c.getSystemService(NotificationManager.class);
+        android.content.SharedPreferences store = c.getSharedPreferences("reminders",Context.MODE_PRIVATE);
+        String previous = store.getString("schedule","[]");
+        String previousDelivered = store.getString("delivered","{}");
+        String previousRetired = store.getString("retiredTargets","[]");
+        String due = LocalDateTime.now().minusMinutes(1).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+        String future = LocalDateTime.now().plusDays(1).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+        String retired = "mirea-native-fixture", alias = "retired-alias-fixture", ordinary = alias+"-ordinary";
+        String retiredTask = "retired-task-fixture";
+        String retiredTag = "event/"+retired+"/"+due+"/0", aliasTag = "event/"+alias+"/"+future+"/0";
+        String retiredTaskTag="task/"+retiredTask+"/"+future+"/0";
+        JSONObject prototype = new JSONObject().put("kind","event").put("before",0).put("title","Тестовое событие");
+        JSONArray legacy = new JSONArray()
+            .put(new JSONObject(prototype.toString()).put("id",retired).put("start",due).put("date",due.substring(0,10)))
+            .put(new JSONObject(prototype.toString()).put("id",alias).put("start",future).put("date",future.substring(0,10)))
+            .put(new JSONObject(prototype.toString()).put("id",ordinary).put("start",due).put("date",due.substring(0,10)))
+            .put(new JSONObject(prototype.toString()).put("kind","task").put("id",retiredTask).put("start",future).put("date",future.substring(0,10)))
+            .put(new JSONObject(prototype.toString()).put("kind","task").put("id",alias).put("start",due).put("date",due.substring(0,10)));
+        try {
+            store.edit().putString("schedule",legacy.toString()).commit();
+            android.app.Notification old = new android.app.Notification.Builder(c,"reminders")
+                .setSmallIcon(R.drawable.zov_notification).setContentTitle("Предыдущее уведомление").build();
+            manager.notify(retiredTag,0,old);
+            manager.notify(aliasTag,0,old);
+            manager.notify(retiredTaskTag,0,old);
+            new ReminderReceiver().onReceive(c,new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+            JSONArray afterUpgrade = new JSONArray(store.getString("schedule","[]"));
+            check(!hasReminder(afterUpgrade,"event",retired) && hasReminder(afterUpgrade,"event",ordinary)
+                && hasReminder(afterUpgrade,"event",alias) && hasReminder(afterUpgrade,"task",retiredTask),
+                "Upgrade must remove only notifications in the known retired namespace");
+            ReminderScheduler.retireTargets(c,new JSONArray().put(alias),new JSONArray().put(retiredTask));
+            ReminderScheduler.refresh(c);
+            JSONArray afterSync = new JSONArray(store.getString("schedule","[]"));
+            check(!hasReminder(afterSync,"event",alias) && !hasReminder(afterSync,"task",retiredTask)
+                && hasReminder(afterSync,"event",ordinary) && hasReminder(afterSync,"task",alias),
+                "The WebView must retire only exact old targets from the stored schedule");
+            boolean keptEvent = false, keptTask = false, oldVisible = false;
+            for (int attempt=0;attempt<30;attempt++) {
+                keptEvent=false;
+                keptTask=false;
+                oldVisible=false;
+                for (var notification : manager.getActiveNotifications()) {
+                    String tag = notification.getTag();
+                    oldVisible |= retiredTag.equals(tag) || aliasTag.equals(tag) || retiredTaskTag.equals(tag);
+                    keptEvent |= tag != null && tag.startsWith("event/"+ordinary+"/");
+                    keptTask |= tag != null && tag.startsWith("task/"+alias+"/");
+                }
+                if (keptEvent && keptTask && !oldVisible) break;
+                Thread.sleep(100);
             }
-        }
-    }
-
-    private void checkLegacyFocusAlarmRecovery(Context context) throws Exception {
-        var prefs=context.getSharedPreferences("reminders",Context.MODE_PRIVATE);
-        long now=System.currentTimeMillis(), departure=now-30_000, future=now+120_000, past=now-5_000;
-        String focusKey="page/board/focus/"+future+"/0", pastKey="page/board/focus/"+past+"/0";
-        String taskStart=LocalDateTime.now().plusMinutes(5).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
-        String taskKey="task/restore-control/"+taskStart+"/0";
-        JSONObject task=new JSONObject().put("kind","task").put("id","restore-control").put("start",taskStart);
-        JSONObject active=new JSONObject().put("kind","page").put("id","board/focus").put("start",String.valueOf(future))
-                .put("strictSince",departure-30_000);
-        var notifications=context.getSystemService(NotificationManager.class);
-        JSONObject initial=new JSONObject(prefs.getString("delivered","{}"));
-        JSONArray originalSchedule=new JSONArray(prefs.getString("schedule","[]"));
-        long previousDeparture=prefs.getLong("focusLeftAt",0);
-        try {
-            JSONObject seeded=new JSONObject(initial.toString()).put(taskKey,departure);
-            prefs.edit().putLong("focusLeftAt",departure).putString("delivered",seeded.toString()).commit();
-            JSONArray schedule=new JSONArray().put(active).put(task);
-            ReminderScheduler.replace(context,schedule);
-            JSONObject seen=new JSONObject(prefs.getString("delivered","{}"));
-            check(seen.getLong(focusKey)<future,"Legacy departure did not create an early receipt");
-
-            active.put("strictSince",0);
-            ReminderScheduler.replace(context,schedule);
-            ReminderScheduler.replace(context,schedule);
-            seen=new JSONObject(prefs.getString("delivered","{}"));
-            check(!seen.has(focusKey),"Early strict cancellation still suppresses the confirmed timer");
-            check(seen.getLong(taskKey)==departure,"Resuming focus changed an ordinary task receipt");
-
-            // An upgrade may first reconcile just after the deadline.
-            active.put("start",String.valueOf(past));
-            seen.put(pastKey,past-1000);
-            prefs.edit().putString("delivered",seen.toString()).commit();
-            ReminderScheduler.replace(context,schedule);
-            long posted=new JSONObject(prefs.getString("delivered","{}")).getLong(pastKey);
-            check(posted>past,"Recovered focus alarm did not deliver after its deadline");
-            notifications.cancel(pastKey,0);
-            ReminderScheduler.replace(context,schedule);
-            check(new JSONObject(prefs.getString("delivered","{}")).getLong(pastKey)==posted,"Replayed a delivered focus alarm");
-            // A real receipt may equal the deadline exactly. Replaying must retain that timestamp.
-            seen=new JSONObject(prefs.getString("delivered","{}")).put(pastKey,past);
-            prefs.edit().putString("delivered",seen.toString()).commit();
-            ReminderScheduler.replace(context,schedule);
-            check(new JSONObject(prefs.getString("delivered","{}")).getLong(pastKey)==past,"Replayed an already delivered focus alarm");
+            check(!oldVisible,"A retired event notification is still visible");
+            check(keptEvent && keptTask,"Ordinary event and task reminders must still be delivered after retirement");
         } finally {
-            notifications.cancel(pastKey,0);
-            var restore=prefs.edit().putString("delivered",initial.toString());
-            if(previousDeparture>0)restore.putLong("focusLeftAt",previousDeparture);
-            else restore.remove("focusLeftAt");
-            restore.commit();
-            ReminderScheduler.replace(context,originalSchedule);
+            manager.cancelAll();
+            store.edit().putString("schedule",previous).putString("delivered",previousDelivered)
+                .putString("retiredTargets",previousRetired).apply();
+            ReminderScheduler.refresh(c);
         }
     }
 
-    private void shell(String command) throws Exception {
-        try (java.io.InputStream out = new ParcelFileDescriptor.AutoCloseInputStream(
-                getUiAutomation().executeShellCommand(command))) {
-            byte[] bytes = new byte[128];
-            while (out.read(bytes) != -1) { }
-        }
-    }
-
-    private void expectWindowVisible(boolean expected) throws InterruptedException {
-        AtomicReference<Boolean> visible = new AtomicReference<>();
-        for (int attempt = 0; attempt < 50; attempt++) {
-            runOnMainSync(() -> visible.set(web.getWindowVisibility() == View.VISIBLE));
-            if (visible.get() == expected) return;
-            Thread.sleep(100);
-        }
-        throw new AssertionError("WebView window visibility did not become " + expected);
-    }
-
-    private void checkFocusDeparture(Activity activity) throws Exception {
-        markStep("opening the forest and starting the timer");
-        check("true".equals(js("typeof window.ZovFocus?.postMessage === 'function'")), "Focus bridge missing");
-        js("window.nativeFocusLeaves=[];addEventListener('zov-focus-leave',e=>nativeFocusLeaves.push(e.detail.at));"
-                +"B.put('focuspref_notify',{value:true});B.put('focuspref_strict',{value:true});"
-                +"location.hash='#/board/focus';B.render(true);"
-                +"document.querySelector('.gr-actions [data-act=focusNursery]').click();"
-                +"document.querySelector('#sheet [data-act=focusSpecies][data-species=spruce]').click();"
-                +"document.querySelector('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));"
-                +"B.focus.append('start');window.backgroundSession=B.focus.current().timer.id;"
-                +"window.backgroundTree=B.focus.current().timer.target.id;true");
-        markStep("timer started, checking native deadline");
-        long backgroundDeadline = visibleFocusDeadline();
-        expectFocusAlarm(activity, backgroundDeadline, "Before leaving the app");
-        PowerManager power = activity.getSystemService(PowerManager.class);
-        markStep("sending sleep");
-        shell("input keyevent KEYCODE_SLEEP");
-        try {
-            for (int attempt = 0; attempt < 50 && power.isInteractive(); attempt++) Thread.sleep(100);
-            check(!power.isInteractive(), "Emulated device did not go to sleep");
-            expectWindowVisible(false);
-            markStep("asleep, WebView hidden");
-        } finally {
-            markStep("sending wakeup");
-            shell("input keyevent KEYCODE_WAKEUP");
-            markStep("dismissing keyguard");
-            shell("wm dismiss-keyguard");
-        }
-        expectWindowVisible(true);
-        markStep("awake, WebView visible");
-        check("0".equals(js("nativeFocusLeaves.length")), "Locking the screen was reported as an app switch");
-        check("true".equals(js("B.focus.current()?.timer?.id===backgroundSession")), "Sleep interrupted the focus session");
-
-        long beforeHome = System.currentTimeMillis();
-        markStep("sending Home");
-        shell("input keyevent KEYCODE_HOME");
-        expectWindowVisible(false);
-        markStep("in launcher, returning to foreground");
-        shell("am start --activity-single-top --activity-reorder-to-front -n " + activity.getComponentName().flattenToString());
-        expectWindowVisible(true);
-        markStep("in foreground, checking original session");
-        for (int attempt = 0; attempt < 50 && "0".equals(js("nativeFocusLeaves.length")); attempt++) Thread.sleep(100);
-        check("true".equals(js("nativeFocusLeaves.some(at=>at>=" + beforeHome + " && at<=Date.now())")),
-                "Returning from the launcher did not deliver the original departure time");
-        check("true".equals(js("B.focus.current()?.timer?.id===backgroundSession && B.focus.strictSince()===0")),
-                "Switching apps interrupted the focus timer");
-        expectFocusAlarm(activity, backgroundDeadline, "After returning from the launcher");
-        js("B.focus.append('reset');B.put('focuspref_strict',{value:false});B.render(true);true");
-        markStep("complete");
-    }
     private String visibleText(View v){
         if(v.getVisibility()!=View.VISIBLE)return "";
         if(v instanceof TextView)return ((TextView)v).getText().toString()+"\n";
@@ -332,7 +208,7 @@ public final class NativeChecks extends Instrumentation {
             check(rows.getChildCount()>0,"Widget has no visible cards at "+width+"x"+height);
             for(int i=0;i<rows.getChildCount();i++)check(rows.getChildAt(i).getBottom()<=rows.getHeight(),"Widget card clipped at "+width+"x"+height);
             String text=visibleText(widget);
-            check(text.contains("Корпус В-86")&&text.contains("К-215")&&text.contains("Кожухарь"),"Calendar details missing from rendered widget");
+            check(text.contains("Корпус Главный")&&text.contains("215")&&text.contains("Ирина Н."),"Calendar details missing from rendered widget");
             android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);
             widget.draw(new android.graphics.Canvas(bitmap));
             try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(c.getExternalFilesDir(null),name+".png"))){bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}
@@ -349,55 +225,6 @@ public final class NativeChecks extends Instrumentation {
             widget.draw(new android.graphics.Canvas(image));image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
         }catch(java.io.IOException ex){throw new RuntimeException(ex);}finally{image.recycle();}
     }
-    private void checkForestWidget(Context context) throws Exception {
-        long day=java.time.Instant.parse("2026-06-10T09:30:00Z").toEpochMilli();
-        long night=java.time.Instant.parse("2026-06-10T22:00:00Z").toEpochMilli();
-        JSONArray trees=new JSONArray(js("Array.from({length:48},(_,i)=>FocusGrove.widgetTree({id:'tree'+i,"
-            +"species:B.focus.planting.species[i%B.focus.planting.species.length].id,scale:.6+(i%6)*.18},i))"));
-        check(trees.length()==48&&trees.getJSONArray(0).getDouble(0)==0,"Meadow coordinates absent");
-        check(context.getSharedPreferences("widgets",0).contains("grove"),"Forest snapshot absent");
-        check(ForestPanorama.sun(day).up()>.6&&ForestPanorama.sun(night).up()<0,"Solar position");
-        JSONObject scene=new JSONObject().put("trees",trees);
-        JSONObject session=new JSONObject().put("title","Чтение главы").put("phase","work")
-            .put("until",day+720_000).put("total",1_500_000);
-        JSONObject active=new JSONObject().put("trees",trees).put("session",session);
-        AtomicReference<Throwable> error=new AtomicReference<>();
-        runOnMainSync(()->{
-            try {
-                View dayView=ForestWidget.views(context,active,day,330,218).apply(context,null);
-                check(visibleText(dayView).contains("Чтение главы"),"Current task title");
-                android.widget.Chronometer timer=dayView.findViewById(R.id.forest_countdown);
-                check(timer.getVisibility()==View.VISIBLE&&timer.isCountDown(),"Live countdown absent");
-                {
-                    var image=ForestPanorama.render(context,scene,day,false,660,390);
-                    try(var file=new java.io.FileOutputStream(new java.io.File(context.getExternalFilesDir(null),"forest-widget-landscape.png"))){
-                        image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,file);
-                    }
-                }
-                savePreview(context,dayView,330,218,"forest-widget-day");
-                View nightView=ForestWidget.views(context,scene,night,330,218).apply(context,null);
-                check(visibleText(nightView).contains("48 деревьев"),"Tree count absent");
-                savePreview(context,nightView,330,218,"forest-widget-night");
-                JSONArray witheredOnly=new JSONArray().put(new JSONArray("[0,0,0,\"withered\",0.3,0]"));
-                JSONObject interrupted=new JSONObject().put("trees",witheredOnly);
-                View interruptedView=ForestWidget.views(context,interrupted,night,330,218).apply(context,null);
-                check(visibleText(interruptedView).contains("Деревьев пока нет"),"A withered seedling counted as a grown tree");
-                witheredOnly.put(trees.getJSONArray(0));
-                View mixedView=ForestWidget.views(context,interrupted,night,330,218).apply(context,null);
-                check(visibleText(mixedView).contains("1 дерево"),"The widget must count only the grown tree");
-                session.put("until",0).put("left",719_000);
-                View paused=ForestWidget.views(context,active,day,172,140).apply(context,null);
-                check(visibleText(paused).contains("11:59")&&visibleText(paused).contains("ФОКУС НА ПАУЗЕ"),"Paused focus state");
-                savePreview(context,paused,172,140,"forest-widget-compact");
-                session.put("until",day-1).put("phase","break");
-                View ended=ForestWidget.views(context,active,day,330,218).apply(context,null);
-                check(visibleText(ended).contains("ПЕРЕРЫВ ЗАВЕРШЁН")&&ended.findViewById(R.id.forest_countdown)
-                    .getVisibility()==View.GONE,"Countdown not replaced at the deadline");
-            } catch(Throwable ex){error.set(ex);}
-        });
-        if(error.get()!=null)throw new AssertionError(error.get());
-    }
-
     private void checkWidgetColors(Context context) throws Exception {
         final int fakeId=9001,otherId=9002, plum=0xFF68456F, mint=0xFFC9DED1;
         var colors=new WidgetPalette();
@@ -418,11 +245,6 @@ public final class NativeChecks extends Instrumentation {
                     var restored=kind.preview(context,fakeId,330,kind.height,new WidgetPalette());
                     restored.reapply(context,widget);
                 }
-                colors.change(WidgetPalette.Field.BACKGROUND,mint);
-                View timer=WidgetKind.TIMER.preview(context,fakeId,320,160,colors).apply(context,null);
-                check(((TextView)timer.findViewById(R.id.focus_title)).getCurrentTextColor()==plum,"Timer title color ignored");
-                WidgetKind.TIMER.preview(context,fakeId,320,160,new WidgetPalette()).reapply(context,timer);
-                check(((TextView)timer.findViewById(R.id.focus_title)).getCurrentTextColor()==0xFFD3E2CB,"Default timer color not restored");
             }catch(Throwable ex){error.set(ex);}
         });
         if(error.get()!=null)throw new AssertionError(error.get());
@@ -439,10 +261,10 @@ public final class NativeChecks extends Instrumentation {
                 +"B.saveDay(day,{notebook:'Прежняя личная запись'});"
                 +"B.saveTask(B.newTask({id:'nativetoday',title:'Дело дня',due:B.today()}));"
                 +"location.hash='#/today';B.render(true);"
-                +"const focus=B.$('.day-focus h2')?.textContent==='Фокус дня';"
+                +"const today=!!B.$('.day-agenda')&&!B.$('[data-act=focusStartCard]');"
                 +"B.acts.dayNotes({dataset:{act:'dayNotes',d:day}});"
                 +"const note=B.$('.day-notes-editor .note-editor-input')?.textContent==='Прежняя личная запись';"
-                +"B.closeSheet();B.put('t_nativetoday',null,true);return focus&&note;})()")),"Updated Today did not open an existing personal diary entry");
+                +"B.closeSheet();B.put('t_nativetoday',null,true);return today&&note;})()")),"Updated Today did not open an existing personal diary entry");
             check("true".equals(js("(()=>{const day=B.today(), start=day+'T10:00';"
                 +"const source={id:'nativeboard',type:'task',title:'Дело из календаря',start,end:day+'T11:00'};"
                 +"B.put('e_nativeboard',source);B.calendarView.selectDate(day);location.hash='#/calendar';B.render(true);"
@@ -453,18 +275,15 @@ public final class NativeChecks extends Instrumentation {
                 +"const linked=B.boardData.get(card?.closest('[data-board-card]').dataset.boardCard);"
                 +"B.put('e_nativeboard',null);location.hash='#/today';return copied && linked?.ref===source.id && !B.boardData.get(linked.id);})()")),
                 "Calendar and board must share the same occurrence in the bundled WebView");
+            checkRetiredReminders(c);
             checkCalendarReminder(c);
             checkCalendarFullscreen(activity);
-            checkWorkoutBack(activity);
-            checkFocusDeparture(activity);
             String start=LocalDateTime.now().plusSeconds(90).withSecond(0).withNano(0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
             String date=start.substring(0,10);
             c.getSystemService(NotificationManager.class).cancelAll();
-            checkFocusAlarms(c);
-            checkForestWidget(c);
             checkWidgetColors(c);
             js("B.put('t_nativecheck',{id:'nativecheck',title:'Native task',due:'"+date+"',remind:{at:'"+start+"'}});"
-                +"B.put('e_nativeevent',{id:'nativeevent',title:'Информатика · практика',location:'К-215 (В-86)',notes:'РТУ МИРЭА · ХББО-04-26\\n4-я пара · чётная неделя\\nКожухарь О. Ю.',start:'"+start+"',end:'"+LocalDateTime.parse(start).plusHours(1)+"',alerts:[0]});true");
+                +"B.put('e_nativeevent',{id:'nativeevent',title:'Рабочая встреча',building:'Главный',room:'215',teacher:'Ирина Н.',start:'"+start+"',end:'"+LocalDateTime.parse(start).plusHours(1)+"',alerts:[0]});true");
             check("true".equals(js("B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));"
                 +"B.alberts.pagesOn(B.today())===18 && B.habitDone(B.get('h_read'),B.today()) && !!B.exportAll().docs.study_alberts")),
                 "Reading history no longer contributes to experience or backup");
@@ -505,7 +324,7 @@ public final class NativeChecks extends Instrumentation {
                 check((view.get().findViewById(R.id.month_agenda).getVisibility()==View.VISIBLE)==expanded,"Month agenda resize failed");
             }
             String snapshot=c.getSharedPreferences("widgets",Context.MODE_PRIVATE).getString("items","[]");
-            check(snapshot.contains("Кожухарь")&&snapshot.contains("Корпус В-86"),"WebView did not extract calendar details");
+            check(snapshot.contains("Ирина Н.")&&snapshot.contains("Корпус Главный"),"WebView did not extract calendar details");
             // Fixtures exercise long titles, two subgroups, narrow widgets and large system text.
             JSONArray fixtures=new JSONArray(snapshot);
             fixtures.put(new org.json.JSONObject().put("kind","event").put("id","preview-long").put("date",date).put("time","23:40")
@@ -517,14 +336,6 @@ public final class NativeChecks extends Instrumentation {
             preview(c,true,180,200,"narrow");preview(c,true,320,150,"compact");
             android.content.res.Configuration config=new android.content.res.Configuration(c.getResources().getConfiguration());config.fontScale=1.3f;
             preview(c.createConfigurationContext(config),true,320,440,"large-text");
-            js("B.setShadOver(5,{w:{date:'"+date+"',from:'18:00'},h:{date:'"+date+"'}});true");Thread.sleep(500);
-            for(int mode=0;mode<StudyWidget.TYPES.length;mode++){
-                final int kind=mode;AtomicReference<View> study=new AtomicReference<>();
-                runOnMainSync(()->{View w=StudyWidget.buildViews(c,kind,320,440).apply(c,null);int width=Math.round(320*c.getResources().getDisplayMetrics().density),height=Math.round(440*c.getResources().getDisplayMetrics().density);w.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));w.layout(0,0,width,height);study.set(w);
-                    try{android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);w.draw(new android.graphics.Canvas(b));try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(c.getExternalFilesDir(null),"study-"+kind+".png"))){b.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}b.recycle();}catch(Exception e){throw new RuntimeException(e);}});
-                check(visibleText(study.get()).contains("ШАД"),"Study widget title missing");
-                check(!((TextView)study.get().findViewById(R.id.study_label)).getText().toString().isEmpty(),"Study widget snapshot not loaded");
-            }
             js("B.put('h_widgettest',{id:'widgettest',name:'Прогулка',created:B.today()});true");
             String habitDate=js("B.today()").replace("\"","");
             JSONObject queued=new JSONObject().put("id","widgettest").put("date",habitDate)
@@ -552,18 +363,20 @@ public final class NativeChecks extends Instrumentation {
             ZovWidget.open(c,"page","habits","").send();
             for(int i=0;i<30 && !"true".equals(js("location.hash==='#/today'"));i++)Thread.sleep(100);
             check("true".equals(js("location.hash==='#/today'")),"Legacy habits shortcut did not open Today");
+            js("location.hash='#/notes';B.render(true);true");
             ZovWidget.open(c,"albertsLog","book",habitDate).send();
-            for(int i=0;i<30 && !"true".equals(js("location.hash==='#/study/shad'"));i++)Thread.sleep(100);
-            check("true".equals(js("location.hash==='#/study/shad' && !B.$('#albertsPage')")),"Legacy reading shortcut did not open study");
+            for(int i=0;i<30 && !"true".equals(js("location.hash==='#/today'"));i++)Thread.sleep(100);
+            check("true".equals(js("location.hash==='#/today' && !B.$('#albertsPage')")),"Legacy reading shortcut did not open Today");
             ZovWidget.open(c,"task","nativecheck",date).send();
             for(int i=0;i<30 && !"true".equals(js("B.$('#acEditor')?.elements.title.value==='Native task'"));i++)Thread.sleep(100);
             check("true".equals(js("location.hash==='#/today'&&B.$('#acEditor')?.elements.title.value==='Native task'")),"Reminder could not open a task from Today");
-            check("true".equals(js("(()=>{const nav=B.$('#bottom'),style=getComputedStyle(nav);"
-                +"const widths=[...nav.children].map(el=>el.getBoundingClientRect().width);"
-                +"const available=nav.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);"
-                +"return [...nav.children].map(el=>el.textContent.trim()).join('·')==='Сегодня·Заметки·Календарь·Доска·Ещё'"
-                +"&& widths.every(width=>Math.abs(width-available/5)<1);})()")),
-                "Bottom navigation must fill five equally sized slots");
+            check("true".equals(js("(()=>{const nav=B.$('#app-tabs'),row=B.$('#app-navigation'),button=B.$('.nav-toggle');"
+                +"const tabs=[...nav.querySelectorAll('a')],editor=B.$('#acEditor');"
+                +"const initial=tabs[0].textContent===B.todayDateLabel()&&tabs.slice(1).map(a=>a.textContent).join('·')==='Заметки·Календарь·Доска·ШАД'&&!!row.querySelector('a[href='+JSON.stringify('#/search')+']')&&!B.$('#side')&&!B.$('#bottom');"
+                +"B.acts.navToggle();const hidden=row.hidden&&button.getAttribute('aria-expanded')==='false';"
+                +"B.acts.navToggle();return initial&&hidden&&!row.hidden&&button.getBoundingClientRect().height>=44"
+                +"&&editor===B.$('#acEditor');})()")),
+                "Top navigation must stay accessible and preserve the open editor");
             check(c.getPackageManager().getApplicationIcon(c.getPackageName()) instanceof android.graphics.drawable.AdaptiveIconDrawable,"Launcher icon is not adaptive");
             java.io.File installed=new java.io.File(c.getApplicationInfo().sourceDir);
             AppUpdater.validate(activity,installed,AppUpdater.hash(installed),c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionCode);
@@ -579,19 +392,22 @@ public final class NativeChecks extends Instrumentation {
             // timer can deliver the notifications under test.
             runOnMainSync(()->{web.stopLoading();web.destroy();activity.finishAndRemoveTask();});
             check(activity.isFinishing(),"Activity must be closing before alarm delivery");
-            long deadline=System.currentTimeMillis()+110000;boolean task=false,event=false,focus=false;
+            long deadline=System.currentTimeMillis()+110000;boolean task=false,event=false;
             while(System.currentTimeMillis()<deadline){
                 for(android.service.notification.StatusBarNotification n:c.getSystemService(NotificationManager.class).getActiveNotifications()) {
                     task|=n.getTag()!=null&&n.getTag().startsWith("task/nativecheck/");
                     event|=n.getTag()!=null&&n.getTag().startsWith("event/nativeevent/");
-                    focus|=n.getTag()!=null&&n.getTag().startsWith("page/board/focus/");
                 }
-                if(task&&event&&focus)break;Thread.sleep(1000);
+                if(task&&event)break;Thread.sleep(1000);
             }
             check(task&&event,"Task/event notification was not delivered with Activity in background");
-            check(focus,"Focus completion was not delivered after the WebView closed");
             ZovWidget.clear(c);ReminderScheduler.replace(c,new JSONArray());
-            checkLegacyFocusAlarmRecovery(c);
+            check(!ReminderScheduler.validTarget("page","board/focus",""),"Retired focus destination accepted");
+            for (String widget : new String[]{"FocusWidget","ForestWidget","ShadTodayWidget","ShadWeekWidget","ShadProgressWidget"}) {
+                var component = new android.content.ComponentName(c.getPackageName(),c.getPackageName()+"."+widget);
+                check(AppWidgetManager.getInstance(c).getInstalledProviders().stream().noneMatch(info->component.equals(info.provider)),
+                    "Retired widget still offered on the home screen");
+            }
             check(!ReminderScheduler.validTarget("page","bad/page",""),"Invalid navigation accepted");
             check(ReminderScheduler.validTarget("event","planner/native_task-42",date),
                 "A converted planner task cannot receive a calendar reminder");
@@ -599,8 +415,9 @@ public final class NativeChecks extends Instrumentation {
                 "Invalid planner event identifier accepted");
             check(!ReminderScheduler.validTarget("task","planner/native_task-42",date),
                 "Planner event identifier accepted as an ordinary task");
-            check(!ReminderScheduler.validTarget("shad","../5",date),"Invalid SHAD id accepted");
-            result.putString("stream","PASS: WebView bridge, task/event background notifications, native widgets, live forest and offline habit actions, private snapshot cleanup\n");
+            check(!ReminderScheduler.validTarget("shad","5",date),"Retired study widget target accepted");
+            check(!ReminderScheduler.validTarget("page","study/shad",date),"Retired study page target accepted");
+            result.putString("stream","PASS: WebView bridge, task/event background notifications, native widgets and offline habit actions, private snapshot cleanup\n");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable e) {result.putString("stream","FAIL: "+e+"\n");finish(Activity.RESULT_CANCELED,result);}
     }

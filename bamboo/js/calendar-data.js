@@ -29,21 +29,21 @@ function storedPlannerEvent(t){
 }
 function getEvent(id){
   const planner=plannerId(id), owner=planner && B.task(planner);
-  return owner && !owner.deleted && owner.calendarEntry?.id===id ? storedPlannerEvent(owner) : B.get('e_'+id);
+  const event=owner && !owner.deleted && owner.calendarEntry?.id===id ? storedPlannerEvent(owner) : B.get('e_'+id);
+  return B.retiredMirea?.matches(event)?undefined:event;
 }
 let cachedAt=-1, cachedEvents=[];
 function allEvents(){
   if(cachedAt!==B.ver){
     cachedAt=B.ver;
-    cachedEvents=B.list('e_').concat(B.list('t_').filter(t=>!t.deleted && t.calendarEntry).map(storedPlannerEvent));
+    cachedEvents=B.list('e_').filter(e=>!B.retiredMirea?.matches(e)).concat(B.list('t_').filter(t=>!t.deleted && t.calendarEntry).map(storedPlannerEvent));
   }
   return cachedEvents;
 }
-const events = () => allEvents().filter(validSlot);
+const events = () => allEvents().filter(e=>e.sportPlan!==true && validSlot(e));
 const isUndated = e => e?.start === '' && e.end === '' && (validSlot(e.undatedSlot) || e.unscheduled===true);
-const undatedEvents = () => allEvents().filter(isUndated);
-const isGym = e => /^зал(?:$|\s*[·:—–-])/iu.test((e.title || '').trim());
-const isTask = e => e.type ? e.type === 'task' : isGym(e);
+const undatedEvents = () => allEvents().filter(e=>e.sportPlan!==true && isUndated(e));
+const isTask = e => e.type==='task';
 const completionId = (id, on) => 'cal_' + id + '_' + on;
 function completionKeys(id, on){
   const key = completionId(id, on);
@@ -61,13 +61,15 @@ function ownsPlannerMark(e){
   const t=B.task(e.plannerId);
   return !!t && (!e.repeat || e.on===t.due);
 }
+const completionMarked=(check,archive)=>check ? check.done!==false : !!archive;
 function done(e){
   if(ownsPlannerMark(e))return !!B.task(e.plannerId).done;
-  if (!e.habitId) return completionKeys(e.id, e.on).some(key => B.get(key));
+  if (!e.habitId) return completionMarked(...completionKeys(e.id,e.on).map(B.get));
   const habit = linkedHabit(e);
   return !!habit && B.habitDone(habit, e.on);
 }
 function toggle(e){
+  if(e.sportPlan===true)return false;
   if(ownsPlannerMark(e)){
     const t=B.task(e.plannerId);
     if(t)B.setDone(t,!t.done);
@@ -79,34 +81,31 @@ function toggle(e){
       B.toggleHabitMark(habit.id, e.on);
     return;
   }
-  const keys = completionKeys(e.id, e.on);
-  const saved = keys.filter(key => B.get(key));
-  if (saved.length){
-    saved.forEach(key => B.put(key, null));
-    return;
-  }
-  if (e.sportPlan === true && e.on > B.today()) return false;
-  const id = completionId(e.id, e.on);
-  const mark = {id, calendarId:e.id, date:e.on, at:Date.now()};
-  if (e.activity === 'gym' || isGym(e)) B.put('w_' + id, {...mark, type:'gym', note:''});
-  else B.put('ec_' + id, mark);
+  const [check,archive]=completionKeys(e.id,e.on), past=B.get(archive);
+  const completed=completionMarked(B.get(check),past);
+  const mark={id:completionId(e.id,e.on),calendarId:e.id,date:e.on,at:Date.now()};
+  B.mainTaskHistory?.calendar(e,!completed);
+  // A legacy workout can still supply XP after an ordinary calendar check is removed.
+  B.put(check,completed ? (past?{...mark,done:false}:null) : mark);
 }
-function moveCompletions(before, after, from, delta, only = false){
-  // Moving a training plan must not change the date of a recorded workout.
-  if (before.sportPlan === true && delta) return;
-  if (before.id === after.id && !delta) return;
-  for (const prefix of ['ec_', 'w_']){
-    const changed = B.list(prefix + 'cal_' + before.id + '_').filter(mark =>
-      mark.calendarId === before.id && (only ? mark.date === from : mark.date >= from));
-    const moved = changed.flatMap(mark => {
-      const date = add(mark.date, delta);
-      if (!occurrences(after,date,date).some(e => e.on === date)) return [];
-      const id = completionId(after.id,date);
-      return [{was:mark.id, mark:{...mark,id,date,calendarId:after.id}}];
-    });
-    moved.forEach(item => B.put(prefix + item.was, null));
-    moved.forEach(item => B.put(prefix + item.mark.id, item.mark));
+function moveCompletions(before,after,from,delta,only=false){
+  if(before.sportPlan===true || (before.id===after.id && !delta))return;
+  const prefix='cal_'+before.id+'_';
+  const archived=new Map(B.list('w_'+prefix).map(mark=>[mark.id,mark]));
+  const checks=new Map(B.list('ec_'+prefix).map(mark=>[mark.id,mark]));
+  const original=new Map([...archived,...checks]);
+  const moved=[];
+  for(const [id,mark] of original){
+    if(mark.calendarId!==before.id || (only?mark.date!==from:mark.date<from))continue;
+    const date=add(mark.date,delta);
+    if(!occurrences(after,date,date).some(e=>e.on===date))continue;
+    moved.push({was:id,record:{id:completionId(after.id,date),date,calendarId:after.id,at:mark.at,done:mark.done}});
   }
+  for(const {was} of moved){
+    const archivedMark=archived.get(was);
+    B.put('ec_'+was,archivedMark?{id:was,calendarId:before.id,date:archivedMark.date,at:archivedMark.at,done:false}:null);
+  }
+  for(const {record} of moved)B.put('ec_'+record.id,record);
 }
 function monthPattern(r, a, d){
   const day = d.getDate(), last = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
@@ -280,7 +279,8 @@ function importICS(source){
     const get = key => fields[key]?.value || '';
     const title = unescape(get('SUMMARY')).trim() || 'Событие';
     try {
-      const uid = get('UID') ? unescape(get('UID')) : '';
+      const uid = get('UID') ? unescape(get('UID')) : '', notes=unescape(get('DESCRIPTION'));
+      if(B.retiredMirea?.matches({icsUid:uid,notes}))continue;
       if (get('RECURRENCE-ID') && get('STATUS') === 'CANCELLED'){
         detached.push({uid, on: dateOf(readDate(get('RECURRENCE-ID'), fields['RECURRENCE-ID']?.zone))});
         continue;
@@ -296,13 +296,14 @@ function importICS(source){
       if (on) detached.push({uid, on});
       const repeat = get('RRULE') ? readRepeat(get('RRULE'), start) : null;
       const skip = excluded.flatMap(x => x.value.split(',').map(v => dateOf(readDate(v, x.zone))));
-      items.push({title,start,end,repeat,skip,alerts: [...new Set(alerts)].slice(0, 2),
-        location: unescape(get('LOCATION')),notes: unescape(get('DESCRIPTION')),url: unescape(get('URL')),
-        icsUid: uid && (on ? uid + '/' + on : uid)});
+      const event={title,start,end,repeat,skip,alerts:[...new Set(alerts)].slice(0,2),
+        location:unescape(get('LOCATION')),notes,url:unescape(get('URL')),
+        icsUid:uid && (on ? uid + '/' + on : uid)};
+      if(!B.retiredMirea?.matches(event))items.push(event);
     } catch (_) { rejected.push(title); }
   }
   detached.forEach(({uid,on}) => { const series = uid && items.find(e => e.icsUid === uid && e.repeat); if (series && !series.skip.includes(on)) series.skip.push(on); });
   return {items,rejected};
 }
-B.calData = {DAY,MIN,dateOf,minuteOf,time,at,span,shifted,valid,validDate,events,allEvents,getEvent,plannerEventId,plannerId,boardCardId,sharesPlannerReminder,isUndated,undatedEvents,isGym,isTask,done,workout,toggle,moveCompletions,occurrences,move,countBefore,previousOccurrences,exportICS,importICS};
+B.calData = {DAY,MIN,dateOf,minuteOf,time,at,span,shifted,valid,validDate,events,allEvents,getEvent,plannerEventId,plannerId,boardCardId,sharesPlannerReminder,isUndated,undatedEvents,isTask,done,workout,completionMarked,toggle,moveCompletions,occurrences,move,countBefore,previousOccurrences,exportICS,importICS};
 })();

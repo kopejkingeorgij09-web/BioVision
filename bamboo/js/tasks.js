@@ -1,4 +1,4 @@
-/* Общие действия с задачами и календарями, а также учебные планы. */
+/* Общие действия с задачами и календарями. */
 (function(){
 const {esc, icon} = B;
 
@@ -86,38 +86,6 @@ const LS_FULL = 'bamboo-planner-full';
 try { B.plWide = localStorage.getItem(LS_FULL) === '1'; } catch (e) { B.plWide = false; }
 B.acts.plFull = () => { B.plWide = !B.plWide; try { localStorage.setItem(LS_FULL, B.plWide ? '1' : '0'); } catch (e) {} B.render(true); };
 
-B.views.study = {
-  title: 'Учебные планы',
-  render(){
-    return `<div class="page planner is-shad">
-      <header class="pl-h"><h1>План ШАДа</h1>
-        <button type="button" class="btn" data-act="openWeekPool">Расставить по дням</button>
-      </header>
-      ${B.shadPlanView()}
-    </div>`;
-  }
-};
-
-B.acts.openWeekPool = () => {
-  const day = B.today(), start = B.weekStart(day);
-  const items = B.shadWeek(start), left = B.shadHoursLeft(B.shadWeekAll(start));
-  B.calendarView?.selectDate(day);
-  B.sheet(`<h2>ШАД на неделю</h2>
-    <p class="muted">${B.fmt(start)} — ${B.fmt(B.add(start, 6))}${left ? ` · около ${new Intl.NumberFormat('ru-RU', {maximumFractionDigits:1}).format(left)} ч осталось` : ''}</p>
-    ${items.length ? `<div class="pick-list">${items.map(({p, kind, old}) => `<button type="button" class="pick" data-act="acShadPick" data-id="${p.n}" data-part="${kind}">
-      <span class="grow">${esc(p.t)}</span><small>${kind === 'web' ? 'Вебинар' : 'ДЗ'}${old ? ' · прошлая неделя' : ''}</small>
-    </button>`).join('')}</div>` : '<p class="muted">Нет записей без даты на эту неделю.</p>'}
-    <a class="btn" href="#/study/shad">Открыть план ШАДа</a>`);
-};
-
-B.calendarMoveShad = (n, kind, start, end, {toast = true} = {}) => {
-  const p = B.shad.plan.find(x => x.n === n), key = kind === 'web' ? 'w' : 'h';
-  if (!p?.[key]) return;
-  const date = start.slice(0, 10), from = start.slice(11);
-  const slot = {date, from, to:from ? end.slice(11) : '', endDate:from && end.slice(0, 10) !== date ? end.slice(0, 10) : ''};
-  B.setShadOver(n, {[key]:slot});
-  if (toast) B.toast(`${esc(p.code || 'ШАД')} · ${B.fmtW(date)}${from ? `, ${from}–${slot.to}` : ''}`);
-};
 /* перенос с записью в историю: дело, переехавшее на более поздний день, считается переносом (без штрафа) */
 function moveTask(t, to, slot){
   const patch = {due: to,...slot};

@@ -39,6 +39,48 @@ async function run() {
     const cancel = async () => {await page.keyboard.press('Escape');await closed();};
     const open = id => page.locator('.ac-item[data-id="'+id+'"] .ac-open').first().click();
 
+    const column = page.locator('.ac-col[tabindex="0"]');
+    const createMenu = page.getByRole('menu',{name:'Добавить запись'});
+    async function visibleHour(hour,part=.42) {
+      await column.evaluate((node,h)=>{
+        const sc=node.closest('.ac-scroll'), hourHeight=node.offsetHeight/24;
+        sc.scrollTop=Math.max(0,(h-2)*hourHeight);
+      },hour);
+      const bounds=await column.boundingBox();
+      return [bounds.x+bounds.width/2,bounds.y+bounds.height*(hour+part)/24];
+    }
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await page.mouse.click(...await visibleHour(12),{button:'right'});
+    await createMenu.waitFor();
+    assert.equal(await createMenu.getByRole('menuitem').count(),2);
+    await createMenu.getByRole('menuitem',{name:'Событие'}).click();
+    assert.equal(await field('startAt').inputValue(),day+'T12:00');
+    await cancel();
+    if (await page.evaluate(()=>/^Mac/i.test(navigator.userAgentData?.platform || navigator.platform || ''))) {
+      const point=await visibleHour(13);
+      await page.keyboard.down('Control');
+      await page.mouse.click(...point);
+      await page.keyboard.up('Control');
+      await createMenu.getByRole('menuitem',{name:'Задача'}).click();
+      assert.equal(await field('startAt').inputValue(),day+'T13:00');
+      await cancel();
+    }
+    await column.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+F10');
+    await createMenu.getByRole('menuitem',{name:'Задача'}).click();
+    assert.equal(await field('startAt').inputValue(),day+'T10:00');
+    await cancel();
+    const dragStart=await visibleHour(12,.25);
+    const box=await column.boundingBox();
+    await page.mouse.move(...dragStart);
+    await page.mouse.down();
+    await page.mouse.move(dragStart[0],dragStart[1]+box.height/24,{steps:10});
+    await page.mouse.up();
+    assert.equal(await field('startAt').inputValue(),day+'T12:15');
+    assert.equal(await field('endAt').inputValue(),day+'T13:15');
+    await cancel();
+
     for (const [title,link] of [['Простая задача',''],['Задача со ссылкой','https://example.org/lesson']]) {
       await page.locator('[data-act=acAdd]').click();
       await page.locator('[role=menuitem][data-kind=task]').click();
@@ -51,6 +93,47 @@ async function run() {
       assert.equal(await field('url').inputValue(),link);
       await cancel();
     }
+
+    await page.evaluate(date=>{
+      B.calendarView.selectDate(date);
+      B.acts.acMode({dataset:{v:'month'}});
+    },day);
+    const emptyCell=page.locator('.ac-month-day[data-all="'+next+'"]');
+    await emptyCell.click({button:'right',position:{x:4,y:4}});
+    await createMenu.getByRole('menuitem',{name:'Задача'}).click();
+    assert.equal(await field('taskDate').inputValue(),next);
+    assert.equal(await field('taskTime').inputValue(),'');
+    assert.equal(await field('project').isVisible(),false);
+    assert.equal(await field('notes').isVisible(),false);
+    await cancel();
+    await page.evaluate(()=>B.acts.acMode({dataset:{v:'day'}}));
+    await page.locator('[data-act=acAdd]').click();
+    await page.locator('[role=menuitem][data-kind=event]').click();
+    await field('title').fill('Материалы к семинару');
+    await field('startAt').fill(day+'T14:00');
+    await field('endAt').fill(day+'T15:40');
+    await form.locator('summary').first().click();
+    await field('notes').fill('Учебный пример');
+    const pdf='file:///Users/Shared/Sample%20reading.pdf';
+    await field('url').fill(pdf);
+    assert.equal(await form.locator('[data-act=acOpenPDF]').isVisible(),false);
+    assert.equal(await form.getByText('Чтобы открыть PDF на другом устройстве, прикрепи сам файл.').isVisible(),true);
+    assert.equal(await form.locator('a[href^="file:"]').count(),0);
+    await save();
+    await page.evaluate(()=>{
+      B.openLocalPDF=url=>window.__pdfOpened=url;
+    });
+    await page.locator('.ac-open').filter({hasText:'Материалы к семинару'}).first().click();
+    assert.equal(await field('endAt').inputValue(),day+'T15:40');
+    await form.locator('summary').first().click();
+    assert.equal(await field('notes').inputValue(),'Учебный пример');
+    assert.equal(await field('url').inputValue(),pdf);
+    const openPDF=form.getByRole('button',{name:'Открыть PDF на этом Mac'});
+    await openPDF.dispatchEvent('click');
+    assert.equal(await page.evaluate(()=>window.__pdfOpened),undefined);
+    await openPDF.click();
+    assert.equal(await page.evaluate(()=>window.__pdfOpened),pdf);
+    await cancel();
 
     await open('legacy');
     assert.equal(await field('endAt').inputValue(),next+'T00:40');
@@ -120,17 +203,8 @@ async function run() {
       const series={id:'linked-series',title:'Исходное название',type:'task',start:first+'T09:00',end:first+'T09:45',repeat:{freq:'daily',count:9}};
       B.put('e_'+series.id,series);
       const singleCard=B.boardData.eventId(series,one),laterCard=B.boardData.eventId(series,day);
-      const at=Date.now()-90*60000;
-      let parent='';
-      for(const [index,card] of [singleCard,laterCard].entries()){
-        B.boardData.move(B.boardData.get(card),'active');
-        const id='linked-session-'+index,start=at+index*30*60000,total=25*60000;
-        B.put('focusop_'+id,{id,parent,at:start,timer:{id,card,title:series.title,mode:'timer',phase:'work',total,running:true,until:start+total}});
-        parent=id;
-      }
-      const live='linked-paused',total=20*60000;
-      B.put('focusop_'+live,{id:live,parent,at:Date.now(),timer:{id:live,card:laterCard,title:series.title,mode:'timer',phase:'work',total,left:total,running:false}});
-      return {one,future,shifted,singleCard,laterCard,journal:JSON.stringify(B.list('focusop_'))};
+      for(const card of [singleCard,laterCard])B.boardData.move(B.boardData.get(card),'active');
+      return {one,future,shifted,singleCard,laterCard};
     });
     const openOccurrence=async on=>{
       await page.evaluate(date=>{B.calendarView.selectDate(date);B.acts.acMode({dataset:{v:'day'}});},on);
@@ -138,58 +212,64 @@ async function run() {
     };
     await openOccurrence(links.one);
     await field('title').fill('Отдельное дело');
-    await field('startAt').fill(links.future+'T12:00');
-    await field('endAt').fill(links.future+'T12:45');
+    await field('taskDate').fill(links.future);
+    await field('taskTime').fill('12:00');
     await save();
     await openOccurrence(links.future);
     await field('scope').selectOption('future');
     await field('title').fill('Новая часть серии');
-    await field('startAt').fill(links.shifted+'T15:00');
-    await field('endAt').fill(links.shifted+'T15:45');
+    await field('taskDate').fill(links.shifted);
+    await field('taskTime').fill('15:00');
     await save();
     await page.reload();
-    await page.waitForFunction(()=>window.B?.focus && document.querySelector('.ac'));
+    await page.waitForFunction(()=>window.B?.boardData && document.querySelector('.ac'));
     const afterSplit=await page.evaluate(({singleCard,laterCard,future,shifted})=>{
       const project=(id,on)=>{
         const card=B.boardData.get(id);
         return {key:card?.id,title:card?.title,on:card?.on,lane:card?.lane,ref:card?.ref,
-          scheduled:B.boardData.all(on).filter(c=>c.id===id).length,minutes:B.focus.timeByCard().get(id)/60000};
+          scheduled:B.boardData.all(on).filter(c=>c.id===id).length};
       };
-      return {one:project(singleCard,future),later:project(laterCard,B.add(shifted,1)),journal:JSON.stringify(B.list('focusop_')),
-        laterDay:B.add(shifted,1),sessions:B.focus.sessions().map(s=>[s.card,s.title,s.minutes])};
+      return {one:project(singleCard,future),later:project(laterCard,B.add(shifted,1)),
+        laterDay:B.add(shifted,1)};
     },links);
     for(const [card,key,title,on] of [[afterSplit.one,links.singleCard,'Отдельное дело',links.future],[afterSplit.later,links.laterCard,'Новая часть серии',afterSplit.laterDay]]){
       assert.equal(card.key,key);assert.equal(card.title,title);assert.equal(card.on,on);
-      assert.equal(card.lane,'active');assert.equal(card.scheduled,1);assert.equal(card.minutes,25);
+      assert.equal(card.lane,'active');assert.equal(card.scheduled,1);
       assert(card.ref && card.ref!=='linked-series');
     }
     assert.notEqual(afterSplit.one.ref,afterSplit.later.ref);
-    assert.equal(afterSplit.journal,links.journal);
-    assert.deepEqual(afterSplit.sessions,[[links.singleCard,'Исходное название',25],[links.laterCard,'Исходное название',25]]);
-    await page.evaluate(()=>{location.hash='#/board/focus/studio';});
-    await page.locator('.gr-linked[data-id="'+links.laterCard+'"]').click();
+    const openLinked=async ()=>{
+      await page.waitForFunction(()=>typeof window.B?.render==='function' && document.querySelector('.ac'));
+      await page.evaluate(({laterCard})=>{
+        const card=B.boardData.get(laterCard);
+        B.calendarView.selectDate(card.on);
+        B.acts.acMode({dataset:{v:'day'}});
+      },links);
+      const ref=await page.evaluate(laterCard=>B.boardData.get(laterCard).ref,links.laterCard);
+      await page.locator('.ac-item[data-id="'+ref+'"][data-on="'+afterSplit.laterDay+'"] .ac-open').first().click();
+    };
+    await openLinked();
     assert.equal(await field('title').inputValue(),'Новая часть серии');
     assert.equal(await field('startAt').inputValue(),afterSplit.laterDay+'T15:00');
     await field('scope').selectOption('one');
     await field('title').fill('Отделено из новой серии');
     await save();
     await page.reload();
-    await page.locator('.gr-linked[data-id="'+links.laterCard+'"]').click();
+    await openLinked();
     assert.equal(await field('title').inputValue(),'Отделено из новой серии');
     assert.equal(await field('startAt').inputValue(),afterSplit.laterDay+'T15:00');
-    const again=await page.evaluate(({laterCard,journal})=>{
+    const again=await page.evaluate(({laterCard})=>{
       const card=B.boardData.get(laterCard);
-      return {id:card.id,lane:card.lane,ref:card.ref,count:B.boardData.all(card.on).filter(c=>c.id===laterCard).length,
-        minutes:B.focus.timeByCard().get(laterCard)/60000,untouched:JSON.stringify(B.list('focusop_'))===journal};
+      return {id:card.id,lane:card.lane,ref:card.ref,count:B.boardData.all(card.on).filter(c=>c.id===laterCard).length};
     },links);
     assert.notEqual(again.ref,afterSplit.later.ref);
-    assert.deepEqual({...again,ref:''},{id:links.laterCard,lane:'active',ref:'',count:1,minutes:25,untouched:true});
+    assert.deepEqual({...again,ref:''},{id:links.laterCard,lane:'active',ref:'',count:1});
     await cancel();
     await page.evaluate(()=>{location.hash='#/calendar/day';});
     await page.locator('.ac').waitFor();
 
     await page.setViewportSize({width:390,height:750});
-    await page.evaluate(date => B.calendarView.selectDate(date),day);
+    await page.evaluate(date => B.acts.acDay({dataset:{d:date}}),day);
     await open('legacy');
     await form.locator('summary').first().click();
     await form.locator('[type=submit]').scrollIntoViewIfNeeded();

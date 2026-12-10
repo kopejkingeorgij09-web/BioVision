@@ -1,36 +1,25 @@
-/* Зов леса: оболочка. Навигация, адреса #/раздел[/параметр], тема, вход по коду, настройки, перерисовка. */
+/* Зов леса: оболочка. Навигация, адреса #/раздел[/параметр], вход по коду, настройки, перерисовка. */
 (function(){
 const {esc, icon} = B;
 const NAV = [
-  ['today', 'Сегодня', 'today'], ['notes', 'Заметки', 'note'], ['calendar', 'Календарь', 'cal'], ['board', 'Доска', 'board'], ['sport', 'Тренировки', 'run'], ['stats', 'Итоги', 'chart'],
-  ['search', 'Поиск', 'search'], ['settings', 'Настройки', 'gear']
+  ['today',''], ['notes','Заметки'], ['calendar','Календарь'], ['board','Доска'],
+  ['shad','ШАД']
 ];
-const FOOT = ['search', 'settings'];
-const BOTTOM = ['today', 'notes', 'calendar', 'board'];
 const editing = 'input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]';
 
-/* ---------- тема ---------- */
-const LS_THEME = 'bamboo-theme';
-function applyTheme(){
-  let t = 'auto'; try { t = localStorage.getItem(LS_THEME) || 'auto'; } catch (e) {}
-  if (t === 'sakura'){ t = 'light'; try { localStorage.setItem(LS_THEME, t); } catch (e) {} }
-  if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
-  const dark = t === 'dark' || t === 'night' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'night' ? '#0B1A14' : t === 'day' ? '#EAF0E4' : dark ? '#151A14' : '#F4EFE4';
+const desktop = window.ZovDesktop;
+if (typeof desktop?.postMessage === 'function') {
+  B.openLocalPDF = url => desktop.postMessage(JSON.stringify({op:'openLocalPDF',url}));
+  document.addEventListener('click', event => {
+    if (!event.isTrusted) return;
+    const link = event.target.closest('a[download]');
+    if (!link) return;
+    const format = /^data:(application\/pdf|application\/octet-stream);base64,([A-Za-z0-9+/=]+)$/i.exec(link.getAttribute('href') || '');
+    if (!format || (!/pdf$/i.test(format[1]) && !/\.pdf$/i.test(link.download))) return;
+    event.preventDefault();
+    desktop.postMessage(JSON.stringify({op:'openPDFAttachment',name:link.download,base64:format[2]}));
+  },true);
 }
-applyTheme();
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); if (B.render) B.render(); });
-const THEMES = [['light', 'Бумага', '#F4EFE4'], ['dark', 'Тёмная', '#1B211A'], ['night', 'Ночной лес', '#123024'], ['day', 'Лесной день', '#C9D9BE'], ['auto', 'Как в системе', '']];
-const curTheme = () => { try { return localStorage.getItem(LS_THEME) || 'auto'; } catch (e) { return 'auto'; } };
-const isDark = () => { const t = curTheme(); return t === 'dark' || t === 'night' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); };
-const setTheme = v => { try { localStorage.setItem(LS_THEME, v); } catch (e) {} applyTheme(); B.render(); };
-B.acts.theme = el => { setTheme(el.dataset.v); B.$$('.swatches .sw').forEach(x => x.classList.toggle('on', x.dataset.v === el.dataset.v)); };
-/* кнопка в шапке: по кругу Бумага → Тёмная → Ночной лес → Лесной день → как в системе */
-B.acts.themeNext = () => {
-  const i = THEMES.findIndex(x => x[0] === curTheme()), n = THEMES[(i + 1) % THEMES.length];
-  setTheme(n[0]); B.toast(`Тема: ${n[1]}`, 1200);
-};
-const swatches = () => `<div class="swatches" role="group" aria-label="Тема">${THEMES.map(([k, l, c]) => `<button class="sw ${curTheme() === k ? 'on' : ''} ${k === 'auto' ? 'auto' : ''}" data-act="theme" data-v="${k}" title="${l}" aria-label="${l}" style="${c ? '--sw:' + c : ''}"></button>`).join('')}</div>`;
 
 /* ---------- маршрут ---------- */
 /* ярлыки Android (долгое нажатие на иконку) и «Поделиться»: открывают быстрый ввод поверх «Сегодня» */
@@ -60,15 +49,18 @@ function route(){
   const [page, tab, subtab] = h;
   let target;
   if (page === 'tasks'){
-    if (['shad', 'plan', 'alberts'].includes(tab)) target = ['study', 'shad'];
+    if (tab === 'shad') target = ['shad'];
+    else if (['plan', 'alberts'].includes(tab)) target = ['today'];
     else {
       const mode = tab === 'calendar' ? subtab : tab;
       target = ['calendar', ...(['day', 'week', 'month', 'year'].includes(mode) ? [mode] : [])];
     }
-  } else if (page === 'habits') target = ['today'];
+  } else if (page === 'habits' || page === 'sport') target = ['today'];
+  else if (page === 'stats') target = ['today', 'stats'];
   else if (page === 'read') target = ['notes'];
-  else if (page === 'study' && tab === 'alberts') target = ['study', 'shad'];
-  else if (['forest', 'bamboo'].includes(page)) target = ['board', 'focus', 'studio'];
+  else if (page === 'notes' && tab === 'testing' && !B.notesLibrary?.folder(tab) && !B.notesLibrary?.note(tab)) target = ['notes'];
+  else if (page === 'study') target = [tab === 'shad' ? 'shad' : 'today'];
+  else if (['forest', 'bamboo'].includes(page) || (page === 'board' && tab === 'focus')) target = ['board'];
   else if (['cal', 'journal', 'think'].includes(page)) target = [page === 'cal' ? 'calendar' : 'today'];
   if (target){
     h = target;
@@ -83,13 +75,12 @@ B.render = force => {
   const main = document.getElementById('main');
   const r = route(), key = r.v + '/' + r.arg, same = key === lastKey, y = scrollY;
   const view = B.views[r.v];
-  const room = same && key==='board/focus' && main.querySelector('.focus-room');
-  if (room){
-    B.focus.refresh(room);
+  if (force !== true && same && r.v === 'notes' && view.refresh?.(r.arg)){
     shell(r);
     return;
   }
-  if (force !== true && same && r.v === 'notes' && view.refresh?.(r.arg)){
+  if (!same && r.v === 'today' && lastKey.startsWith('today/') && view.navigate?.(r.arg)) {
+    lastKey = key;
     shell(r);
     return;
   }
@@ -98,16 +89,13 @@ B.render = force => {
   else if (a && main.contains(a) && a.matches(editing)) { pending = true; return; }
   pending = false;
   const openFolds = same ? new Set([...main.querySelectorAll('details[open][data-fold]')].map(el => el.dataset.fold)) : null;
-  B.focus?.unmountGrove?.();
   B.calendarView?.unmount();
   B.views.board?.unmount();
-  B.views.sport?.unmount();
   if (lastKey.startsWith('notes/')) B.views.notes?.unmount?.();
   try { main.innerHTML = view.render(r.arg); }
   catch (e) { console.error(e); main.innerHTML = `<div class="page"><section class="card"><h2>Что-то сломалось</h2><pre>${esc(e.stack || e)}</pre></section></div>`; }
   if (openFolds?.size) main.querySelectorAll('details[data-fold]').forEach(el => { if (openFolds.has(el.dataset.fold)) el.open = true; });
   if (view.mount) try { view.mount(r.arg); } catch (e) { console.error(e); }
-  if (key === 'board/focus') B.focus?.mountGrove?.();
   if (same) scrollTo(0, y); else { scrollTo(0, 0); lastKey = key; }
   shell(r);
 };
@@ -115,44 +103,74 @@ document.getElementById('main').addEventListener('focusout', () => setTimeout(()
   const a = document.activeElement, main = document.getElementById('main');
   if (pending && !(a && main.contains(a) && a.matches(editing))) B.render();
 }, 0));
-addEventListener('hashchange', () => { if (special()) return; if (B.sheetOpen()) B.closeSheet(); B.render(true); });
+addEventListener('hashchange', () => {
+  if (special()) return;
+  if (B.sheetOpen()) B.closeSheet();
+  const r = route();
+  if (r.v !== 'today' || lastKey !== 'today/' + r.arg) B.render(true);
+});
 B.on('change', () => B.render());
 B.on('sync', () => shell(route()));
 
-/* ---------- каркас: боковая панель, нижнее меню, шапка ---------- */
-function shell(r){
-  if (r.v === 'study') r = {v: 'today'};
-  document.body.classList.toggle('pl-wide', r.v === 'calendar' && !!B.plWide);
-  const c = B.calc();
-  const sections = NAV.filter(n => BOTTOM.includes(n[0]));
-  const more = !BOTTOM.includes(r.v);
-  const side = document.getElementById('side');
-  side.innerHTML = `<div class="brand"><a href="#/today" aria-label="Сегодня">${icon('tree')}</a><span><a href="#/today"><b>Зов леса</b></a>
-    <a href="#/stats" aria-label="Уровень ${c.level} и итоги"><small>уровень ${c.level} · ${B.num(c.into)} / ${B.num(c.need)} XP</small></a></span></div>
-    <nav>${sections.map(([k, l, ic]) => `<a class="nav-i ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')}
-      <button type="button" class="nav-i nav-more ${more && !FOOT.includes(r.v) ? 'on' : ''}" data-act="more" aria-haspopup="dialog">${icon('more')}<span>Ещё</span></button></nav>
-    <div class="side-foot">
-      ${swatches()}
-      <div class="row">${FOOT.map(k => { const n = NAV.find(x => x[0] === k); return `<a class="nav-i sm ${r.v === k ? 'on' : ''}" href="#/${k}" title="${n[1]}">${icon(n[2])}<span>${n[1]}</span></a>`; }).join('')}</div>
-      <span class="sync ${B.sync.mode}"><i></i>${esc(B.sync.text)}</span>
-    </div>`;
-  document.getElementById('bottom').innerHTML = sections.map(([k, l, ic]) => `<a class="bn ${r.v === k ? 'on' : ''}" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')
-    + `<button class="bn ${more ? 'on' : ''}" data-act="more">${icon('more')}<span>Ещё</span></button>`;
-  const tb = document.getElementById('topbar');
-  tb.querySelector('.tb-lvl').innerHTML = `<b>${c.level}</b><small>ур.</small>`;
-  tb.querySelector('.tb-sync').className = 'tb-sync sync ' + B.sync.mode;
-  tb.querySelector('.tb-sync').title = B.sync.text;
-  const th = tb.querySelector('.tb-theme'); if (th) th.innerHTML = icon(isDark() ? 'sun' : 'moon');
+/* ---------- верхняя строка разделов ---------- */
+const nav = document.getElementById('app-tabs');
+const navRow = document.getElementById('app-navigation');
+const navButton = document.querySelector('.nav-toggle');
+const syncLink = document.getElementById('app-sync');
+nav.innerHTML = NAV.map(([key,label]) => `<a href="#/${key}">${label}</a>`).join('');
+const navLinks = [...nav.querySelectorAll('a')];
+const todayTab = navLinks.find(link => link.hash === '#/today');
+const spokenDate = new Intl.DateTimeFormat('ru-RU',{dateStyle:'long'});
+function updateTodayTab(date = B.today()) {
+  if (!todayTab) return;
+  const label = B.todayDateLabel(date);
+  if (todayTab.textContent !== label) {
+    todayTab.textContent = label;
+    todayTab.setAttribute('aria-label','Сегодня, ' + spokenDate.format(B.parse(date)));
+  }
 }
-B.acts.more = () => B.sheet(`<h2>Разделы</h2><div class="more-grid">${NAV.filter(n => !BOTTOM.includes(n[0])).map(([k, l, ic]) => `<a class="more-i" href="#/${k}">${icon(ic)}<span>${l}</span></a>`).join('')}</div>
-  <div class="sub-h">Тема</div>${swatches()}`);
+updateTodayTab();
+B.on('day-change',updateTodayTab);
+const navTools = [...navRow.querySelectorAll('.nav-tool')];
+const gear = syncLink.querySelector('[data-nav-gear]');
+if (gear) gear.innerHTML = icon('gear');
+let currentSection = '';
+function revealNavItem() {
+  const item = navLinks.find(link => link.hasAttribute('aria-current'));
+  if (!item || navRow.hidden) return;
+  if (item.offsetLeft < nav.scrollLeft) nav.scrollLeft = item.offsetLeft;
+  else if (item.offsetLeft + item.offsetWidth > nav.scrollLeft + nav.clientWidth)
+    nav.scrollLeft = item.offsetLeft + item.offsetWidth - nav.clientWidth;
+}
+B.acts.navToggle = () => {
+  navRow.hidden = !navRow.hidden;
+  const label = navRow.hidden ? 'Показать разделы' : 'Скрыть разделы';
+  navButton.setAttribute('aria-expanded',String(!navRow.hidden));
+  navButton.setAttribute('aria-label',label);
+  navButton.title = label;
+  if (!navRow.hidden) revealNavItem();
+};
+function shell(r) {
+  updateTodayTab();
+  document.body.classList.toggle('pl-wide', r.v === 'calendar' && !!B.plWide);
+  if (r.v !== currentSection) {
+    currentSection = r.v;
+    for (const link of [...navLinks,...navTools]) {
+      if (link.hash === '#/'+r.v) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    revealNavItem();
+  }
+  syncLink.className = 'nav-tool nav-settings sync ' + B.sync.mode;
+  syncLink.title = 'Настройки · ' + B.sync.text;
+  syncLink.setAttribute('aria-description', 'Синхронизация · ' + B.sync.text);
+}
 
 /* ---------- настройки ---------- */
 B.views.settings = {
   title: 'Настройки',
   render(){
-    const cfg = B.cfg(), me = window.BVAUTH && BVAUTH.me;
-    let theme = 'auto'; try { theme = localStorage.getItem(LS_THEME) || 'auto'; } catch (e) {}
+    const me = window.BVAUTH && BVAUTH.me;
     return `<div class="page settings-page">
       <header class="page-h"><div><div class="eyebrow">Настройки</div><h1>Зов леса</h1></div><button type="button" class="btn ghost" data-act="settingsKeys">${icon('key')} Горячие клавиши</button></header>
       <div class="cols">
@@ -162,35 +180,18 @@ B.views.settings = {
             <p><span class="sync ${B.sync.mode}"><i></i>${esc(B.sync.text)}</span></p>
             ${B.cloud ? `<p class="muted">Вход выполнен: ${esc(me ? me.name : '')}. Все записи хранятся в облаке и одинаковы на телефоне и ноутбуке. Копия есть и на устройстве, без интернета всё работает и досылается потом.</p>
               <button class="btn ghost" data-act="logout">${icon('out')} Выйти на этом устройстве</button>`
-            : `<p class="muted">Войди тем же кодом учителя, что и в трекере ШАДа. Записи с этого устройства уйдут в облако.</p>
+            : `<p class="muted">Войди по коду учителя. Записи с этого устройства уйдут в облако.</p>
               <div class="add-line"><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="T-XXXX-XXXX-XXXX-XXXX" data-enter="login"><button class="btn primary" data-act="login">${icon('key')} Войти</button></div>
               <p class="hint" id="loginMsg" aria-live="polite"></p>`}
           </section>
           ${B.androidReminders?.settings()||''}
           ${B.nativeUpdates?.settings()||''}
-          <section class="card">
-            <h2>${icon('sun')}Тема</h2>
-            <div class="toggle wide themes">${THEMES.map(([k, l]) => `<button class="${theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${l}</button>`).join('')}</div>
-            <p class="hint">Быстро сменить тему можно кнопкой ${isDark() ? 'с солнцем' : 'с луной'} в шапке на телефоне или кружками внизу боковой панели на компьютере.</p>
-          </section>
-          <section class="card">
-            <h2>${icon('star')}Цели</h2>
-            <div class="ed-grid">
-              <label>Тренировок в неделю<input type="number" min="1" max="14" value="${cfg.sportGoal}" data-in="cfgNum" data-k="sportGoal"></label>
-            </div>
-            <p class="hint">Отсчёт опыта идёт с ${B.fmt(cfg.start)}.</p>
-          </section>
         </div>
         <div class="col">
           <section class="card">
             <h2>${icon('copy')}Резервная копия</h2>
-            <p class="muted">Копия всех записей, включая историю, заметки и назначенные даты ШАДа.</p>
+            <p class="muted">Копия всех записей, включая историю и заметки.</p>
             <div class="row"><button class="btn" data-act="export">Скачать копию</button><label class="btn ghost">Загрузить из файла<input type="file" accept="application/json,.json" data-in="import" hidden></label></div>
-          </section>
-          <section class="card">
-            <h2>${icon('chart')}ШАД</h2>
-            <p class="muted">Вебы и ДЗ берутся из плана трекера ШАДа${B.shad.plan.length ? ` (${B.shad.plan.length} вебов)` : ''}, отметки общие: поставил стадию здесь, она видна и там.</p>
-            <a class="btn ghost" href="../shad/">Открыть трекер ШАДа</a>
           </section>
           <section class="card">
             <h2>${icon('leaf')}На телефон</h2>
@@ -201,12 +202,6 @@ B.views.settings = {
       ${B.keyboardGuide()}
     </div>`;
   }
-};
-B.inputs.cfgNum = (el, e) => {
-  if (e.type !== 'change') return;
-  const v = +el.value; if (!v) return;
-  B.setCfg({[el.dataset.k]: v});
-  if (el.dataset.k === 'sportGoal'){ const h = B.get('h_sport'); if (h) B.put('h_sport', Object.assign({}, h, {target: v})); }
 };
 B.acts.login = async () => {
   const msg = B.$('#loginMsg'); msg.textContent = 'Проверяю…';
@@ -231,7 +226,7 @@ B.inputs.import = async (el, e) => {
   if (e.type !== 'change' || !el.files[0]) return;
   try {
     const obj = JSON.parse(await el.files[0].text());
-    if (!(await B.confirm(`Загрузить ${Object.keys(obj.docs || {}).length} записей и ${Object.keys(obj.shadMarks || {}).length} отметок ШАД из файла? Совпадающие записи заменятся.`, 'Загрузить'))) return;
+    if (!(await B.confirm(`Загрузить ${Object.keys(obj.docs || {}).length + Object.keys(obj.shadMarks || {}).length} записей из файла? Совпадающие записи заменятся.`, 'Загрузить'))) return;
     B.importAll(obj); B.toast('Копия загружена');
   } catch (err) { B.toast(esc(err.message)); }
 };
@@ -253,7 +248,4 @@ B.connect().then(() => {
   B.render(); if (!special()) shared();
 });
 if (location.hostname !== 'appassets.androidplatform.net' && 'serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-/* новый день наступает в 4 утра: перерисовать, если вкладка висела открытой */
-let lastDay = B.today();
-setInterval(() => { if (B.today() !== lastDay){ lastDay = B.today(); B.render(); } }, 60000);
 })();

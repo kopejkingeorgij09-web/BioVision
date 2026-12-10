@@ -2,13 +2,13 @@
   "id": "/BioVision/bamboo/",
   "name": "Зов леса",
   "short_name": "Зов леса",
-  "description": "План дня, заметки, календарь и тренировки. Завершённые сеансы фокуса выращивают лес.",
+  "description": "План дня, заметки, календарь и доска дел.",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F4EFE4",
-  "theme_color": "#F4EFE4",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -1,32 +1,26 @@
-/* Зов леса: «Итоги». Неделя, месяц или всё время: опыт по дням, закрытые дни и спорт.
+/* «Итоги» внутри экрана «Сегодня». Опыт и разбор по дням, неделям и месяцам.
    Для недели ещё разбор: причины переносов и вопрос «что меняю на следующей неделе» (документ wk_<понедельник>). */
 (function(){
-function dayReport(day, sessions, lessons){
+function dayReport(day){
   const d=B.day(day), calc=B.calc().days[day], future=day>B.today();
   const history=future?{plan:[],active:[],done:[]}:B.boardData.history(day);
-  const tasks=B.list('t_'), dateOf=ts=>ts ? B.dayOf(ts) : '';
-  const habits=B.list('h_').filter(h=>(!h.created||day>=h.created)&&(!h.archAt||day<h.archAt));
-  const stages=B.list('shadlog_').filter(m=>dateOf(m.at)===day);
-  const topic=n=>B.shad.plan.find(p=>p.n===Number(n))?.t || String(n);
-  const shad=stages.map(m=>({тема:topic(m.n),время:B.hm(m.at),было:B.SHAD_STAGES[m.before],
-    статус:B.SHAD_STAGES[m.after],продвижение:m.after>m.before}));
-  for(const [n,m] of Object.entries(B.shad.marks)){
-    if(dateOf(m.at)===day && !stages.some(s=>Number(s.n)===Number(n)))
-      shad.push({тема:topic(n),статус:B.SHAD_STAGES[m.s],заметка:m.note,продвижение:m.s>0});
-  }
+  const tasks=B.list('t_').filter(t=>t.src!=='phagi'), dateOf=ts=>ts ? B.dayOf(ts) : '';
+  const habits=B.list('h_').filter(h=>h.auto!=='sport'&&(!h.created||day>=h.created)&&(!h.archAt||day<h.archAt));
   const calendar=B.calendarView.itemsBetween(day,day,{includeHidden:true});
-  const sessionList=sessions.filter(x=>x.day===day);
+  const chosen = d.focus && !/^(?:shad|phagi):/.test(d.focus) && !(
+    d.focus.startsWith('event:') && B.calData.getEvent(d.focus.slice(6))?.sportPlan === true
+  ) ? d.focus : undefined;
   return {
-    дата:day,будущий_день:future || undefined,главное:(d.top||[]).map(id=>B.task(id)?.title||id),выбранное:d.focus || undefined,
+    дата:day,будущий_день:future || undefined,главное:(d.top||[]).map(id=>B.task(id)?.title||id),выбранное:chosen,
     задачи:tasks.filter(t=>t.due===day||dateOf(t.created)===day||dateOf(t.doneAt)===day).map(t=>({
       название:t.title,срок:t.due||undefined,создана:dateOf(t.created)===day?day:undefined,завершена:dateOf(t.doneAt)===day?day:undefined,
       календарь:B.proj(t.proj)?.name,заметка:t.notes||undefined})),
     шаги:tasks.flatMap(t=>(t.subs||[]).filter(s=>dateOf(s.doneAt)===day).map(s=>[t.title,s.t])),
     переносы:tasks.flatMap(t=>(t.postpones||[]).filter(p=>dateOf(p.at)===day).map(p=>[t.title,p.from,p.to,p.why])),
     вложения:B.list('f_').filter(f=>dateOf(f.at)===day).map(f=>({задача:B.task(f.task)?.title,название:f.name})),
-    календарь:calendar.map(e=>({тип:e.kind,часть:e.part,дело:e.title,начало:e.start,конец:e.end,отметка:e.done||undefined,повтор:e.ghost||undefined})),
+    календарь:calendar.map(e=>({тип:e.kind,дело:e.title,начало:e.start,конец:e.end,отметка:e.done||undefined,повтор:e.ghost||undefined})),
     доска:Object.fromEntries(Object.entries(history).map(([k,rows])=>[{plan:'В планах',active:'В работе',done:'Готово'}[k],rows.map(r=>r.title)])),
-    переходы:B.list('boardlog_').filter(x=>dateOf(x.at)===day).sort((a,b)=>a.at-b.at).map(x=>[B.hm(x.at),x.title,x.before,x.lane]),
+    переходы:B.boardData.historyLogs(day).filter(x=>dateOf(x.at)===day).map(x=>[B.hm(x.at),x.title,x.before,x.lane]),
     привычки:habits.map(h=>({название:h.name,тип:h.kind,цель:h.target,доля:B.habitVal(h,day)})),
     чтение:(d.read||[]).map(r=>({книга:B.books().find(b=>b.id===r.book)?.title || r.book,мин:r.min,страница:r.page})),
     книжная_полка:B.books().flatMap(b=>{
@@ -35,13 +29,6 @@ function dayReport(day, sessions, lessons){
       return notes.length||events.length?[{книга:b.title,события:events,заметки:notes}]:[];
     }),
     Альбертс:B.alberts?.pagesOn(day)||0,
-    тренировки:B.workouts().filter(w=>w.date===day).map(w=>({вид:B.SPORT_TYPES[w.type]||w.type,заметка:w.note})),
-    фокус:sessionList.map(x=>({дело:x.title,мин:x.minutes,конец:B.hm(x.at)})),
-    старые_записи_помодоро:d.pomo || undefined,
-    управление_фокусом:B.focus.activity(day),
-    ШАД:shad,Фаги:{день:B.phxDay(day),сроки:B.phxOn(day),занятия:(lessons?.lessons||[]).filter(x=>x.day===day)
-      .map(x=>({урок:x.title,время:x.start,материалы:x.files,задания:x.tasks})),
-      ответы:(lessons?.reviews||[]).filter(x=>String(x.submitted||'').startsWith(day)).map(x=>x.title)},
     итоги:calc?{опыт:calc.xp,источники:calc.p,уровень:B.levelOf(calc.total).L}:undefined,
     записи:{разбор:d.review,мысли:d.notes,план:d.plan,условие:d.when}
   };
@@ -51,46 +38,32 @@ function efficiency(rows){
   if(!rows.length)return null;
   let productive=0, habitSum=0, habitCount=0, study=0;
   for(const r of rows){
-    const shadProgress=r.ШАД.some(mark=>mark.продвижение);
-    if(r.доска.Готово.length || r.шаги.length || shadProgress || r.фокус.length)productive++;
+    if(r.доска.Готово.length || r.шаги.length)productive++;
     for(const h of r.привычки.filter(h=>h.тип!=='weekly')){habitSum+=h.доля;habitCount++;}
-    if(r.Альбертс>0 || shadProgress || r.чтение.reduce((n,x)=>n+(x.мин||0),0)+r.фокус.reduce((n,x)=>n+x.мин,0)>=25)study++;
+    if(r.Альбертс>0 || r.чтение.reduce((n,x)=>n+(x.мин||0),0)>=25)study++;
   }
   return {балл:habitCount?Math.round(50*productive/rows.length+30*habitSum/habitCount+20*study/rows.length):null,
     дней:rows.length,дней_с_результатом:productive,баллы_привычек:habitSum,возможных_отметок:habitCount,учебных_дней:study};
 }
-function weekPrompt(from=B.weekStart(B.today()), lessons=null){
-  const today=B.today(),start=B.cfg().start, sessions=B.focus.sessions(),days=Array.from({length:7},(_,i)=>B.add(from,i));
-  const rows=days.map(d=>dayReport(d,sessions,lessons));
+function weekPrompt(from=B.weekStart(B.today())){
+  const today=B.today(),start=B.cfg().start, days=Array.from({length:7},(_,i)=>B.add(from,i));
+  const rows=days.map(dayReport);
   const tracked=rows.filter(r=>r.дата<=today && r.дата>=start);
-  const prev=tracked.map(r=>B.add(r.дата,-7)).filter(d=>d>=start).map(d=>dayReport(d,sessions,null));
+  const prev=tracked.map(r=>B.add(r.дата,-7)).filter(d=>d>=start).map(dayReport);
   const data={выбранная_неделя:from,конец:days[6],дата_выгрузки:today,начало_учёта:start,
     индекс:efficiency(tracked),предыдущая_неделя:prev.length===tracked.length?efficiency(prev):null,
-    уроки_Фагов:lessons&&!lessons.failed?'доступны':'облачные данные недоступны',
     план_изменений:B.get('wk_'+from)?.change,дни:rows};
-  return 'Разбери мою неделю по записям «Зова леса». Что получилось, что мешало, какие привычки изменились? Приведи конкретные дни и три решения для следующей недели. Событие в календаре означает план. Отмечай неполные данные и будущие дни. Для старых записей ШАД доступна только последняя отметка темы.\n'
-    +'Индекс эффективности v1 (0–100) = округлить(50 × доля дней с результатом + 30 × доля выполненных ежедневных привычек + 20 × доля учебных дней). Результат — завершённое дело, шаг, продвижение по ШАД или полный фокус-сеанс. Учебный день — страницы Альбертса, продвижение по ШАД или суммарно 25 минут чтения и фокуса. Мини-версия привычки даёт 0,5. Без наблюдаемых дней или ежедневных привычек балл не определён. Сравни только одинаковые дни недели при сопоставимой полноте учёта. Укажи разницу в баллах и объясни её по компонентам.\n'
+  return 'Разбери мою неделю по записям «Зова леса». Что получилось, что мешало, какие привычки изменились? Приведи конкретные дни и три решения для следующей недели. Событие в календаре означает план. Отмечай неполные данные и будущие дни.\n'
+    +'Индекс эффективности v3 (0–100) = округлить(50 × доля дней с результатом + 30 × доля выполненных ежедневных привычек + 20 × доля учебных дней). Результат — завершённое дело или сделанный шаг. Учебный день — страницы Альбертса или от 25 минут чтения за день. Мини-версия привычки даёт 0,5. Без наблюдаемых дней или ежедневных привычек балл не определён. Сравни только одинаковые дни недели при сопоставимой полноте учёта. Укажи разницу в баллах и объясни её по компонентам.\n'
     +JSON.stringify(data,null,2);
 }
 B.weekPrompt=weekPrompt;
 B.acts.aiWeek=async el=>{
-  const from=el?.dataset.week || B.weekStart(B.today());
-  const prepare=async()=>{
-    let feed=null;
-    if(B.cloud){
-      try{feed=await BVAUTH.teachingWeek(from);}
-      catch{feed=null;}
-    }
-    return weekPrompt(from,feed);
-  };
-  const pending=prepare();
-  try{
-    if(typeof ClipboardItem==='function' && navigator.clipboard?.write){
-      await navigator.clipboard.write([new ClipboardItem({'text/plain':pending.then(t=>new Blob([t],{type:'text/plain'}))})]);
-    }else await navigator.clipboard.writeText(await pending);
+  const content = weekPrompt(el?.dataset.week || B.weekStart(B.today()));
+  try {
+    await navigator.clipboard.writeText(content);
     B.toast('Промпт за неделю скопирован');
-  }catch{
-    const content=await pending;
+  } catch {
     B.sheet(`<h2>Промпт за неделю</h2><textarea id="week-copy" readonly rows="12">${B.esc(content)}</textarea><button class="btn primary" data-act="weekCopyAgain">Скопировать текст</button>`);
     B.acts.weekCopyAgain();
   }
@@ -103,6 +76,7 @@ B.acts.weekCopyAgain=()=>{
 };
 const {esc, icon} = B;
 let mode = 'week', anchor = null;
+B.todayStatsWeek = () => { mode = 'week'; anchor = null; };
 
 function range(){
   const t = B.today(), c = B.calc();
@@ -123,8 +97,7 @@ function summary(list){
     xp += r.xp;
     if (d <= t){ past++; if (r.review) good++; }
   });
-  const sport = B.workouts().filter(w => list.includes(w.date)).length;
-  return {xp, good, past, sport};
+  return {xp, good, past};
 }
 
 function xpChart(list){
@@ -161,15 +134,6 @@ function weekReview(r){
 }
 B.inputs.wkChange = el => B.put('wk_' + el.dataset.w, {change: el.value, at: Date.now()}, true);
 
-function focusCard(period){
-  const sessions=B.focus.sessions().filter(s=>s.day>=period.from && s.day<=period.to);
-  const trees=B.focus.planting.model().trees.filter(t=>!t.withered && !t.pending && t.day>=period.from && t.day<=period.to);
-  return `<section class="card"><h2>${icon('timer')}Фокус</h2>
-    <div class="kpis"><div class="kpi"><b>${sessions.length}</b><span>сеансов</span></div>
-      <div class="kpi"><b>${B.mins(Math.round(sessions.reduce((sum,s)=>sum+s.minutes,0)))}</b><span>в фокусе</span></div>
-      <div class="kpi"><b>${trees.length}</b><span>посадок</span></div></div>
-    <a class="btn sm ghost" href="#/board/focus/studio">${icon('tree')}Открыть поляну</a></section>`;
-}
 function levelCard(){
   const c=B.calc(), xp=B.XP;
   return `<section class="card level-guide"><h2>${icon('tree')}Уровень ${c.level}</h2>
@@ -179,39 +143,52 @@ function levelCard(){
       <p>Для перехода с первого уровня на второй нужно ${B.need(1)} XP. Каждый следующий переход требует ещё ${B.need(2)-B.need(1)} XP.</p>
       <ul><li>Задача из быстрого ввода «Новое дело» — ${xp.task} XP, задача первого приоритета или главная задача дня — ${xp.taskP1} XP. Выполненный шаг — ${xp.sub} XP.</li>
       <li>Отметка привычки — ${xp.habit} XP, её минимальная версия — ${xp.habit/2} XP. Для еженедельной привычки учитываются отметки в пределах её цели.</li>
-      <li>За сданное учебное ДЗ вне ШАДа начисляется ${xp.task} XP.</li>
-      <li>Вебинар ШАД приносит ${xp.shad[1]} XP за начало просмотра, ${xp.shad[2]} за просмотр, ${xp.shad[3]} за решённое ДЗ и ${xp.shad[4]} за закрытую тему. Учитывается последняя стадия. За проверенную работу возможен отдельный бонус.</li></ul>
-      <p>У записи, созданной в календаре с типом «Задача», своя отметка выполнения. Она даёт опыт, если связана с привычкой. Фокус-сеансы выращивают деревья.</p>
+      </ul>
+      <p>У записи, созданной в календаре с типом «Задача», своя отметка выполнения. Она даёт опыт, если связана с привычкой.</p>
     </details></section>`;
 }
-B.views.stats = {
-  title: 'Итоги',
-  render(){
-    const r = range(), list = days(r), s = summary(list);
-    return `<div class="page stats-page">
-      <header class="page-h"><div><div class="eyebrow">Итоги</div><h1>${esc(r.label)}</h1></div>
-        <div class="row">${mode !== 'all' ? `<button class="icon-btn" data-act="stShift" data-k="-1" aria-label="Назад">${icon('left')}</button><button class="icon-btn" data-act="stShift" data-k="1" aria-label="Вперёд">${icon('right')}</button>` : ''}</div></header>
-      <div class="toggle wide st-mode">${[['week', 'Неделя'], ['month', 'Месяц'], ['all', 'Всё время']].map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-act="stMode" data-k="${k}">${l}</button>`).join('')}</div>
-      <div class="cols">
-        <div class="col">
-          <section class="card"><div class="kpis">
-            <div class="kpi"><b>${s.good}/${s.past}</b><span>дней с разбором</span></div>
-            <div class="kpi"><b>${s.xp > 0 ? '+' : ''}${B.num(s.xp)}</b><span>XP</span></div>
-            <div class="kpi"><b>${s.sport}</b><span>тренировок</span></div>
-          </div></section>
-          <section class="card"><h2>${icon('chart')}Опыт по дням</h2>${xpChart(list)}</section>
-          ${mode === 'week' ? weekReview(r) : ''}
-        </div>
-        <div class="col">${levelCard()}${focusCard(r)}</div>
+B.todayStats = () => {
+  const r = range(), list = days(r), s = summary(list);
+  return `<header class="today-stats-header">
+      <h2 id="today-stats-heading" tabindex="-1">Итоги</h2>
+      <button type="button" class="btn ghost" data-act="todayStatsClose">${icon('left')} К расписанию</button>
+    </header>
+    <div class="row between today-stats-period">
+      <h3 aria-live="polite">${esc(r.label)}</h3>
+      ${mode !== 'all' ? `<div class="row"><button type="button" class="icon-btn" data-act="stShift" data-k="-1" aria-label="Предыдущий период">${icon('left')}</button>
+        <button type="button" class="icon-btn" data-act="stShift" data-k="1" aria-label="Следующий период">${icon('right')}</button></div>` : ''}
+    </div>
+    <div class="toggle wide st-mode" role="group" aria-label="Период итогов">${[['week', 'Неделя'], ['month', 'Месяц'], ['all', 'Всё время']].map(([k, l]) =>
+      `<button type="button" class="${mode === k ? 'on' : ''}" aria-pressed="${mode === k}" data-act="stMode" data-k="${k}">${l}</button>`).join('')}</div>
+    <div class="cols">
+      <div class="col">
+        <section class="card"><div class="kpis">
+          <div class="kpi"><b>${s.good}/${s.past}</b><span>дней с разбором</span></div>
+          <div class="kpi"><b>${s.xp > 0 ? '+' : ''}${B.num(s.xp)}</b><span>XP</span></div>
+        </div></section>
+        <section class="card"><h3>${icon('chart')} Опыт по дням</h3>${xpChart(list)}</section>
+        ${mode === 'week' ? weekReview(r) : ''}
       </div>
+      <div class="col">${levelCard()}</div>
     </div>`;
-  }
 };
-B.acts.stMode = el => { mode = el.dataset.k; anchor = null; B.render(); };
+function refreshStats(el) {
+  const stats = B.$('#today-stats');
+  if (!stats || stats.hidden) return;
+  stats.innerHTML = B.todayStats();
+  stats.querySelector(`[data-act="${el.dataset.act}"][data-k="${el.dataset.k}"]`)?.focus({preventScroll:true});
+}
+B.acts.stMode = el => {
+  if (!['week','month','all'].includes(el.dataset.k)) return;
+  mode = el.dataset.k; anchor = null;
+  refreshStats(el);
+};
 B.acts.stShift = el => {
-  const k = +el.dataset.k, r = range();
+  const k = Number(el.dataset.k);
+  if (mode === 'all' || Math.abs(k) !== 1) return;
+  const r = range();
   if (mode === 'week') anchor = B.add(r.from, 7 * k);
   else { const a = B.parse(r.from); anchor = B.ymd(new Date(a.getFullYear(), a.getMonth() + k, 1, 12)); }
-  B.render();
+  refreshStats(el);
 };
 })();

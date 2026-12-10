@@ -2,11 +2,56 @@ import AppKit
 import WebKit
 import Network
 import CryptoKit
-import WidgetKit
 import UserNotifications
+import UniformTypeIdentifiers
 
 let releaseRoot = "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/"
 let bundleID = "org.biovision.zovlesa.mac"
+
+private let pdfHeader = Data("%PDF-".utf8)
+
+private func localPDFURL(_ value: String) -> URL? {
+    guard value.utf8.count <= 8192, value.prefix(8).lowercased() == "file:///",
+          let components = URLComponents(string: "file" + value.dropFirst(4)),
+          components.host?.isEmpty != false, components.query == nil, components.fragment == nil,
+          let url = components.url, url.isFileURL, url.pathExtension.lowercased() == "pdf",
+          url.path.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+    return url
+}
+
+private func checkedLocalPDF(_ selected: URL) -> URL? {
+    let candidate = selected.standardizedFileURL.resolvingSymlinksInPath()
+    guard candidate.isFileURL, candidate.pathExtension.lowercased() == "pdf",
+          (try? candidate.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+          let handle = try? FileHandle(forReadingFrom: candidate) else { return nil }
+    defer { try? handle.close() }
+    guard (try? handle.read(upToCount: pdfHeader.count)) == pdfHeader else { return nil }
+    return candidate
+}
+
+private func testLocalPDFValidation() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("zov-pdf-test-"+UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("Проверка доступа.pdf")
+    var page = CGRect(x: 0, y: 0, width: 120, height: 160)
+    let failure = NSError(domain: "ZovPDFTest", code: 1)
+    guard let pdf = CGContext(file as CFURL, mediaBox: &page, nil) else { throw failure }
+    pdf.beginPDFPage(nil)
+    pdf.endPDFPage()
+    pdf.closePDF()
+    let renamed = directory.appendingPathComponent("Проверка доступа.txt")
+    try FileManager.default.copyItem(at: file, to: renamed)
+    let invalid = directory.appendingPathComponent("Не PDF.pdf")
+    try Data("plain text".utf8).write(to: invalid)
+    let missing = directory.appendingPathComponent("Нет файла.pdf")
+    guard localPDFURL(file.absoluteString) == file,
+          checkedLocalPDF(file)?.path == file.resolvingSymlinksInPath().path,
+          localPDFURL(renamed.absoluteString) == nil,
+          checkedLocalPDF(invalid) == nil, checkedLocalPDF(missing) == nil,
+          localPDFURL("file://remote.invalid/document.pdf") == nil,
+          localPDFURL("https://example.com/document.pdf") == nil else { throw failure }
+}
 
 final class LocalWebServer {
     private var listener: NWListener?
@@ -52,8 +97,7 @@ final class LocalWebServer {
                     connection.send(content: Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8), completion: .contentProcessed { _ in connection.cancel() }); return
                 }
                 let mime = ["html":"text/html; charset=utf-8","js":"application/javascript; charset=utf-8","css":"text/css; charset=utf-8","json":"application/json","svg":"image/svg+xml","png":"image/png","jpg":"image/jpeg","webp":"image/webp","m4a":"audio/mp4","webmanifest":"application/manifest+json"][file.pathExtension] ?? "application/octet-stream"
-                let cache = path.hasPrefix("/bamboo/focus/scenes/") ? "private, max-age=86400" : "no-store"
-                var response = Data("HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(bytes.count)\r\nCache-Control: \(cache)\r\nConnection: close\r\n\r\n".utf8)
+                var response = Data("HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(bytes.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".utf8)
                 if first[0] == "GET" { response.append(bytes) }
                 connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
             }
@@ -67,115 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var web: WKWebView!
     var server: LocalWebServer!
     var update: [String:Any]?
-    private var focusItem: NSStatusItem?
-    private var requestedFocus: String?
-    private var focusSwitchArmed = false
-    private var focusListenerReady = false
-    private let focusLeaveKey = "strictFocusLeftAt"
-    private let focusStore = ProcessInfo.processInfo.arguments.contains("--self-test")
-        ? UserDefaults(suiteName:"org.biovision.zovlesa.mac.self-test")! : UserDefaults.standard
-
-    private func recordFocusLeave() {
-        // The first departure must survive quitting or WebKit being suspended until JS acknowledges it.
-        if focusStore.integer(forKey:focusLeaveKey)==0 {
-            focusStore.set(Int(Date().timeIntervalSince1970 * 1000), forKey:focusLeaveKey)
-        }
-        deliverFocusLeave()
-    }
-    private func deliverFocusLeave() {
-        let at = focusStore.integer(forKey:focusLeaveKey)
-        guard focusListenerReady, at>0 else {return}
-        web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('zov-focus-leave',{detail:{at:\(at)}}))", completionHandler:nil)
-    }
-    @objc private func workspaceActivated(_ note:Notification) {
-        guard let app=note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {return}
-        if app.processIdentifier==ProcessInfo.processInfo.processIdentifier {focusSwitchArmed=true;return}
-        guard focusSwitchArmed, app.activationPolicy == .regular,
-              let id=app.bundleIdentifier, id != bundleID, let url=app.bundleURL else {return}
-        // Finder is a user-facing app inside CoreServices. Other system helpers include
-        // loginwindow, screen savers, permission dialogs and the notification panel.
-        if url.path.hasPrefix("/System/Library/") && id != "com.apple.finder" {return}
-        focusSwitchArmed=false
-        recordFocusLeave()
-    }
-    @objc private func workspaceSuspended(_ note:Notification) {focusSwitchArmed=false}
-    @objc private func workspaceResumed(_ note:Notification) {
-        focusSwitchArmed=NSWorkspace.shared.frontmostApplication?.processIdentifier==ProcessInfo.processInfo.processIdentifier
-    }
-
-    @objc private func showFocus(){
-        openFocus("studio")
-    }
-    private func openFocus(_ section:String){
-        guard ["studio","week","plan"].contains(section) else{return}
-        requestedFocus=section
-        NSApp.activate(ignoringOtherApps:true)
-        window?.makeKeyAndOrderFront(nil)
-        if web?.url != nil {
-            web.evaluateJavaScript("location.hash='#/board/focus/\(section)';true"){ _,error in
-                if error == nil && self.requestedFocus==section { self.requestedFocus=nil }
-            }
-        }
-    }
-    func application(_ application:NSApplication, open urls:[URL]){
-        if let link=urls.last(where:{$0.scheme=="zovfocus"}), let section=link.host {openFocus(section)}
-    }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{
         window?.makeKeyAndOrderFront(nil)
         return true
-    }
-    @objc private func focusToggle(){web.evaluateJavaScript("B.acts.focusToggle();true",completionHandler:nil)}
-    @objc private func focusSound(){web.evaluateJavaScript("B.acts.focusSound();true",completionHandler:nil)}
-    private func focusClock(_ label:String){
-        if label.isEmpty {
-            if let item=focusItem {NSStatusBar.system.removeStatusItem(item);focusItem=nil}
-            return
-        }
-        if focusItem==nil {
-            let item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-            let menu=NSMenu()
-            for (title,action) in [("Открыть фокус",#selector(showFocus)),("Пауза / продолжить",#selector(focusToggle)),("Включить / выключить фон",#selector(focusSound))] {
-                menu.addItem(withTitle:title,action:action,keyEquivalent:"").target=self
-            }
-            item.menu=menu
-            item.button?.font=NSFont.monospacedDigitSystemFont(ofSize:12,weight:.medium)
-            focusItem=item
-        }
-        focusItem?.button?.title="◷ "+String(label.prefix(12))
-    }
-    private var focusAlertDeadline=0.0
-    private var focusAlertTitle="Фокус"
-    private var focusAlertSound=false
-    private func updateFocusAlert(_ snapshot:[String:Any], force:Bool=false){
-        let until=snapshot["notify"] as? Bool == true ? (snapshot["until"] as? Double ?? 0)/1000 : 0
-        let title=snapshot["title"] as? String ?? "Фокус"
-        let sound=snapshot["chime"] as? Bool ?? true
-        guard force || until != focusAlertDeadline || title != focusAlertTitle || sound != focusAlertSound else{return}
-        focusAlertDeadline=until
-        focusAlertTitle=title
-        focusAlertSound=sound
-        let center=UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers:["zov.focus"])
-        let delay=until-Date().timeIntervalSince1970
-        guard delay>0,delay<=10801 else{return}
-        let content=UNMutableNotificationContent()
-        content.title="Таймер завершён"
-        content.body=title
-        if sound {content.sound = .default}
-        let trigger=UNTimeIntervalNotificationTrigger(timeInterval:max(1,delay),repeats:false)
-        center.add(UNNotificationRequest(identifier:"zov.focus",content:content,trigger:trigger))
-    }
-    private func focusWidget(_ data:[String:Any]){
-        guard !ProcessInfo.processInfo.arguments.contains("--self-test"), let snapshot=data["snapshot"] as? [String:Any] else{return}
-        updateFocusAlert(snapshot)
-        guard let bytes=try? JSONSerialization.data(withJSONObject:snapshot), bytes.count<20000,
-              let dir=FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.org.biovision.zovlesa.focus")
-        else{return}
-        do{
-            try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-            try bytes.write(to:dir.appendingPathComponent("focus.json"),options:.atomic)
-            WidgetCenter.shared.reloadTimelines(ofKind:"ZovFocus")
-        }catch{NSLog("Не удалось обновить виджет фокуса")}
     }
     var busy = false
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -188,25 +126,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 return
             }
             cleanupOldUpdates()
+            let notifications = UNUserNotificationCenter.current()
+            notifications.removePendingNotificationRequests(withIdentifiers:["zov.focus"])
+            notifications.removeDeliveredNotifications(withIdentifiers:["zov.focus"])
         }
         let configuration = WKWebViewConfiguration()
         if selfTest { configuration.websiteDataStore = .nonPersistent() }
         configuration.userContentController.add(self, name: "nativeUpdate")
-        configuration.userContentController.add(self, name:"focusLeave")
-        configuration.userContentController.addUserScript(WKUserScript(source: "window.ZovFocus={postMessage:x=>window.webkit.messageHandlers.focusLeave.postMessage(x)};window.ZOV_BUNDLED=true;window.ZovDesktop={postMessage:function(x){window.webkit.messageHandlers.nativeUpdate.postMessage(x)}};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(WKUserScript(source: "window.ZOV_BUNDLED=true;window.ZovDesktop={postMessage:function(x){window.webkit.messageHandlers.nativeUpdate.postMessage(x)}};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self;web.uiDelegate=self
         let workspaceEvents = NSWorkspace.shared.notificationCenter
         workspaceEvents.addObserver(self, selector:#selector(clockDidWake(_:)), name:NSWorkspace.didWakeNotification, object:nil)
-        if !selfTest {
-            workspaceEvents.addObserver(self, selector:#selector(workspaceActivated(_:)), name:NSWorkspace.didActivateApplicationNotification, object:nil)
-            for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willPowerOffNotification] {
-                workspaceEvents.addObserver(self, selector:#selector(workspaceSuspended(_:)), name:name, object:nil)
-            }
-            for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
-                workspaceEvents.addObserver(self, selector:#selector(workspaceResumed(_:)), name:name, object:nil)
-            }
-        } else {focusStore.removeObject(forKey:focusLeaveKey)}
         window = NSWindow(contentRect: NSRect(x:0,y:0,width:1180,height:820), styleMask:[.titled,.closable,.miniaturizable,.resizable], backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false
         window.title = "Зов леса"; window.minSize = NSSize(width:420,height:600); window.contentView = web; window.center(); window.makeKeyAndOrderFront(nil)
@@ -250,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         web?.evaluateJavaScript("window.dispatchEvent(new Event('zov-clock-resume'));true",completionHandler:nil)
     }
     @objc func clockDidWake(_ notification:Notification){ refreshClock() }
-    func applicationDidBecomeActive(_ notification:Notification){focusSwitchArmed=true; refreshClock(); deliverFocusLeave()}
+    func applicationDidBecomeActive(_ notification:Notification){refreshClock()}
     private var attempts=0
     private let selfTestUIHelpers = #"""
     async function openRoute(hash) {
@@ -266,30 +197,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
     """#
     func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
-        if let section=requestedFocus {openFocus(section)}
         if ProcessInfo.processInfo.arguments.contains("--self-test"){self.testUI()}
     }
     func testUI(){
         attempts+=1
-        web.evaluateJavaScript("!!window.B?.alberts?.book && !!B.get('h_read') && B.shad.plan.length > 0 && B.shad.plan.every(p => Number.isInteger(p.n) && p.w.date && p.h.date)"){value,error in
+        web.evaluateJavaScript("!!window.B?.alberts?.book && !!B.get('h_read') && !!B.views.today"){value,error in
             if value as? Bool != true {if self.attempts<80{DispatchQueue.main.asyncAfter(deadline:.now()+0.25){self.testUI()}}else{fputs("FAIL: bundled Mac UI did not load\n",stderr);exit(1)};return}
             let check = self.selfTestUIHelpers + "\n" + #"""
               B.put('study_alberts',AlbertsPlan.log(B.alberts.book,B.alberts.state(),35,B.today()));
               await openRoute('#/tasks/alberts');
               const history = B.alberts.pagesOn(B.today())===18 && B.habitDone(B.get('h_read'),B.today())
                 && !!B.exportAll().docs.study_alberts && !B.views.habits && !B.views.read
-                && location.hash==='#/study/shad' && !!B.$('.is-shad h1') && !B.$('.alberts-hero');
+                && location.hash==='#/today' && !B.$('.alberts-hero');
               const day = B.add(B.today(), -1);
               B.saveDay(day,{notebook:'Прежняя личная запись'});
               B.saveTask(B.newTask({id:'nativetoday',title:'Дело дня',due:B.today()}));
               await openRoute('#/today');
-              const focus = B.$('.day-focus h2')?.textContent==='Фокус дня';
-              const nav = [...B.$('#bottom').children].map(el=>el.textContent.trim()).join('·');
+              const today = !!B.$('.day-agenda') && !B.$('[data-act=focusStartCard]');
+              const tabs = B.$('#app-tabs');
+              const nav = tabs.firstElementChild.textContent===B.todayDateLabel()
+                && [...tabs.children].slice(1).map(a=>a.textContent).join('·')==='Заметки·Календарь·Доска·ШАД'
+                && !!B.$('#app-navigation a[href="#/search"]') && !!B.$('#app-navigation a[href="#/settings"]')
+                && !B.$('#side') && !B.$('#bottom');
               B.acts.dayNotes({dataset:{act:'dayNotes',d:day}});
               const note = B.$('.day-notes-editor .note-editor-input')?.textContent==='Прежняя личная запись';
               await closeSheet();
               B.put('t_nativetoday',null,true);
-              return history && focus && note && nav==='Сегодня·Заметки·Календарь·Доска·Ещё' && !!B.nativeUpdates;
+              if (!(history && today && note && nav && B.nativeUpdates))
+                throw Error(JSON.stringify({history,today,note,nav,updates:!!B.nativeUpdates}));
+              return true;
             """#
             self.web.callAsyncJavaScript(check, arguments:[:], in:nil, in:.page){result in
                 guard case .success(let value) = result, value as? Bool == true else {
@@ -309,8 +245,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           B.put('e_caltasktest',{id:'caltasktest',type:'task',title:'Проверка календаря',start:date,end:B.add(date,1)});
           await openRoute('#/tasks/week');
           check(location.hash==='#/calendar/week' && !B.views.tasks,'legacy Tasks link redirects to Calendar');
-          check(B.views.notes && $('#side a[href="#/notes"]') && $('#bottom a[href="#/notes"]') &&
-            !$('#side a[href="#/tasks"]') && !$('#bottom a[href="#/tasks"]'),'Notes replaces Tasks in navigation');
+          check(B.views.notes && $('#app-tabs a[href="#/notes"]') && !$('#app-tabs a[href="#/tasks"]'),
+            'Notes replaces Tasks in navigation');
           const cell = () => $('[data-all="'+date+'"]');
           const line=$('.ac-col[data-col="'+date+'"] .ac-now');
           if(!document.hidden && date===B.ymd(new Date())){
@@ -456,153 +392,110 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 fputs("FAIL: macOS shared calendar editor \(result)\n", stderr);exit(1)
             }
             print("PASS: WKWebView calendar context menu, create calendar task and edit from Today")
-            self.testFocusStudio()
-        }
-    }
-    private func testFocusStudio() {
-        let checks = #"""
-        const $ = selector => document.querySelector(selector);
-        const check = (ok, detail) => { if (!ok) throw Error(detail); };
-        const click = selector => {
-          const button = $(selector);
-          check(button && !button.disabled, selector);
-          button.click();
-        };
-        location.hash = '#/board/focus/studio';
-        B.render(true);
-        check(document.querySelectorAll('.fr-nav a').length === 2, 'studio navigation');
-        const grove=$('[data-focus-grove] canvas');
-        check(grove && B.focus.planting.model().trees.length === 0, 'empty starting meadow in WKWebView');
-        check(!document.querySelector('a[href="#/forest"]'), 'legacy forest navigation removed');
-        check(B.groveLocation.current().latitude > 0, 'solar location available');
-        B.render(true);
-        const zoom=$('[data-in=groveZoom]');
-        check(zoom && zoom.type==='range', 'zoom control');
-        zoom.value='72'; zoom.dispatchEvent(new Event('input',{bubbles:true})); B.render(true);
-        check(zoom.value==='72', 'zoom survives refresh');
-        check(grove === $('[data-focus-grove] canvas'), 'camera survives timer refresh');
-        B.saveTask(B.newTask({id:'focus-link-check',title:'Дело для фокуса',due:B.today()}));
-        location.hash='#/board'; B.render(true);
-        click('[data-act=focusStartCard][data-id="task:focus-link-check"]');
-        B.render(true);
-        check(!B.focus.current()?.timer, 'selecting a task waits for the spruce');
-        click('.gr-actions [data-act=focusNursery]');
-        click('#sheet [data-act=focusSpecies][data-species=spruce]');
-        $('[data-focus-grove] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
-        B.render(true);
-        click('.gr-actions [data-act=focusToggle]');
-        const linked=B.focus.current().timer.id, treeId=B.focus.current().timer.target.id;
-        const continueTree=()=>{
-          B.acts.focusOpenPlant({dataset:{id:treeId}});
-          click('#sheet [data-act=focusContinueTree]');
-        };
-        check(B.focus.current().timer.target.variant==='abies','linked spruce');
-        location.hash='#/board';B.render(true);
-        check($('.bd-active .bd-in-focus') && $('.bd-focus-session').textContent.includes('Дело для фокуса'),'linked board session');
-        click('.bd-focus-session [data-act=focusToggle]');
-        location.hash='#/board/focus/studio'; B.render(true);
-        check(B.focus.current().timer.id===linked && !B.focus.current().timer.running && $('.gr-task [data-act=boardEdit]').textContent.includes('Дело для фокуса'),'linked studio session');
-        const reset = async () => {
-          click('[data-act=focusReset]');
-          click('[data-act=dlgYes]');
-          await new Promise(resolve=>setTimeout(resolve,0));
-          B.render(true);
-        };
-        await reset();
-        for (const mode of ['timer', 'pomo']) {
-          click('[data-mode="' + mode + '"]');
-          continueTree();
-          click('[data-act=focusToggle]');
-          check(B.focus.current()?.timer.mode === mode && B.focus.current().timer.running, mode + ' start');
-          click('[data-act=focusToggle]');
-          check(!B.focus.current().timer.running && B.focus.current().timer.left > 0, mode + ' pause');
-          B.render(true);
-          await reset();
-          check(!B.focus.current().timer, mode + ' reset');
-        }
-        click('.fr-quick summary');
-        check($('.fr-quick').open && $('.fr-pop input[type=range]'), 'quick mixer');
-        location.hash = '#/board/focus/customize';
-        B.render(true);
-        check(!$('.focus-room [data-scene]') && !$('.fr-gallery'), 'sound-only atmosphere');
-        const mute=$('.fr-channel-grid [data-act=focusMute]'), was=mute.getAttribute('aria-pressed');
-        mute.click(); B.render(true);
-        check(mute===$('.fr-channel-grid [data-act=focusMute]') && was!==mute.getAttribute('aria-pressed'),'persistent audio controls');
-        check(document.querySelectorAll('.fr-channel-grid input').length === 8, 'all audio channels');
-        const ctx = new AudioContext();
-        try {
-          for (const channel of ['fireplace','rain','forest','brown','white','chime']) {
-            const response = await fetch('focus/audio/' + channel + '.m4a');
-            check(response.ok, channel + ' bundled');
-            const audio = await ctx.decodeAudioData(await response.arrayBuffer());
-            check(audio.duration > 1 && audio.numberOfChannels > 0, channel + ' decode');
-          }
-        } finally { await ctx.close(); }
-        check(typeof window.ZovFocus?.postMessage==='function','macOS focus bridge');
-        B.put('focuspref_strict',{value:true});
-        continueTree();
-        B.focus.append('start');
-        check(B.focus.current()?.timer.target && B.focus.strictSince()===0,'old strict setting leaves new timer running in background');
-        return B.focus.current().timer.id;
-        """#
-        web.callAsyncJavaScript(checks, arguments:[:], in:nil, in:.page) { result in
-            switch result {
-            case .success(let value as String):
-                self.testBackgroundFocus(value)
-            default: fputs("FAIL: macOS focus studio \(result)\n",stderr);exit(1)
-            }
-        }
-    }
-    private func testBackgroundFocus(_ expected:String) {
-        recordFocusLeave()
-        let checks = #"""
-        for (let i=0;i<100;i++) {
-          const timer=B.focus.current()?.timer;
-          if (timer?.id===sessionID && timer.running && B.focus.planting.model().trees.some(t=>t.id===timer.target.id && !t.withered)) return true;
-          await new Promise(resolve=>setTimeout(resolve,20));
-        }
-        return false;
-        """#
-        web.callAsyncJavaScript(checks, arguments:["sessionID":expected], in:nil, in:.page) { result in
-            guard case .success(let value)=result, value as? Bool == true, self.focusStore.integer(forKey:self.focusLeaveKey)==0 else {
-                fputs("FAIL: background timer changed or departure acknowledgement was missed\n", stderr);exit(1)
-            }
-            print("PASS: WKWebView timer and Pomodoro, audio mixer, spruce planting and background focus acknowledgement");exit(0)
+            exit(0)
         }
     }
     private var quitting=false
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply{
         guard web != nil else {return .terminateNow}
         if quitting{return .terminateLater};quitting=true
-        if focusSwitchArmed && NSApp.isActive {recordFocusLeave()}
         var replied=false
         let reply={if !replied{replied=true;sender.reply(toApplicationShouldTerminate:true)}}
         web.evaluateJavaScript("window.dispatchEvent(new Event('pagehide'));true"){_,_ in reply()}
         DispatchQueue.main.asyncAfter(deadline:.now()+1){reply()}
         return .terminateLater
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { focusItem == nil }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     @objc func settings(){web.evaluateJavaScript("location.hash='#/settings'",completionHandler:nil)}
+    private var pdfPromptOpen = false
+
+    private func showPDFError() {
+        let alert = NSAlert()
+        alert.messageText = "PDF не удалось открыть"
+        alert.informativeText = "Выбери доступный PDF на этом Mac или прикрепи файл к событию, чтобы открыть его на других устройствах."
+        alert.addButton(withTitle: "Выбрать PDF…")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { self.chooseLocalPDF() }
+            else { self.pdfPromptOpen = false }
+        }
+    }
+
+    private func displayPDF(_ url: URL) {
+        guard let file = checkedLocalPDF(url), NSWorkspace.shared.open(file) else {
+            showPDFError()
+            return
+        }
+        pdfPromptOpen = false
+    }
+
+    private func chooseLocalPDF() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.beginSheetModal(for: window) { result in
+            if result == .OK, let url = panel.url { self.displayPDF(url) }
+            else { self.pdfPromptOpen = false }
+        }
+    }
+
+    private func openLocalPDF(_ value: String) {
+        guard !pdfPromptOpen, let url = localPDFURL(value) else { return }
+        pdfPromptOpen = true
+        let alert = NSAlert()
+        alert.messageText = "Открыть PDF на этом Mac?"
+        alert.informativeText = url.path
+        alert.addButton(withTitle: "Открыть")
+        alert.addButton(withTitle: "Выбрать PDF…")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { self.displayPDF(url) }
+            else if response == .alertSecondButtonReturn { self.chooseLocalPDF() }
+            else { self.pdfPromptOpen = false }
+        }
+    }
+
+    private func openPDFAttachment(_ encoded: String, name: String) {
+        guard !pdfPromptOpen else { return }
+        pdfPromptOpen = true
+        guard encoded.utf8.count <= 1_000_000, let data = Data(base64Encoded: encoded),
+              data.starts(with: pdfHeader) else { showPDFError(); return }
+        let scalars = URL(fileURLWithPath: name).lastPathComponent.unicodeScalars
+            .filter { !CharacterSet.controlCharacters.contains($0) }.prefix(120)
+        let filename = String(String.UnicodeScalarView(scalars))
+        let fallback = "Вложение.pdf"
+        let safeName = filename.lowercased().hasSuffix(".pdf") ? filename : fallback
+        let alert = NSAlert()
+        alert.messageText = "Открыть вложение PDF?"
+        alert.informativeText = safeName
+        alert.addButton(withTitle: "Открыть")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { self.pdfPromptOpen = false; return }
+            do {
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent("zov-preview-"+UUID().uuidString)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                let file = directory.appendingPathComponent(safeName)
+                try data.write(to: file, options: .atomic)
+                self.displayPDF(file)
+            } catch { self.showPDFError() }
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         let origin=message.frameInfo.securityOrigin
         guard message.frameInfo.isMainFrame, origin.host=="127.0.0.1", origin.port == Int(server.port),
-              let raw=message.body as? String else {return}
-        if message.name=="focusLeave" {
-            if raw=="ready" {focusListenerReady=true;deliverFocusLeave()}
-            else if raw=="ack:"+String(focusStore.integer(forKey:focusLeaveKey)) {focusStore.removeObject(forKey:focusLeaveKey)}
-            return
-        }
+              let raw=message.body as? String, raw.utf8.count<=1_005_000 else {return}
         guard let bytes=raw.data(using:.utf8),let data=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any] else {return}
         switch data["op"] as? String {
-        case "focusNotifyEnable":
-            UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) {granted,_ in
-                if granted {DispatchQueue.main.async {
-                    self.updateFocusAlert(["notify":true,"until":self.focusAlertDeadline*1000,
-                        "title":self.focusAlertTitle,"chime":self.focusAlertSound], force:true)
-                }}
+        case "openLocalPDF":
+            if let url=data["url"] as? String {openLocalPDF(url)}
+        case "openPDFAttachment":
+            if let payload=data["base64"] as? String, let name=data["name"] as? String {
+                openPDFAttachment(payload,name:name)
             }
-        case "focusClock":focusClock(data["label"] as? String ?? "")
-        case "focusWidget":focusWidget(data)
         case "updateCheck":checkUpdate()
         case "updateInstall":installUpdate()
         case "updateStatus":status("idle","Проверь наличие новой версии приложения")
@@ -682,6 +575,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func run(_ executable:String,_ arguments:[String])throws{let task=Process();task.executableURL=URL(fileURLWithPath:executable);task.arguments=arguments;try task.run();task.waitUntilExit();if task.terminationStatus != 0{throw NSError(domain:"Process",code:Int(task.terminationStatus))}}
 }
 let args=ProcessInfo.processInfo.arguments
+if args.contains("--self-test") {
+    do { try testLocalPDFValidation(); print("PASS: synthetic PDF and missing, invalid or remote paths") }
+    catch { fputs("FAIL: local PDF validation \(error)\n",stderr);exit(1) }
+}
 if args.count==5 && args[1]=="--verify-archive" {
     do{_ = try AppDelegate().unpackArchive(URL(fileURLWithPath:args[2]),expected:args[3],build:Int(args[4]) ?? 0);print("PASS: archive hash, app identity, version and code signature");exit(0)}catch{fputs("REJECTED: \(error)\n",stderr);exit(1)}
 }

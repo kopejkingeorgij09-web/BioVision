@@ -39,6 +39,8 @@
 }
 .note-map-viewport:active {cursor:grabbing}
 .note-map-viewport:is([data-mode=arrow],[data-mode=lasso],[data-mode=rewire]) {cursor:crosshair}
+.note-map-viewport[data-space-pan],.note-map-viewport[data-space-pan] * {cursor:grab}
+.note-map-viewport[data-space-pan]:active,.note-map-viewport[data-space-pan]:active * {cursor:grabbing}
 .note-map-arrows {position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}
 .note-map-arrow {
   fill:none;
@@ -63,6 +65,15 @@
   box-shadow:var(--shadow);
   color:var(--ink);
 }
+.note-map-card[data-map-kind=sticky] {background:var(--paper-2);border-radius:8px;cursor:move}
+.note-map-card[data-map-kind=sticky] .note-map-card-control {background:transparent}
+.note-map-card[data-map-kind=sticky] .note-map-card-control:hover {background:var(--accent-soft)}
+.note-map-sticky-input {
+  display:block;width:100%;height:100%;min-height:0;padding:2px 0;border:0;border-radius:0;
+  background:transparent;font:inherit;font-size:16px;resize:none;user-select:text;-webkit-user-select:text;
+}
+.note-map-sticky-input:focus {border:0;outline:none;box-shadow:none}
+.note-map-card-content:has(.note-map-sticky-input){touch-action:pan-y}
 .note-map-card:is(.is-selected,.is-arrow-start) {border-color:var(--accent)}
 .note-map-card.is-arrow-start {outline:3px solid var(--accent);outline-offset:3px}
 .note-map-card-tools {
@@ -90,6 +101,7 @@
 .note-map-card-control:hover,.note-map-resize:hover,.note-map-edge-handle:hover {background:var(--accent-soft);color:var(--accent)}
 .note-map-card-control[data-card-action=move] {cursor:move}
 .note-map-card-content {
+  touch-action:none;
   min-width:0;
   min-height:0;
   flex:1;

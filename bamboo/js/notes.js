@@ -4,48 +4,46 @@
   const {esc, icon, notesLibrary: library} = B;
   const kinds = {
     text:{name:'Текстовая заметка', icon:'note'},
-    map:{name:'Бесконечный холст', icon:'board'},
-    unload:{name:'Разгрузить префронтальную кору', icon:'steps'}
+    map:{name:'Доска', icon:'board'}
   };
   let mounted;
+  const listScroll = new Map();
+  let foldersScroll = 0;
   const url = id => '#/notes' + (id ? '/' + encodeURIComponent(id) : '');
   const go = id => { location.hash = url(id); };
   const kindLabel = type => kinds[type]?.name || '';
   const dayLabel = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'long', year:'numeric'});
 
   function folderList(folders, active) {
-    return folders.map(folder => `<a class="notes-folder${folder.id === active ? ' is-active' : ''}" href="${url(folder.id)}"${folder.id === active ? ' aria-current="page"' : ''}>${icon('book')}<span>${esc(folder.name)}</span>${folder.id === library.testFolder()?.id ? `<span class="notes-test-mark" title="Папка тестирования" aria-label="Папка тестирования">${icon('list')}</span>` : ''}</a>`).join('');
+    return folders.map(folder => `<a class="notes-folder${folder.id === active ? ' is-active' : ''}" href="${url(folder.id)}" title="${esc(folder.name)}"${folder.id === active ? ' aria-current="page"' : ''}>${icon('book')}<span>${esc(folder.name)}</span></a>`).join('');
   }
 
-  function noteRows(notes) {
-    return notes.map(note => `<a class="notes-row" href="${url(note.id)}">
+  const excerpt = text => String(text ?? '').trim().slice(0, 180).replace(/\s+/gu, ' ');
+
+  function noteRows(notes, active) {
+    const texts = library.textPreviews(notes.filter(note => note.type === 'text').map(note => note.id));
+    return notes.map(note => `<a class="notes-row" data-note-id="${esc(note.id)}" href="${url(note.id)}"${note.id === active ? ' aria-current="page"' : ''}>
       <span class="notes-type-icon">${icon(kinds[note.type]?.icon || 'note')}</span>
-      <span><b>${esc(note.title)}</b><small>${kindLabel(note.type)}</small></span>${icon('right')}
+      <span><b>${esc(note.title)}</b><small>${esc(excerpt(texts.get(note.id)) || kindLabel(note.type))}</small></span>${icon('right')}
     </a>`).join('');
-  }
-
-  function journalRow() {
-    return `<button type="button" class="notes-row" data-act="testDayNotes" data-d="${B.today()}" aria-haspopup="dialog">
-      <span class="notes-type-icon">${icon('cal')}</span><span><b>Журнал тестирования</b><small>Записи по датам</small></span>${icon('right')}
-    </button>`;
   }
 
   function dailyRows(folder) {
     if (folder?.id !== library.dayFolderId) return '';
     return B.dailyNoteDates().map(date => `<button type="button" class="notes-row" data-act="dayNotes" data-d="${date}" aria-haspopup="dialog">
-      <span class="notes-type-icon">${icon('cal')}</span><span><b>${dayLabel.format(B.parse(date))}</b></span>${icon('right')}
+      <span class="notes-type-icon">${icon('cal')}</span><span><b>${dayLabel.format(B.parse(date))}</b><small>${esc(excerpt(B.dailyNote(date).text))}</small></span>${icon('right')}
     </button>`).join('');
   }
 
-  function folderPage(folder, recovered) {
+  function folderPage(folder, recovered, active) {
     const notes = library.notes(folder?.id ?? null);
-    const isTesting = !!folder && library.testFolder()?.id === folder.id;
-    const rows = (isTesting ? journalRow() : '') + dailyRows(folder) + noteRows(notes);
+    const rows = dailyRows(folder) + noteRows(notes, active);
+    const title = recovered ? 'Без папки' : folder.name;
     return `<section class="notes-folder-content" aria-labelledby="notes-folder-title">
       <div class="notes-folder-header">
-        <h2 id="notes-folder-title">${esc(recovered ? 'Без папки' : folder.name)}</h2>
+        <h2 id="notes-folder-title" title="${esc(title)}">${esc(title)}</h2>
         ${folder ? `<div class="notes-actions">
-          <button type="button" class="btn primary" data-act="notesNewNote" data-id="${esc(folder.id)}">${icon('plus')} Заметка</button>
+          <button type="button" class="icon-btn" data-act="notesNewNote" data-id="${esc(folder.id)}" aria-label="Новая заметка" title="Новая заметка">${icon('plus')}</button>
           <button type="button" class="icon-btn" data-act="notesFolderActions" data-id="${esc(folder.id)}" aria-label="Действия папки">${icon('dots')}</button>
         </div>` : ''}
       </div>
@@ -53,51 +51,64 @@
     </section>`;
   }
 
-  function testingSetup(folders) {
-    return `<section class="notes-folder-content" aria-labelledby="notes-test-title">
-      <div class="notes-folder-header"><h2 id="notes-test-title">Папка тестирования</h2></div>
-      <p class="hint">Выбери папку, которую будет открывать кнопка «Тестирование» на экране «Сегодня».</p>
-      <div class="notes-choice-list">
-        ${folders.map(folder => `<button type="button" class="btn" data-act="notesSetTestFolder" data-id="${esc(folder.id)}">${icon('book')} ${esc(folder.name)}</button>`).join('')}
-        <button type="button" class="btn primary" data-act="notesNewFolder" data-testing="true">${icon('plus')} Создать папку</button>
-      </div>
-      <div class="notes-rows">${journalRow()}</div>
-    </section>`;
-  }
+  const folderKey = (arg, note) => note ? note.folderId || 'unfiled' : arg;
 
-  function libraryPage(arg) {
+  function libraryPage(arg, note) {
     const folders = library.folders(), unfiled = library.notes(null);
-    const folder = library.folder(arg);
-    return `<div class="page notes-page">
+    const key = folderKey(arg, note), folder = library.folder(key);
+    const opened = folder || key === 'unfiled';
+    const panel = folder ? folderPage(folder, false, note?.id) : key === 'unfiled' ? folderPage(null, true, note?.id) : '';
+    return `<div class="page notes-page${note ? ' is-document' : ''}">
       <header class="page-h"><h1>Заметки</h1>
         <button type="button" class="btn${folders.length ? '' : ' primary'}" data-act="notesNewFolder">${icon('plus')} Новая папка</button>
       </header>
-      <div class="notes-library${arg ? ' has-folder' : ''}">
-        <aside class="notes-sidebar" aria-label="Папки">
-          ${folderList(folders, arg)}
-          ${unfiled.length ? `<a class="notes-folder${arg === 'unfiled' ? ' is-active' : ''}" href="${url('unfiled')}">${icon('out')}<span>Без папки</span></a>` : ''}
-        </aside>
+      <div class="notes-library${opened ? ' has-folder' : ''}">
+        <aside class="notes-sidebar" aria-label="Папки">${folderList(folders, key)}${unfiled.length ? `<a class="notes-folder${key === 'unfiled' ? ' is-active' : ''}" href="${url('unfiled')}"${key === 'unfiled' ? ' aria-current="page"' : ''}>${icon('out')}<span>Без папки</span></a>` : ''}</aside>
         <div class="notes-library-main">
-          ${arg ? `<a class="notes-mobile-back" href="${url()}">${icon('left')} Все папки</a>` : ''}
-          ${folder ? folderPage(folder, false) : arg === 'testing' ? testingSetup(folders) : arg === 'unfiled' ? folderPage(null, true)
-            : `<section class="notes-start">${icon('book')}<p>${folders.length ? 'Выбери папку' : 'Создай папку для своих заметок'}</p></section>`}
+          ${opened ? `<a class="notes-mobile-back" href="${url()}">${icon('left')} Все папки</a>` : ''}
+          ${panel || `<section class="notes-start">${icon('book')}<p>${folders.length ? 'Выбери папку' : 'Создай папку для своих заметок'}</p></section>`}
         </div>
+        ${note ? notePage(note) : opened ? '<div class="notes-editor-empty"><p>Выбери заметку</p></div>' : ''}
       </div>
     </div>`;
+  }
+
+  function storePanes() {
+    const sidebar = B.$('.notes-sidebar'), list = B.$('.notes-library-main .notes-rows');
+    if (sidebar?.clientHeight) foldersScroll = sidebar.scrollTop;
+    if (list?.clientHeight) listScroll.set(mounted.key, list.scrollTop);
+  }
+
+  function restorePanes(key) {
+    const sidebar = B.$('.notes-sidebar'), list = B.$('.notes-library-main .notes-rows');
+    if (sidebar) sidebar.scrollTop = foldersScroll;
+    if (list) list.scrollTop = listScroll.get(key) || 0;
+  }
+
+  function refreshPanes(arg, note) {
+    const next = document.createElement('template');
+    next.innerHTML = libraryPage(arg, note);
+    storePanes();
+    for (const selector of ['.notes-sidebar', '.notes-library-main']) {
+      const current = B.$(selector), updated = next.content.querySelector(selector);
+      if (!current || current.isEqualNode(updated)) continue;
+      const link = current.contains(document.activeElement) && document.activeElement.getAttribute('href');
+      current.replaceWith(updated);
+      if (link) Array.from(updated.querySelectorAll('a')).find(anchor => anchor.getAttribute('href') === link)?.focus({preventScroll:true});
+    }
+    restorePanes(mounted.key);
   }
 
   function notePage(note) {
     const folder = library.folder(note.folderId);
     const back = folder ? url(folder.id) : url('unfiled');
-    return `<article class="page notes-page notes-document notes-type-${esc(note.type)}">
+    return `<article class="notes-document notes-type-${esc(note.type)}">
       <header class="notes-document-header">
         <a class="notes-back" href="${back}">${icon('left')}<span>${esc(folder?.name || 'Без папки')}</span></a>
-        <button type="button" class="icon-btn" aria-label="Действия заметки" data-act="notesActions" data-id="${esc(note.id)}">${icon('dots')}</button>
         <h1 id="notes-document-title">${esc(note.title)}</h1>
+        <button type="button" class="icon-btn" aria-label="Действия заметки" data-act="notesActions" data-id="${esc(note.id)}">${icon('dots')}</button>
         <small aria-live="polite" class="notes-document-status">${esc(B.sync.text)}</small>
       </header>
-      ${note.type === 'unload' ? `<div class="notes-unload-intro"><p>Выпиши дела, которые держишь в голове. Затем назначь каждому дату или удали его.</p>
-        <button type="button" class="btn primary" data-act="notesAddDump" data-id="${esc(note.id)}">${icon('plus')} Добавить пункт</button></div>` : ''}
       <div id="notes-document-body" class="notes-document-body" aria-labelledby="notes-document-title"></div>
     </article>`;
   }
@@ -128,6 +139,9 @@
     function refresh() {
       const state = library.readText(note.id);
       if (!state) return;
+      const preview = B.$(`[data-note-id="${note.id}"] small`);
+      const summary = excerpt(state.text) || kindLabel(note.type);
+      if (preview && preview.textContent !== summary) preview.textContent = summary;
       if (!edit.id && !editor.isComposing() && JSON.stringify(state) !== JSON.stringify(edit.base)) load(state);
       reload.hidden = !head || (state.heads.length === 1 && state.heads[0] === head);
       noteStatus(!reload.hidden ? 'Есть изменения с другого устройства.' : state.versions > 1
@@ -159,17 +173,23 @@
   }
 
   function mapController(root, note) {
+    const save = patch => {
+      const updated = library.updateMap(note.id, patch);
+      if (updated) B.persistLocal();
+      return updated;
+    };
     const map = B.noteMap.mount(root, {
-      ...library.readMap(note.id), editable: matchMedia('(min-width: 700px) and (min-height: 500px), (pointer:fine)').matches,
+      ...library.readMap(note.id), editable:true,
+      defaultTouchEdit:matchMedia('(pointer:coarse) and (max-width: 699px)').matches,
       renderContent: B.noteEditor.render,
-      onChange: patch => library.updateMap(note.id, patch),
+      onChange: save,
       onEdit: id => {
         const node = library.readMap(note.id).nodes.find(item => item.id === id);
         if (!node) return;
         richSheet('Текст блока', node, value => {
           const current = library.readMap(note.id).nodes.find(item => item.id === id);
           if (!current) return false;
-          library.updateMap(note.id, {nodes:[{...current, ...value}]});
+          if (!save({nodes:[{...current, ...value}]})) return false;
           map.refresh(library.readMap(note.id));
         });
       }
@@ -177,53 +197,40 @@
     return {refresh() { map.refresh(library.readMap(note.id)); }, destroy:map.destroy};
   }
 
-  function dumpController(root, note) {
-    let lastItems;
-    function refresh() {
-      const items = library.dumpItems(note.id);
-      const state = JSON.stringify(items);
-      if (state === lastItems) return;
-      lastItems = state;
-      root.innerHTML = items.length ? items.map(item => `<article class="notes-dump-item card" data-item="${esc(item.id)}">
-        <div class="notes-dump-text"></div>
-        <div class="notes-dump-actions">
-          <button type="button" class="btn primary" data-act="notesScheduleDump" data-id="${esc(note.id)}" data-item="${esc(item.id)}">${icon('cal')} Запланировать</button>
-          <button type="button" class="icon-btn" data-act="notesEditDump" data-id="${esc(note.id)}" data-item="${esc(item.id)}" aria-label="Редактировать пункт">${icon('pen')}</button>
-          <button type="button" class="icon-btn" data-act="notesRemoveDump" data-id="${esc(note.id)}" data-item="${esc(item.id)}" aria-label="Удалить пункт">${icon('trash')}</button>
-        </div>
-      </article>`).join('') : '<p class="empty notes-empty">Пока нет пунктов для разбора.</p>';
-      root.querySelectorAll('.notes-dump-text').forEach((el, index) => B.noteEditor.render(el, items[index]));
-    }
-    refresh();
-    return {refresh, destroy() {}};
+  function refreshDocument(note, controller) {
+    if (!controller) return;
+    controller.refresh();
+    if (note.type !== 'text') noteStatus(B.lsFull ? 'Память устройства заполнена' : B.sync.text);
   }
 
   B.views.notes = {
     title:'Заметки',
-    render(arg) { const note = library.note(arg); return note ? notePage(note) : libraryPage(arg); },
+    render(arg) { return libraryPage(arg, library.note(arg)); },
     mount(arg) {
       const note = library.note(arg), root = B.$('#notes-document-body');
-      if (!note || !root) return;
-      const controller = ({text:textController, map:mapController, unload:dumpController})[note.type](root, note);
-      mounted = {note, controller};
+      const controller = note && root ? ({text:textController, map:mapController})[note.type](root, note) : null;
+      mounted = {arg, key:folderKey(arg, note), note, controller};
+      restorePanes(mounted.key);
     },
     refresh(arg) {
-      if (!mounted || arg !== mounted.note.id) return false;
+      if (!mounted || arg !== mounted.arg) return false;
       const current = library.note(arg);
-      if (!current || current.title !== mounted.note.title || current.folderId !== mounted.note.folderId) return false;
-      mounted.controller.refresh();
-      if (current.type !== 'text') noteStatus(B.lsFull ? 'Память устройства заполнена' : B.sync.text);
+      if (current?.title !== mounted.note?.title || current?.folderId !== mounted.note?.folderId) return false;
+      if (!current) return false;
+      refreshPanes(arg, current);
+      refreshDocument(current, mounted.controller);
       return true;
     },
     unmount() {
-      const opened = mounted;
+      if (!mounted) return;
+      storePanes();
+      const {controller} = mounted;
       mounted = null;
-      opened?.controller.destroy();
-      if (opened) B.persistLocal();
+      controller?.destroy();
+      if (controller) B.persistLocal();
     }
   };
-  B.on('sync', () => { if (mounted) B.views.notes.refresh(mounted.note.id); });
-  const refresh = () => { if (mounted) B.views.notes.refresh(mounted.note.id); };
+  B.on('sync', () => { if (mounted?.note) refreshDocument(mounted.note, mounted.controller); });
 
   function nameSheet(heading, label, initial, submit, extra = '') {
     B.sheet(`<form id="notes-name-form" class="notes-dialog">
@@ -247,24 +254,17 @@
     });
   }
 
-  B.acts.notesNewFolder = el => nameSheet('Новая папка', 'Название папки', '', name => {
+  B.acts.notesNewFolder = () => nameSheet('Новая папка', 'Название папки', '', name => {
     const folder = library.createFolder(name);
     if (!folder) return false;
-    if (el.dataset.testing) library.setTestFolder(folder.id);
     return folder.id;
   });
-  B.acts.notesSetTestFolder = el => {
-    if (!library.setTestFolder(el.dataset.id)) return;
-    if (B.sheetOpen()) B.closeSheet();
-    go(el.dataset.id);
-  };
   B.acts.notesFolderActions = el => {
     const folder = library.folder(el.dataset.id);
     if (!folder) return;
     const id = esc(folder.id);
     B.sheet(`<div class="notes-dialog"><h2>${esc(folder.name)}</h2><div class="notes-choice-list">
       <button type="button" class="btn" data-act="notesRenameFolder" data-id="${id}">Переименовать</button>
-      ${library.testFolder()?.id === folder.id ? '' : `<button type="button" class="btn" data-act="notesSetTestFolder" data-id="${id}">Выбрать для тестирования</button>`}
       ${library.folderHasEntries(folder.id) ? '' : `<button type="button" class="btn danger ghost" data-act="notesRemoveFolder" data-id="${id}">Удалить пустую папку</button>`}
     </div></div>`);
   };
@@ -278,15 +278,18 @@
     go();
   };
   B.acts.notesNewNote = el => {
-    if (!library.folder(el.dataset.id)) return;
-    const folder = esc(el.dataset.id);
-    B.sheet(`<div class="notes-dialog"><h2>Новая заметка</h2><div class="notes-kind-list">
-      ${Object.entries(kinds).map(([type, value]) => `<button type="button" class="notes-row" data-act="notesNoteKind" data-folder="${folder}" data-type="${type}"><span class="notes-type-icon">${icon(value.icon)}</span><b>${value.name}</b>${icon('right')}</button>`).join('')}
+    const folder = library.folder(el.dataset.id);
+    if (!folder) return;
+    B.sheet(`<div class="notes-dialog"><h2>Создать в папке</h2><div class="notes-rows">
+      ${['text','map'].map(type => `<button type="button" class="notes-row" data-act="notesNoteKind" data-folder="${esc(folder.id)}" data-type="${type}">
+        <span class="notes-type-icon">${icon(kinds[type].icon)}</span><b>${kindLabel(type)}</b>${icon('right')}
+      </button>`).join('')}
     </div></div>`);
   };
   B.acts.notesNoteKind = el => {
-    const {folder, type} = el.dataset;
-    nameSheet(kindLabel(type), 'Название заметки', '', title => library.createNote({title, type, folderId:folder})?.id || false);
+    const {folder:folderId, type} = el.dataset;
+    if (!['text','map'].includes(type) || !library.folder(folderId)) return;
+    nameSheet(kindLabel(type), 'Название', '', title => library.createNote({title, type, folderId})?.id || false);
   };
   B.acts.notesActions = el => {
     const note = library.note(el.dataset.id);
@@ -316,47 +319,6 @@
     if (!note || !await B.confirm(`Удалить заметку «${esc(note.title)}»?`, 'Удалить', true)) return;
     if (!library.removeNote(note.id)) return;
     B.closeSheet();
-    go(note.folderId);
+    go(note.folderId || 'unfiled');
   };
-  B.acts.notesAddDump = el => {
-    const id = el.dataset.id;
-    richSheet('Новое дело', {text:''}, value => {
-      if (!value.text.trim()) { B.toast('Опиши дело'); return false; }
-      if (library.addDumpItem(id, value)) { refresh(); return true; }
-      return false;
-    });
-  };
-  B.acts.notesEditDump = el => {
-    const {id, item} = el.dataset;
-    const base = library.dumpItem(id, item);
-    if (!base) return;
-    const edit = {base};
-    richSheet('Редактировать дело', base, value => {
-      if (!value.text.trim()) { B.toast('Опиши дело'); return false; }
-      library.writeDumpItem(id, item, edit, value);
-      refresh();
-    });
-  };
-  B.acts.notesRemoveDump = el => {
-    if (library.removeDumpItem(el.dataset.id, el.dataset.item)) refresh();
-  };
-  B.acts.notesScheduleDump = el => {
-    const {id, item} = el.dataset;
-    if (!library.dumpItem(id, item)) return;
-    B.sheet(`<form id="notes-schedule-form" class="notes-dialog"><h2>Когда займёшься?</h2>
-      <div class="notes-schedule-fields"><label class="field">Дата<input name="date" type="date" value="${B.today()}" required></label>
-      <label class="field">Время, если нужно<input name="time" type="time"></label></div>
-      <div class="notes-actions"><button type="button" class="btn" data-act="closeSheet">Отмена</button><button type="submit" class="btn primary">Запланировать</button></div>
-    </form>`);
-    B.$('#notes-schedule-form').addEventListener('submit', event => {
-      event.preventDefault();
-      const {date, time} = event.currentTarget.elements;
-      const task = library.scheduleDumpItem(id, item, date.value, time.value);
-      if (!task) { B.toast('Проверь дату или открой список заново'); return; }
-      B.closeSheet();
-      refresh();
-      B.toast('Дело в календаре на ' + esc(B.fmtW(task.due)));
-    });
-  };
-  B.acts.testNotes = () => go(library.testFolder()?.id || 'testing');
 })();

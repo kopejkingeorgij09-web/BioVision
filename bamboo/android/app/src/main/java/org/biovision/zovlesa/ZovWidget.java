@@ -26,25 +26,25 @@ public class ZovWidget extends AppWidgetProvider {
     private static SharedPreferences prefs(Context c) {return c.getSharedPreferences("widgets",Context.MODE_PRIVATE);}
     static void replace(Context c, JSONArray input) {
         JSONArray clean = new JSONArray();
+        var retired = ReminderScheduler.retiredTargets(c);
         for(int i=0;i<Math.min(300,input.length());i++) {
             JSONObject x=input.optJSONObject(i);
-            if(x==null||!ReminderScheduler.validTarget(x.optString("kind"),x.optString("id"),x.optString("date")))continue;
+            if(x==null||!ReminderScheduler.validTarget(x.optString("kind"),x.optString("id"),x.optString("date"))
+                ||ReminderScheduler.retiredTarget(x.optString("kind"),x.optString("id"),retired))continue;
             if(!x.optString("time").matches("(?:(?:[01][0-9]|2[0-3]):[0-5][0-9])?"))continue;
             try {LocalDate.parse(x.getString("date"));} catch(Exception e){continue;}
             clean.put(x);
         }
         prefs(c).edit().putString("items",clean.toString()).putLong("updated",System.currentTimeMillis()).commit();
     }
-    static void clear(Context c) {prefs(c).edit().clear().commit();refresh(c);MonthWidget.refresh(c);ForestWidget.refresh(c);}
-    static void pin(Context c, boolean agenda) {
+    static void clear(Context c) {prefs(c).edit().clear().commit();refresh(c);MonthWidget.refresh(c);}
+    static void pin(Context c, Class<?> type) {
         AppWidgetManager m=AppWidgetManager.getInstance(c);
-        if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(c,agenda?AgendaWidget.class:TodayWidget.class),null,null);
+        if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(c,type),null,null);
         else android.widget.Toast.makeText(c,"Добавь виджет через меню рабочего стола Android",android.widget.Toast.LENGTH_LONG).show();
     }
     static void refresh(Context c) {
         AppWidgetManager m=AppWidgetManager.getInstance(c);
-        StudyWidget.refresh(c);
-        FocusWidget.refresh(c);
         for(Class<?> type:new Class<?>[]{TodayWidget.class,AgendaWidget.class})
             for(int id:m.getAppWidgetIds(new ComponentName(c,type)))render(c,m,id,type==AgendaWidget.class);
     }
@@ -108,12 +108,16 @@ public class ZovWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.widget_header,open(c,"page",agenda?"calendar":"today",""));
         v.setOnClickPendingIntent(R.id.widget_open,open(c,"page",agenda?"calendar":"today",""));
         ArrayList<JSONObject> rows=new ArrayList<>();
+        var retired = ReminderScheduler.retiredTargets(c);
         try {
             JSONArray all=new JSONArray(prefs(c).getString("items","[]"));
             for(int i=0;i<all.length();i++) {
                 JSONObject x=all.getJSONObject(i);String date=x.optString("date");
+                String kind=x.optString("kind");
+                if (!kind.equals("task") && !kind.equals("event")) continue;
+                if (ReminderScheduler.retiredTarget(kind,x.optString("id"),retired)) continue;
                 if(agenda) {if(date.compareTo(today)<0||date.compareTo(until)>0)continue;}
-                else if(date.compareTo(today)>0||(!date.equals(today)&&!x.optString("kind").equals("task")&&!x.optString("kind").equals("shad")))continue;
+                else if(date.compareTo(today)>0||(!date.equals(today)&&!kind.equals("task")))continue;
                 if(ended(x,clock))continue;
                 rows.add(x);
             }

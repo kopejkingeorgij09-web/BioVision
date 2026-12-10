@@ -42,8 +42,12 @@ public final class MonthWidget extends AppWidgetProvider {
     }
 
     static JSONObject snapshot(Context context) {
-        try{return new JSONObject(context.getSharedPreferences("widgets",0).getString("month","{}"));}
-        catch(JSONException ignored){return new JSONObject();}
+        try {
+            JSONObject data = new JSONObject(context.getSharedPreferences("widgets",0).getString("month","{}"));
+            // Earlier snapshots can still contain retired imported events.
+            if (data.optInt("version") == 3) return data;
+        } catch (JSONException ignored) { }
+        return new JSONObject();
     }
     static RemoteViews build(Context c,LocalDate today,JSONObject data,int width,int height){
         return build(c,today,data,width,height,new WidgetPalette());

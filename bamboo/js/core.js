@@ -390,7 +390,7 @@ B.exportAll = () => ({
   ...(confirmedLegacy().length?{}:{legacyShadPending:localLegacy})
 });
 B.importAll = obj => {
-  if (!obj || obj.app !== 'bamboo' || !obj.docs || typeof obj.docs !== 'object' || Array.isArray(obj.docs)) throw new Error('Это не резервная копия «Зова леса»');
+  if (!obj || obj.app !== 'bamboo' || !obj.docs || typeof obj.docs !== 'object' || Array.isArray(obj.docs)) throw new Error('Это не резервная копия приложения «не хуйня»');
   if(!confirmedLegacy().length){
     const imported=obj.legacyShadPending;
     if(Number.isFinite(imported?.at) && imported.entries)localLegacy=imported;

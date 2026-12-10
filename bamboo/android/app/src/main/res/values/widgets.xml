@@ -1,5 +1,5 @@
 <resources>
-    <color name="launcher_forest">#091613</color>
+    <color name="launcher_background">#F6F4F1</color>
     <dimen name="widget_radius">26dp</dimen>
     <color name="widget_bg">#FBF8EF</color>
     <color name="widget_ink">#20392F</color>
@@ -24,5 +24,6 @@
         <item name="android:layout_marginTop">8dp</item><item name="android:background">@drawable/widget_card_active</item>
         <item name="android:padding">7dp</item><item name="android:textColor">@color/widget_inverse_ink</item>
     </style>
-    <string name="widget_open_app">Открыть Зов леса</string>
+    <string name="widget_open_app">Открыть «не хуйня»</string>
+    <string name="widget_load_app">Открой «не хуйня»,\nчтобы загрузить календарь и дела</string>
 </resources>

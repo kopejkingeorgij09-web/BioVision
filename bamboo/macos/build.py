@@ -1,10 +1,11 @@
 from pathlib import Path
-import subprocess, shutil, plistlib
+import os, subprocess, shutil, plistlib
 repo=Path(__file__).resolve().parents[2]
 from tempfile import TemporaryDirectory
 import argparse
 parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path,default=Path.home()/'Downloads');args=parser.parse_args()
-out=args.output/'Зов леса.app'
+app_name='не хуйня'
+out=args.output/(app_name+'.app')
 exe=out/'Contents/MacOS';resources=out/'Contents/Resources/Web'
 exe.mkdir(parents=True,exist_ok=True);resources.mkdir(parents=True,exist_ok=True)
 for old in [out/'Contents/PlugIns/Focus.appex', resources/'bamboo'/'focus', resources/'bamboo'/'js', resources/'shad']:
@@ -22,7 +23,7 @@ for name in ['bamboo','bioviz/x']:
   html=html.replace('</body>','<script src="app-updates.js"></script></body>');(dst/'index.html').write_text(html)
   shutil.copy2(repo/'bamboo/android/web/app-updates.js',dst/'app-updates.js')
  else:shutil.copy2(repo/name/'cloud.js',dst/'cloud.js')
-info={'CFBundleIdentifier':'org.biovision.zovlesa.mac','CFBundleName':'Зов леса','CFBundleDisplayName':'Зов леса','CFBundleExecutable':'ZovLesa','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.1.37','CFBundleVersion':'43','CFBundleIconFile':'AppIcon.icns','LSMinimumSystemVersion':'12.0','NSHighResolutionCapable':True,'NSAppTransportSecurity':{'NSAllowsLocalNetworking':True}}
+info={'CFBundleIdentifier':'org.biovision.zovlesa.mac','CFBundleName':app_name,'CFBundleDisplayName':app_name,'CFBundleExecutable':'ZovLesa','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.1.38','CFBundleVersion':'44','CFBundleIconFile':'AppIcon.icns','LSMinimumSystemVersion':'12.0','NSHighResolutionCapable':True,'NSAppTransportSecurity':{'NSAllowsLocalNetworking':True}}
 shutil.copy2(repo/'bamboo/macos/AppIcon.icns',resources.parent/'AppIcon.icns')
 (out/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 scratch_dir=TemporaryDirectory()
@@ -32,5 +33,12 @@ for arch in ['arm64','x86_64']:
 subprocess.run(['lipo','-create',scratch/'ZovLesa-arm64',scratch/'ZovLesa-x86_64','-output',str(exe/'ZovLesa')],check=True)
 subprocess.run(['codesign','--force','--sign','-',str(out)],check=True)
 subprocess.run(['codesign','--verify','--deep','--strict',str(out)],check=True)
-subprocess.run(['ditto','-c','-k','--sequesterRsrc','--keepParent',str(out),str(args.output/f"Zov-Lesa-macOS-{info['CFBundleShortVersionString']}.zip")],check=True)
+# Updaters through 1.1.37 look for this exact path in the archive.
+update_bundle=scratch/'Зов леса.app'
+subprocess.run(['ditto',str(out),str(update_bundle)],check=True)
+subprocess.run(['ditto','-c','-k','--sequesterRsrc','--keepParent',str(update_bundle),str(args.output/f"Zov-Lesa-macOS-{info['CFBundleShortVersionString']}.zip")],check=True)
+# The existing CI job launches the app through the legacy output path.
+if os.environ.get('GITHUB_ACTIONS') == 'true':
+ legacy_path=args.output/update_bundle.name
+ subprocess.run(['ditto',str(update_bundle),str(legacy_path)],check=True)
 print(out)

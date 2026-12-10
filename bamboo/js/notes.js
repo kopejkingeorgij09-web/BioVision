@@ -4,8 +4,7 @@
   const {esc, icon, notesLibrary: library} = B;
   const kinds = {
     text:{name:'Текстовая заметка', icon:'note'},
-    map:{name:'Доска', icon:'board'},
-    unload:{name:'Разгрузить префронтальную кору', icon:'steps'}
+    map:{name:'Доска', icon:'board'}
   };
   let mounted;
   const listScroll = new Map();
@@ -110,8 +109,6 @@
         <button type="button" class="icon-btn" aria-label="Действия заметки" data-act="notesActions" data-id="${esc(note.id)}">${icon('dots')}</button>
         <small aria-live="polite" class="notes-document-status">${esc(B.sync.text)}</small>
       </header>
-      ${note.type === 'unload' ? `<div class="notes-unload-intro"><p>Выпиши дела, которые держишь в голове. Затем назначь каждому дату или удали его.</p>
-        <button type="button" class="btn primary" data-act="notesAddDump" data-id="${esc(note.id)}">${icon('plus')} Добавить пункт</button></div>` : ''}
       <div id="notes-document-body" class="notes-document-body" aria-labelledby="notes-document-title"></div>
     </article>`;
   }
@@ -195,27 +192,6 @@
     return {refresh() { map.refresh(library.readMap(note.id)); }, destroy:map.destroy};
   }
 
-  function dumpController(root, note) {
-    let lastItems;
-    function refresh() {
-      const items = library.dumpItems(note.id);
-      const state = JSON.stringify(items);
-      if (state === lastItems) return;
-      lastItems = state;
-      root.innerHTML = items.length ? items.map(item => `<article class="notes-dump-item card" data-item="${esc(item.id)}">
-        <div class="notes-dump-text"></div>
-        <div class="notes-dump-actions">
-          <button type="button" class="btn primary" data-act="notesScheduleDump" data-id="${esc(note.id)}" data-item="${esc(item.id)}">${icon('cal')} Запланировать</button>
-          <button type="button" class="icon-btn" data-act="notesEditDump" data-id="${esc(note.id)}" data-item="${esc(item.id)}" aria-label="Редактировать пункт">${icon('pen')}</button>
-          <button type="button" class="icon-btn" data-act="notesRemoveDump" data-id="${esc(note.id)}" data-item="${esc(item.id)}" aria-label="Удалить пункт">${icon('trash')}</button>
-        </div>
-      </article>`).join('') : '<p class="empty notes-empty">Пока нет пунктов для разбора.</p>';
-      root.querySelectorAll('.notes-dump-text').forEach((el, index) => B.noteEditor.render(el, items[index]));
-    }
-    refresh();
-    return {refresh, destroy() {}};
-  }
-
   function refreshDocument(note, controller) {
     if (!controller) return;
     controller.refresh();
@@ -227,7 +203,7 @@
     render(arg) { return libraryPage(arg, library.note(arg)); },
     mount(arg) {
       const note = library.note(arg), root = B.$('#notes-document-body');
-      const controller = note && root ? ({text:textController, map:mapController, unload:dumpController})[note.type](root, note) : null;
+      const controller = note && root ? ({text:textController, map:mapController})[note.type](root, note) : null;
       mounted = {arg, key:folderKey(arg, note), note, controller};
       restorePanes(mounted.key);
     },
@@ -249,8 +225,7 @@
       if (controller) B.persistLocal();
     }
   };
-  const refresh = () => { if (mounted?.note) refreshDocument(mounted.note, mounted.controller); };
-  B.on('sync', refresh);
+  B.on('sync', () => { if (mounted?.note) refreshDocument(mounted.note, mounted.controller); });
 
   function nameSheet(heading, label, initial, submit, extra = '') {
     B.sheet(`<form id="notes-name-form" class="notes-dialog">
@@ -340,45 +315,5 @@
     if (!library.removeNote(note.id)) return;
     B.closeSheet();
     go(note.folderId || 'unfiled');
-  };
-  B.acts.notesAddDump = el => {
-    const id = el.dataset.id;
-    richSheet('Новое дело', {text:''}, value => {
-      if (!value.text.trim()) { B.toast('Опиши дело'); return false; }
-      if (library.addDumpItem(id, value)) { refresh(); return true; }
-      return false;
-    });
-  };
-  B.acts.notesEditDump = el => {
-    const {id, item} = el.dataset;
-    const base = library.dumpItem(id, item);
-    if (!base) return;
-    const edit = {base};
-    richSheet('Редактировать дело', base, value => {
-      if (!value.text.trim()) { B.toast('Опиши дело'); return false; }
-      library.writeDumpItem(id, item, edit, value);
-      refresh();
-    });
-  };
-  B.acts.notesRemoveDump = el => {
-    if (library.removeDumpItem(el.dataset.id, el.dataset.item)) refresh();
-  };
-  B.acts.notesScheduleDump = el => {
-    const {id, item} = el.dataset;
-    if (!library.dumpItem(id, item)) return;
-    B.sheet(`<form id="notes-schedule-form" class="notes-dialog"><h2>Когда займёшься?</h2>
-      <div class="notes-schedule-fields"><label class="field">Дата<input name="date" type="date" value="${B.today()}" required></label>
-      <label class="field">Время, если нужно<input name="time" type="time"></label></div>
-      <div class="notes-actions"><button type="button" class="btn" data-act="closeSheet">Отмена</button><button type="submit" class="btn primary">Запланировать</button></div>
-    </form>`);
-    B.$('#notes-schedule-form').addEventListener('submit', event => {
-      event.preventDefault();
-      const {date, time} = event.currentTarget.elements;
-      const task = library.scheduleDumpItem(id, item, date.value, time.value);
-      if (!task) { B.toast('Проверь дату или открой список заново'); return; }
-      B.closeSheet();
-      refresh();
-      B.toast('Дело в календаре на ' + esc(B.fmtW(task.due)));
-    });
   };
 })();

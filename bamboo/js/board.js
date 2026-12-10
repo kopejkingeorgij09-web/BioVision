@@ -25,8 +25,8 @@ function cardView(card){
   const steps = card.steps || [];
   return `<article class="bd-card" data-board-card="${id}">
     <div class="bd-card-head">
-      ${card.source==='phagi'?'':`<button type="button" class="bd-check" role="checkbox" aria-checked="${card.lane==='done'}"
-        aria-label="${card.lane==='done'?'Снять отметку':'Завершить'} · ${title}" data-act="boardCheck" data-id="${id}">${icon('check')}</button>`}
+      <button type="button" class="bd-check" role="checkbox" aria-checked="${card.lane==='done'}"
+        aria-label="${card.lane==='done'?'Снять отметку':'Завершить'} · ${title}" data-act="boardCheck" data-id="${id}">${icon('check')}</button>
       <button type="button" class="bd-card-title" data-act="boardEdit" data-id="${id}">${title}</button>
       <button type="button" class="icon-btn bd-handle" data-act="boardMoveMenu" data-id="${id}"
         aria-label="Переместить · ${title}" title="Переместить">${icon('grip')}</button>
@@ -122,7 +122,6 @@ B.acts.boardAdd = el=>{
 };
 B.acts.boardEdit = el => {
   const c=get(el.dataset.id); if (!c) return;
-  if(c.source==='phagi')return window.open(B.phagiTask(c.ref),'_blank','noopener');
   if(c.source==='task') return B.openTask(c.ref);
   if(c.source==='event') return B.acts.acOpen({dataset:{k:'event',id:c.ref,on:c.on,start:c.start,end:c.end}});
 

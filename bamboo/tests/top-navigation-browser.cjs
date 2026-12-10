@@ -35,6 +35,7 @@ async function run(){
   const browser = await chromium.launch(process.env.BROWSER_PATH ? {executablePath:process.env.BROWSER_PATH} : {});
   try {
     await checkDateRollover(browser,base);
+    console.log('PASS: local midnight updates the date tab without moving focus');
     for (const width of [1400,390]) {
       const mobile = width===390;
       const context = await browser.newContext({viewport:{width,height:mobile?844:920},hasTouch:mobile,serviceWorkers:'block'});

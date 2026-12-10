@@ -16,8 +16,8 @@
 .notes-folder-content{padding:10px;background:var(--notes-surface);border:1px solid var(--rule);border-radius:16px}
 .notes-folder-header{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;margin:0 2px 6px}
 .notes-folder-header h2{margin:0;flex:1;min-width:85px;font:650 clamp(17px,2vw,21px)/1.2 var(--f-display);overflow-wrap:anywhere}
-.notes-actions,.notes-dump-actions,.notes-choice-list{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.notes-actions>.btn,.notes-choice-list>.btn,.notes-dump-actions>.btn,.notes-page .icon-btn{min-height:44px}
+.notes-actions,.notes-choice-list{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.notes-actions>.btn,.notes-choice-list>.btn,.notes-page .icon-btn{min-height:44px}
 .notes-page .icon-btn{min-width:44px}
 .notes-rows{display:grid;gap:4px}
 .notes-row{min-width:0;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
@@ -54,17 +54,18 @@
 .notes-type-text .note-editor-input:focus{outline:none;box-shadow:inset 2px 0 var(--rule-2)}
 .notes-type-text .note-editor-input:focus-visible{box-shadow:inset 2px 0 var(--accent)}
 .notes-reload{margin:0 0 8px}
-.notes-unload-intro{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;color:var(--ink-2)}
-.notes-unload-intro p{max-width:52ch;margin:0}
-.notes-type-unload .notes-document-body{display:grid;gap:10px}
-.notes-dump-item{display:grid;gap:12px;min-width:0;margin:0;padding:14px}
-.notes-dump-actions{justify-content:flex-end}
+
+
+
+
+
 .notes-dialog,.notes-edit-sheet{display:grid;gap:13px;min-width:0}
 .notes-dialog>h2,.notes-edit-sheet>h2{padding-inline-end:38px;margin:0;overflow-wrap:anywhere}
 .notes-dialog>.notes-actions,.notes-edit-sheet>.notes-actions{justify-content:flex-end}
 .notes-choice-list+.notes-rows{margin-top:15px}
-.notes-schedule-fields{display:flex;flex-wrap:wrap;gap:10px}
-.notes-schedule-fields input,.notes-dialog input{min-height:44px}
+.notes-dialog input{min-height:44px}
+
+
 .note-editor-toolbar{position:relative;align-items:center;gap:5px}
 .note-editor-toolbar .btn{min-width:36px;padding:5px 9px}
 .note-color{display:inline-flex;align-items:center;gap:4px;min-height:44px;background:var(--sheet);border:1px solid var(--rule-2);border-radius:9px;padding-inline:8px;color:var(--ink)}
@@ -139,5 +140,5 @@
   .notes-page>header{align-items:center}
   .notes-type-text .note-editor-input{min-height:44dvh}
   .note-editor-toolbar .btn{min-width:42px}
-  .notes-dump-actions{justify-content:flex-start}
+
 }

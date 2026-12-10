@@ -49,7 +49,8 @@ function note(id){
   const movedTo = B.get(LOCATION + id)?.folderId;
   const original = idOk(raw.parentId) ? raw.parentId : null;
   const parentId = movedTo === null || idOk(movedTo) ? movedTo : original;
-  return {id, type:raw.type, title, created:stamp(raw.created), parentId, folderId:folder(parentId)?.id || null};
+  const type = raw.type === 'unload' ? 'text' : raw.type;
+  return {id, type, title, created:stamp(raw.created), parentId, folderId:folder(parentId)?.id || null};
 }
 function notes(folderId){
   return readAll(NOTE, note).filter(entry => folderId === undefined || entry.folderId === folderId)
@@ -173,7 +174,13 @@ function writeContent(prefix, id, edit, value){
   B.put(stem + edit.id, next, true);
   return revisionKey(next);
 }
-const readText = id => note(id)?.type === 'text' ? readContent(TEXT, id) : null;
+// Older brain dumps keep their original records and note ID. Existing text revisions
+// take precedence, including an explicit empty edit, so the archived source is never reapplied.
+function textState(id, entries = revisions(TEXT,id)) {
+  const initial = !entries.length && record(NOTE,id)?.type === 'unload' ? archivedDumpText(id) : {text:''};
+  return readContent(TEXT,id,initial,entries);
+}
+const readText = id => note(id)?.type === 'text' ? textState(id) : null;
 const writeText = (id, edit, value) => note(id)?.type === 'text' ? writeContent(TEXT, id, edit, value) : null;
 
 function textPreviews(ids) {
@@ -184,7 +191,7 @@ function textPreviews(ids) {
     if (!parts || !validRevision(entry)) continue;
     if (B.get(contentPrefix(TEXT, entry.owner) + entry.id) === entry) parts.push(entry);
   }
-  return new Map(Array.from(sources, ([id, entries]) => [id, readContent(TEXT, id, {text:''}, entries).text]));
+  return new Map(Array.from(sources, ([id, entries]) => [id, textState(id,entries).text]));
 }
 
 function mapNode(value){
@@ -252,23 +259,30 @@ function saveElement(prefix, noteId, entry, read){
 }
 
 const taskForDump = itemId => 'dump-' + itemId;
+const isLegacyDump = id => record(NOTE,id)?.type === 'unload' && !!note(id);
 function getDump(noteId, itemId){
-  if (note(noteId)?.type !== 'unload') return null;
+  if (!isLegacyDump(noteId)) return null;
   const item = record(DUMP_ITEM, itemId);
   return item?.noteId === noteId && rich(item) ? item : null;
 }
-function dumpItem(noteId,itemId){
+function dumpItem(noteId,itemId,includeScheduled=false){
   const item = getDump(noteId, itemId);
-  if (!item || B.task(taskForDump(itemId))) return null;
+  if (!item || (!includeScheduled && B.task(taskForDump(itemId)))) return null;
   return {id:itemId, created:stamp(item.created), ...readContent(DUMP_TEXT, itemId, rich(item))};
 }
-function dumpItems(noteId){
-  return readAll(DUMP_ITEM, itemId => dumpItem(noteId, itemId))
+function dumpItems(noteId,includeScheduled=false){
+  return readAll(DUMP_ITEM, itemId => dumpItem(noteId, itemId, includeScheduled))
     .sort((a,b) => b.created - a.created || a.id.localeCompare(b.id));
+}
+function archivedDumpText(noteId) {
+  const parts = dumpItems(noteId,true).flatMap(item=>item.parts || [{text:item.text,html:item.html}]);
+  const text = parts.map(part=>part.text).join('\n\n');
+  if (parts.length === 1 && parts[0].html) return {text,html:parts[0].html};
+  return parts.some(part=>part.html) ? {text,parts} : {text};
 }
 function addDumpItem(noteId, value){
   const body = rich(value);
-  if (note(noteId)?.type !== 'unload' || !body?.text.trim()) return null;
+  if (!isLegacyDump(noteId) || !body?.text.trim()) return null;
   const id = uid();
   B.put(DUMP_ITEM + id, {id, noteId, created:Date.now(), ...body});
   return dumpItem(noteId, id);

@@ -22,7 +22,7 @@ for name in ['bamboo','bioviz/x']:
   html=html.replace('</body>','<script src="app-updates.js"></script></body>');(dst/'index.html').write_text(html)
   shutil.copy2(repo/'bamboo/android/web/app-updates.js',dst/'app-updates.js')
  else:shutil.copy2(repo/name/'cloud.js',dst/'cloud.js')
-info={'CFBundleIdentifier':'org.biovision.zovlesa.mac','CFBundleName':'Зов леса','CFBundleDisplayName':'Зов леса','CFBundleExecutable':'ZovLesa','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.1.35','CFBundleVersion':'41','CFBundleIconFile':'AppIcon.icns','LSMinimumSystemVersion':'12.0','NSHighResolutionCapable':True,'NSAppTransportSecurity':{'NSAllowsLocalNetworking':True}}
+info={'CFBundleIdentifier':'org.biovision.zovlesa.mac','CFBundleName':'Зов леса','CFBundleDisplayName':'Зов леса','CFBundleExecutable':'ZovLesa','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.1.36','CFBundleVersion':'42','CFBundleIconFile':'AppIcon.icns','LSMinimumSystemVersion':'12.0','NSHighResolutionCapable':True,'NSAppTransportSecurity':{'NSAllowsLocalNetworking':True}}
 shutil.copy2(repo/'bamboo/macos/AppIcon.icns',resources.parent/'AppIcon.icns')
 (out/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 scratch_dir=TemporaryDirectory()

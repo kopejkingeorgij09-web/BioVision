@@ -217,3 +217,30 @@ test('discarding a brain dump item removes its contents without affecting other 
   assert.equal(A.dumpItems(note.id)[0].id, keeper.id);
   assert.doesNotMatch(JSON.stringify(a.exportAll()), /Первая запись|Новый текст/);
 });
+
+test('a saved brain dump opens as the same rich-text note without changing scheduled tasks or rewriting backups', () => {
+  const B = client(), L = B.notesLibrary, folder = L.createFolder('Исследование');
+  const note = L.createNote({type:'unload',title:'Перед семинаром',folderId:folder.id});
+  const first = L.addDumpItem(note.id,{text:'Сверить данные',html:'<p><strong>Сверить данные</strong></p>'});
+  const second = L.addDumpItem(note.id,'Записать вопросы');
+  const task = L.scheduleDumpItem(note.id,first.id,B.today(),'13:00');
+  const saved = copy(B.exportAll());
+  const before = copy(L.readText(note.id));
+  assert.equal(L.note(note.id).type,'text');
+  assert.equal(L.note(note.id).title,'Перед семинаром');
+  assert.equal(L.note(note.id).folderId,folder.id);
+  assert.equal(before.text.includes('Сверить данные'),true);
+  assert.equal(before.text.includes('Записать вопросы'),true);
+  assert.ok(before.parts.some(part=>part.html?.includes('<strong>')));
+  assert.equal(L.textPreviews([note.id]).get(note.id),before.text);
+  assert.deepEqual(copy(B.exportAll()),saved);
+  L.writeText(note.id,{base:before},{text:'Обе проверки отмечены'});
+  B.importAll(saved);
+  const reopened = client();
+  reopened.importAll(copy(B.exportAll()));
+  assert.equal(reopened.notesLibrary.readText(note.id).text,'Обе проверки отмечены');
+  assert.equal(reopened.notesLibrary.notes(folder.id).length,1);
+  assert.equal(reopened.get('libdumpitem_'+first.id).text,'Сверить данные');
+  assert.equal(reopened.get('libdumpitem_'+second.id).text,'Записать вопросы');
+  assert.deepEqual(copy(reopened.task(task.id)),copy(B.task(task.id)));
+});

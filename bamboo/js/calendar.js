@@ -149,11 +149,6 @@ function itemsBetween(from,to,{includeHidden=false}={}){
       if (d>=from) items.push(taskItem(t,d,true));
     }
   });
-  if (shown('@phagi')) for (let d=from; d<=to; d=add(d,1)){
-    for (const it of B.phxOn(d)){
-      items.push({kind:'phagi',id:it.id,title:it.t,start:d,end:add(d,1),on:d,proj:'@phagi',done:it.done});
-    }
-  }
   return items.sort((a,b)=>a.start.localeCompare(b.start)||String(a.title).localeCompare(String(b.title),'ru'));
 }
 function eachDay(items,from,to){
@@ -168,8 +163,7 @@ function eachDay(items,from,to){
   }
   return index;
 }
-const color = proj => proj === '@phagi' ? 'violet' : B.proj(proj)?.color || 'ink';
-const phagiHref = id => B.phagiTask ? B.phagiTask(id,date) : B.PHAGI;
+const color = proj => B.proj(proj)?.color || 'ink';
 function calendarCheck(e, compact=false){
   const action=e.kind==='task' ? 'toggleTask' : 'acToggleTask';
   return `<button type="button" class="ac-check habit-mark${compact?'':' ac-chip-check'}" data-act="${action}" data-id="${esc(e.id)}" data-on="${esc(e.on)}"
@@ -209,8 +203,7 @@ function chip(e,style='',segment=null,monthDay=''){
   const contents = `${monthDay?`<small class="ac-month-time">${when}</small>`: ''}<span class="ac-title">${title}${e.repeat ? '<span aria-label="Повторяется"> ↻</span>' : ''}</span>${timed ? `<small>${interval}${e.location ? ' · '+esc(e.location) : ''}</small>` : ''}`;
   return `<div class="ac-item c-${esc(color(e.proj))}${timed?' timed':''}${e.done?' done':''}${e.ghost?' ghost':''}" ${attrs} ${style? `style="${style}"` : ''}>
     ${e.calendarTask || task ? calendarCheck(e) : ''}
-    ${e.kind==='phagi' ? `<a class="ac-open" href="${esc(phagiHref(e.id))}" title="${tooltip}">${contents}</a>` :
-      `<button class="ac-open" data-act="acOpen" ${attrs} title="${tooltip}">${contents}</button>`}
+    <button class="ac-open" data-act="acOpen" ${attrs} title="${tooltip}">${contents}</button>
     ${timed && movable && segment.last ? '<span class="ac-resize end" data-resize="end" aria-hidden="true"></span>' : ''}
     ${timed && movable && segment.first ? '<span class="ac-resize start" data-resize="start" aria-hidden="true"></span>' : ''}
     ${movable && (!timed || segment.first) ? '<span class="ac-grab" title="Перенести запись" aria-hidden="true">⠿</span>' : ''}
@@ -232,7 +225,7 @@ function monthGrid(d,counts,mini=false){
     }).join('')}</div></div>`;
 }
 function sidebar(counts){
-  const filters = [...projects(),{id:'@tasks',name:'Задачи'},{id:'@phagi',name:'Фаги'}];
+  const filters = [...projects(),{id:'@tasks',name:'Задачи'}];
   return `<aside class="ac-side" aria-label="Список календарей">
     <div class="ac-mini-title"><b>${monthTitle(date)}</b>
       <button class="icon-btn" data-act="acMiniMove" data-n="-1" aria-label="Предыдущий месяц">${icon('left')}</button>

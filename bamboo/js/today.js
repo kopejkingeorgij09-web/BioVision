@@ -125,8 +125,7 @@ function mainTaskRow(date){
   const check = action ? `<button class="today-main-check" type="button" data-act="${action}" data-id="${esc(item.id)}" data-on="${esc(item.on)}"
     aria-label="${done?'Снять отметку':'Выполнить'} · ${title}" aria-pressed="${done}">${done?icon('check'):''}</button>`
     : `<span class="today-main-check" aria-hidden="true">${done?icon('check'):''}</span>`;
-  const link = item.kind==='phagi' ? `<a class="today-main-title" href="${esc(B.phagiTask(item.id,date))}">${title}</a>`
-    : `<button class="today-main-title" type="button" ${agendaAttrs(item)}>${title}</button>`;
+  const link = `<button class="today-main-title" type="button" ${agendaAttrs(item)}>${title}</button>`;
   return `<div class="today-main" role="group" aria-label="Главное дело${!action && done ? ' выполнено' : ''}" data-done="${done}">${check}${link}</div>`;
 }
 B.acts.todayMainPick = el => {
@@ -153,7 +152,7 @@ function dayEntries(date){
 function agendaRow(date,day,e,next,selectable){
   const timed = e.start.includes('T'), featured = next === e;
   const task = e.kind === 'task' ? B.task(e.id) : null;
-  const link = e.kind === 'phagi' ? B.phagiTask(e.id,date) : e.link;
+  const link = e.link;
   const detail = task ? [B.proj(task.proj)?.name,(day.when || {})[e.id]].filter(Boolean).join(' · ') : e.location;
   const title = e.title || 'Без названия', tag = link ? 'a' : 'button';
   const body = `<${tag} class="agenda-line" ${link ? `href="${esc(link)}"` : `type="button" ${agendaAttrs(e)}`}>
@@ -571,10 +570,18 @@ function refreshTodayHeading(date=B.today()){
   B.$('[data-main-task-streak]').textContent=mainTaskStreakText(date);
   return true;
 }
+let waitingForNewDay=false;
+function finishDayRefresh(){
+  if(!waitingForNewDay || B.sheetOpen?.() || !B.$?.('#dlgScrim')?.hidden)return;
+  if(document.activeElement?.matches?.('input,textarea,select,[contenteditable=true]'))return;
+  waitingForNewDay=false;
+  if(B.$?.('[data-today-date]'))B.render();
+}
 B.on('day-change',date=>{
-  if(!refreshTodayHeading(date) || B.sheetOpen?.() || !B.$('#dlgScrim')?.hidden)return;
-  if(!document.activeElement?.matches?.('input,textarea,select,[contenteditable=true]'))B.render();
+  waitingForNewDay=refreshTodayHeading(date);
+  finishDayRefresh();
 });
+document.addEventListener('focusout',()=>{if(waitingForNewDay)setTimeout(finishDayRefresh,0);});
 function refreshTodayPlanning(){
   if(!document.hidden && B.$?.('#today-schedule:not([hidden])') && !B.sheetOpen() && document.activeElement===document.body)B.render();
 }

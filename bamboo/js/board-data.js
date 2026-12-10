@@ -24,7 +24,7 @@ function event(e,meta=B.get('boardlane_'+eventId(e,e.on)),day=e.on){
     notes:e.notes,context:label,
     lane:C.done(e)?'done':(meta?.lane==='active' || (owner && !e.repeat && owner.boardLane==='active'))?'active':'plan',steps:(owner?.subs || e.taskDetails?.subs || []).map(s=>({id:s.id,title:s.t,done:!!s.done}))};
 }
-const sourceOrder={event:0,task:1,phagi:2};
+const sourceOrder={event:0,task:1};
 function bySchedule(a,b){
   const time=a.time.localeCompare(b.time);
   if(time)return time;
@@ -39,15 +39,7 @@ function all(date=B.today()){
   const slots=B.calendarView.plannerEventDays(date,date,()=>true).get(date) || [];
   const cards=slots.filter(liveEvent).map(e=>event(e,undefined,date));
   cards.push(...B.tasksOnDay(date).map(task));
-  for(const x of B.phxOn(date)){
-    if(B.phagiPlanDate(B.phx.dl[x.id])!==B.phx.dl[x.id].due)cards.push(phagi(x));
-  }
   return cards.sort(bySchedule);
-}
-function phagi(x,meta=B.get('boardlane_phagi:'+x.id)){
-  const id='phagi:'+x.id;
-  return {id,ref:x.id,source:'phagi',lane:x.done?'done':meta?.lane==='active'?'active':'plan',title:x.t||x.title,
-    on:B.phagiPlanDate(B.phx.dl[x.id] || x), time:'', context:'Срок в Фагах'};
 }
 let indexedEvents, detached, splitSeries, legacyCardIds;
 function indexBoardLinks(){
@@ -84,9 +76,6 @@ function boardOccurrence(e,id,day){
   return C.occurrences(e,on,on).find(occ=>occ.on===on);
 }
 function get(id,meta=B.get('boardlane_'+id)){
-  if(id.startsWith('phagi:')){
-    const x=B.phx.dl[id.slice(6)];return x && !x.shad && B.phagiPlanDate(x)!==x.due ? phagi(x,meta) : null;
-  }
   if (id.startsWith('task:')) return task(B.task(id.slice(5)));
   if (!id.startsWith('event:')) return null;
   const split=id.lastIndexOf(':'), root=id.slice(6,split), day=id.slice(split+1);
@@ -146,10 +135,7 @@ function track(key,before,after){
 function move(card,lane){
   if(!card || card.lane===lane)return;
   const saveLane=()=>B.put('boardlane_'+card.id,{card:card.id,lane,at:Date.now()});
-  if(card.source==='phagi'){
-    if((card.lane==='done') !== (lane==='done')){B.toast('Отметка выполнения берётся из задания в Фагах');return;}
-    saveLane();
-  } else if (card.source==='task'){
+  if (card.source==='task'){
     const t=B.task(card.ref);
     if (!!t.done!==(lane==='done')) B.setDone({...t,boardLane:lane==='done'?t.boardLane:lane},lane==='done');
     else B.saveTask({...t,boardLane:lane});
@@ -204,7 +190,7 @@ function completed(){
     if(x.habitId && x.on && B.day(x.on).h?.[x.habitId])add(archived(x),x.at);
   }
   for(const t of B.list('t_')){
-    if(!t.done)continue;
+    if(!t.done || t.src==='phagi')continue;
     const c=task({...t,deleted:false});
     add(c,t.doneAt || checked.get(c.id)?.at);
   }
@@ -241,15 +227,12 @@ function completed(){
       }
     }
   }
-  for(const x of Object.values(B.phx.dl)){
-    if(x.done && !x.shad && B.phagiPlanDate(x)!==x.due)add(phagi(x),0,C.validDate(x.doneAt)?x.doneAt:'');
-  }
   return [...result.values()].sort((a,b)=>b.day.localeCompare(a.day) || bySchedule(a,b));
 }
 function historyLogs(day){
   const retiredWorkouts=C.allEvents().filter(e=>e.sportPlan===true);
   return B.list('boardlog_').filter(x=>{
-    if(x.card?.startsWith('shad:') || B.dayOf(x.at)>day)return false;
+    if(x.source==='phagi' || /^(?:shad|phagi):/.test(x.card||'') || B.dayOf(x.at)>day)return false;
     return !retiredWorkouts.some(e=>e.repeat
       ? x.card?.startsWith('event:'+(e.boardSeriesId || e.id)+':')
       : x.card===eventId(e,x.on));
@@ -284,12 +267,6 @@ function history(day){
         if(!x.habitId && C.isTask(x) && mark?.at && mark.done!==false && B.dayOf(mark.at)===day)show('done',c.id,c.title);
       }
     }
-  }
-  for(const x of B.phxOn(day)){
-    if(B.phagiPlanDate(B.phx.dl[x.id])===B.phx.dl[x.id].due)continue;
-    const c=phagi(x);
-    if(!latest.has(c.id))show('plan',c.id,c.title);
-    if(x.done && B.phx.dl[x.id].doneAt===day)show('done',c.id,c.title);
   }
   for(const [id,x] of latest){
     if(changed.has(id)){

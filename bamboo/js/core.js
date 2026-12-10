@@ -65,13 +65,13 @@ B.mins = m => m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ' ' +
 
 /* ---------- хранилище ----------
    Все записи лежат документами в одной коллекции: cfg, p_<id> проекты, t_<id> задачи, h_<id> привычки,
-   d_<дата> день (план, привычки, чтение, разбор, мысли), b_<id> книги, w_<id> тренировки.
+   d_<дата> день (план, привычки, чтение, разбор, мысли), b_<id> книги.
    Копия всегда есть в localStorage. Изменения помечаются «грязными» и уходят в облако, пока не дойдут. */
 const LS_DOCS = 'bamboo-docs', LS_DIRTY = 'bamboo-dirty';
 let docs = {}, dirty = {}, db = null, firstSnap = false, isReady = false;
 B.ver = 0;
 let calcVer = 0;
-const affectsCalc = id => id === 'cfg' || id.startsWith('t_') || id.startsWith('h_') || id.startsWith('w_') || id.startsWith('d_') || id.startsWith('daynote_') || id.startsWith('study_alberts') || id.startsWith('legacyXp_') || !id.includes('_');
+const affectsCalc = id => id === 'cfg' || id.startsWith('t_') || id.startsWith('h_') || id.startsWith('w_') || id.startsWith('d_') || id.startsWith('daynote_') || id.startsWith('study_alberts') || id.startsWith('xpHabit_') || !id.includes('_');
 try { docs = JSON.parse(localStorage.getItem(LS_DOCS) || '{}') || {}; } catch (e) { docs = {}; }
 try { dirty = JSON.parse(localStorage.getItem(LS_DIRTY) || '{}') || {}; } catch (e) { dirty = {}; }
 let lsT;
@@ -192,7 +192,10 @@ B.clearUndo = () => { undoSt.length = 0; redoSt.length = 0; };
 let importing=false;
 B.put = (id, data, quiet, journal = false) => {
   const before = docs[id];
-  if(!journal && !replaying && !importing) B.mainTaskHistory?.onWrite(id,before,data);
+  if(!journal && !replaying && !importing){
+    B.mainTaskHistory?.onWrite(id,before,data);
+    if(id.startsWith('d_'))recordHabitXp(id.slice(2),before?.h,data?.h);
+  }
   if (id !== 'cfg' && !journal) record(id, docs[id], data);
   if (data == null) delete docs[id];
   else { if (data._seed) delete data._seed; docs[id] = data; }
@@ -210,6 +213,12 @@ async function flush(id){
   if (sending[id]) { schedule(id); return; }
   sending[id] = true;
   const v = dirty[id], data = docs[id];
+  if(id.startsWith('t_') && data?.src==='phagi'){
+    delete dirty[id];
+    delete sending[id];
+    lsSave();
+    return;
+  }
   try {
     if (data == null) await db.doc('bamboo/' + id).delete();
     else await db.doc('bamboo/' + id).set(data);
@@ -232,21 +241,22 @@ function onRemote(snap){
     if (dirty[d.id] && !firstSnap && docs[d.id] && docs[d.id]._seed) delete dirty[d.id];
     if (dirty[d.id]) continue;
     const v = d.data();
+    if(d.id.startsWith('t_') && v?.src==='phagi')continue;
     if (JSON.stringify(docs[d.id]) !== JSON.stringify(v)) { docs[d.id] = v; ch = true; }
   }
   for (const id of Object.keys(docs)) if (!seen.has(id) && !dirty[id]) { delete docs[id]; ch = true; }
   useCivilMarkers();
+  ch=!!B.retiredWorkouts?.purge(docs) || ch;
   if (!firstSnap){
     firstSnap=true;
     if (!docs.cfg) seed();
-    if(!civilMarkers().length)B.put(civilPrefix+legacySource.id,{at:localCivilFrom},true,true);
-    archiveWorkoutXp(true);
+    if(localCivilFrom<Math.min(...civilMarkers()))B.put(civilPrefix+legacySource.id,{at:localCivilFrom},true,true);
     flushAll();
     if (!isReady){ isReady = true; B.emit('ready'); }
   }
   setSync('cloud', Object.keys(dirty).length ? 'Отправляю в облако…' : 'Синхронизировано, видно на всех устройствах');
   if (ch){ lsSave(); changed(); }
-  archiveLegacyXp();
+  archiveLegacyProgress();
 }
 
 /* ---------- заготовка при первом запуске ---------- */
@@ -265,10 +275,9 @@ function seed(){
   if (db) flushAll();
 }
 
-/* Recover the old XP and viewing history once. Archive documents record
-   evidence by topic so simultaneous upgrades can never count a topic twice. */
-const legacyXpPrefix='legacyXp_', legacyLocalKey='bamboo-legacy-xp-source', legacyImportKey='bamboo-legacy-xp-import';
-const legacyStageXP=[0,5,20,50,60];
+/* Recover standalone tracker checkmarks once. New checkmarks live in
+   separate planner records and always take precedence over this history. */
+const legacyProgressPrefix='legacyShad_', legacyLocalKey='bamboo-legacy-shad-source', legacyImportKey='bamboo-legacy-shad-import';
 function readLocal(key){
   try { return JSON.parse(localStorage.getItem(key) || 'null'); }
   catch { return null; }
@@ -276,133 +285,78 @@ function readLocal(key){
 function rememberLocal(key,value){
   try { localStorage.setItem(key,JSON.stringify(value)); } catch {}
 }
+function eligibleStage(at,marks){
+  const entries={};
+  for(const [id,mark] of Object.entries(marks || {})){
+    if(!/^[1-9]\d*$/.test(id) || !Number.isInteger(mark?.s) || mark.s<0 || mark.s>4)continue;
+    const timestamp=+mark.at||0;
+    if(timestamp<=at)entries[id]={s:mark.s,at:timestamp};
+  }
+  return entries;
+}
 function captureLegacy(){
   const saved=readLocal(legacyLocalKey);
   if(saved?.id && Number.isFinite(saved.at) && saved.marks && saved.pending)return saved;
-  const stages=marks=>Object.fromEntries(Object.entries(marks || {}).filter(([,mark])=>mark)
-    .map(([n,mark])=>[n,{s:mark.s,at:mark.at}]));
+  const at=localCivilFrom;
   const source={
-    id:window.crypto?.randomUUID?.() || B.uid(),
-    at:saved?.at || Date.now(),
-    marks:stages(saved?.marks || readLocal('shad-track-progress')),
-    pending:stages(saved?.pending || readLocal('bamboo-shad-pending'))
+    id:window.crypto?.randomUUID?.() || B.uid(),at,
+    marks:eligibleStage(at,readLocal('shad-track-progress')),
+    pending:eligibleStage(at,readLocal('bamboo-shad-pending'))
   };
   rememberLocal(legacyLocalKey,source);
   return source;
 }
 const legacySource=captureLegacy();
-function byId(rows){
-  return Object.fromEntries(rows.filter(row=>/^w[0-9]+$/.test(row.id)).map(row=>[Number(row.id.slice(1)),row.data]));
-}
-function knownAt(at,cutoff){
-  return Number.isFinite(at) && at>0 && at<=cutoff;
-}
-function legacySnapshot(at,marks,bonuses={}){
-  const entries={}, credits={};
-  for(const [id,mark] of Object.entries(marks)){
-    if(!/^[1-9]\d*$/.test(id) || !Number.isInteger(mark?.s) || mark.s<0 || mark.s>4)continue;
-    const timestamp=+mark.at||0;
-    if(timestamp && !knownAt(timestamp,at))continue;
-    entries[id]={s:mark.s,at:timestamp};
-  }
-  for(const [id,bonus] of Object.entries(bonuses)){
-    if(/^[1-9]\d*$/.test(id) && knownAt(+bonus?.at,at) && Number.isFinite(+bonus.b) && +bonus.b>0)
-      credits[id]={b:+bonus.b,at:+bonus.at};
-  }
-  return {at,entries,credits};
-}
-let localLegacy=readLocal(legacyImportKey) ||
-  legacySnapshot(legacySource.at,{...legacySource.marks,...legacySource.pending});
+let localLegacy=readLocal(legacyImportKey) || {at:legacySource.at,entries:{...legacySource.marks,...legacySource.pending}};
 let legacyReading=false, archiveMemoVersion=-1, archiveMemo;
 function confirmedLegacy(){
-  return B.list(legacyXpPrefix).filter(row=>Number.isFinite(row?.at) && row.entries && row.credits);
+  return B.list(legacyProgressPrefix).filter(row=>Number.isFinite(row?.at) && row.entries);
 }
-function readLegacy(){
+function readLegacyProgress(){
   if(archiveMemoVersion===B.ver)return archiveMemo;
   const confirmed=confirmedLegacy(), copies=confirmed.length?confirmed:[localLegacy];
-  const cutoff=Math.min(...copies.map(row=>row.at)), stages=new Map(), bonuses=new Map(), days={}, progress={};
+  const cutoff=Math.min(civilFrom,...copies.map(row=>row.at)), stages=new Map(), progress={};
   for(const copy of copies){
     for(const [id,mark] of Object.entries(copy.entries)){
-      if(!mark || (mark.at!==0 && !knownAt(mark.at,cutoff)))continue;
+      if(!mark || mark.at>cutoff)continue;
       const previous=stages.get(id);
       if(!previous || mark.at>previous.at || (mark.at===previous.at && mark.s>previous.s))stages.set(id,mark);
     }
-    for(const [id,bonus] of Object.entries(copy.credits)){
-      if(!knownAt(bonus?.at,cutoff))continue;
-      const previous=bonuses.get(id);
-      if(!previous || bonus.at>previous.at || (bonus.at===previous.at && bonus.b>previous.b))bonuses.set(id,bonus);
-    }
-  }
-  function add(timestamp,points){
-    if(!knownAt(timestamp,cutoff) || !Number.isFinite(points) || points<=0)return;
-    const day=B.dayOf(timestamp);
-    days[day]=(days[day] || 0)+points;
   }
   for(const [id,mark] of stages){
     if(mark.s>=2)progress[id]={watched:true,homework:mark.s>=3};
-    add(mark.at,legacyStageXP[mark.s]);
-    const bonus=bonuses.get(id);
-    if(mark.s>=3 && bonus)add(bonus.at,bonus.b);
   }
   archiveMemoVersion=B.ver;
-  archiveMemo={days,progress};
-  return archiveMemo;
+  archiveMemo=progress;
+  return progress;
 }
-B.legacyShadProgress=n=>readLegacy().progress[n];
-async function archiveLegacyXp(){
+B.legacyShadProgress=n=>readLegacyProgress()[n];
+async function archiveLegacyProgress(){
   if(legacyReading || !db || !firstSnap || confirmedLegacy().length)return;
   legacyReading=true;
   try {
-    const [stageRows,bonusRows]=await Promise.all([db.collection('shad').list(),db.collection('shadx').list()]);
-    const {at,pending}=legacySource, marks={...localLegacy.entries,...legacySource.marks};
-    const logs=B.list('shadlog_');
-    for(const entry of logs){
-      if(knownAt(entry?.at,at) && entry.at>+(marks[entry.n]?.at || 0))
+    const rows=await db.collection('shad').list();
+    const at=Math.min(civilFrom,legacySource.at), marks={...localLegacy.entries,...legacySource.marks};
+    for(const entry of B.list('shadlog_')){
+      if(Number.isFinite(entry?.at) && entry.at<=at && entry.at>+(marks[entry.n]?.at || 0))
         marks[entry.n]={s:entry.after,at:entry.at};
     }
-    for(const [id,mark] of Object.entries(byId(stageRows))){
-      if(knownAt(+mark?.at,at) || (!mark?.at && !marks[id] && mark?.s>=2))marks[id]=mark;
+    for(const row of rows){
+      if(!/^w[0-9]+$/.test(row.id))continue;
+      const id=Number(row.id.slice(1)), mark=row.data;
+      if((+mark?.at>0 && +mark.at<=at) || (!mark?.at && !marks[id] && mark?.s>=2))marks[id]=mark;
     }
-    // A competing snapshot can arrive while these reads are in flight.
-    // Unique document ids also protect two clients that save on the same tick.
-    if(!confirmedLegacy().length){
-      const snapshot=legacySnapshot(at,{...marks,...pending},byId(bonusRows));
-      B.put(legacyXpPrefix+legacySource.id,snapshot,false,true);
-    }
+    if(!confirmedLegacy().length)B.put(legacyProgressPrefix+legacySource.id,
+      {at,entries:eligibleStage(at,{...marks,...legacySource.pending})},false,true);
   } catch {
-    // The local snapshot remains usable until the next successful connection.
+    // The local checkmarks remain available until cloud recovery succeeds.
   } finally { legacyReading=false; }
 }
-const isBundled = () => Boolean(window.ZOV_BUNDLED) || ['appassets.androidplatform.net', '127.0.0.1:49191'].includes(location.host);
-/* лента с «Фагов» (коллекция 'phx', пишет сервер, см. supabase/migrations/20261104c_phagi_bamboo_bridge.sql):
-   ev_<id> занятия (в «Зове леса» не показываются), dl_<id> сроки ДЗ, day_<дата> что было на Фагах за день */
-B.phx = {ev: {}, dl: {}, day: {}};
-B.PHAGI = !isBundled() && /^https?:$/.test(location.protocol) ? '../phagi/' : 'https://kopejkingeorgij09-web.github.io/BioVision/phagi/';
-B.phagiLink = params => B.PHAGI + '?' + new URLSearchParams({...params, from:'forest', back:location.hash || '#/today'});
-B.phagiTask = (id,day) => B.phagiLink({task:id, role:'student', ...(day?{backDay:day}:{})});
-function onPhx(snap){
-  const m = {ev: {}, dl: {}, day: {}};
-  snap.docs.forEach(d => { const i = d.id.indexOf('_'), k = d.id.slice(0, i), id = d.id.slice(i + 1); if (m[k]) m[k][id] = Object.assign({id}, d.data() || {}); });
-  if (JSON.stringify(m) !== JSON.stringify(B.phx)){ B.phx = m; changed(); }
-}
-/* сроки ДЗ с Фагов на день. Занятия (ev_) в планер не берём: они часто меняются, их держат только на Фагах (просьба Георгия 4.11.2026) */
-B.phagiPlanDate = x => {
-  const plan=B.get('phplan_'+x.id);
-  return plan?.original===x.due && plan?.due ? plan.due : x.due;
-};
-B.phxOn = date => {
-  const out = [];
-  for (const id in B.phx.dl){
-    const x=B.phx.dl[id];
-    if(!x.shad && B.phagiPlanDate(x)===date)out.push({k:'dl',id,t:x.title,done:!!x.done,checked:!!x.checked});
-  }
-  return out;
-};
-B.phxDay = date => B.phx.day[date] || null;
 /* ---------- подключение ---------- */
 let connecting = false;
 B.connect = async (retry = false) => {
   if (db || connecting) return;
+  B.retiredWorkouts?.purge(docs);
   connecting = true;
   const me = window.BVAUTH ? await (retry ? BVAUTH.restore() : BVAUTH.ready) : null;
   if (me && me.role === 'admin' && window.claude){
@@ -413,10 +367,9 @@ B.connect = async (retry = false) => {
   if (db){
     setSync('cloud', 'Синхронизирую…');
     db.collection('bamboo').onSnapshot(onRemote, () => setSync('error', navigator.onLine ? 'Облако не ответило, копия на устройстве' : 'Нет интернета, копия на устройстве'));
-    db.collection('phx').onSnapshot(onPhx, () => {});
   } else {
     if (!docs.cfg) seed();
-    archiveWorkoutXp(false);
+    B.retiredWorkouts?.purge(docs);
     let had = ''; try { had = localStorage.getItem('bv_code') || ''; } catch (e) {}
     setSync(had ? 'error' : 'local', had ? 'Нет связи с облаком, записи пока только здесь' : 'Только на этом устройстве · войди кодом для синхронизации');
     if (!isReady){ isReady = true; B.emit('ready'); }
@@ -427,40 +380,34 @@ let lastRefresh = 0;
 function refreshCloud(){
   if (Date.now() - lastRefresh < 1800) return;
   lastRefresh = Date.now();
-  if (db){ archiveLegacyXp(); dispatchEvent(new Event('bv-cloud-write')); }
+  if (db){ archiveLegacyProgress(); dispatchEvent(new Event('bv-cloud-write')); }
   else if (localStorage.getItem('bv_code')) B.connect(true);
 }
 addEventListener('online', refreshCloud);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCloud(); });
 
 B.exportAll = () => ({
-  app:'bamboo',at:new Date().toISOString(),docs:{...docs},version:2,civilDayFrom:civilFrom,
-  ...(localWorkoutXp && !docs[workoutXpKey]?{workoutXpPending:localWorkoutXp}:{}),
-  ...(confirmedLegacy().length?{}:{legacyXpPending:localLegacy})
+  app:'bamboo',at:new Date().toISOString(),docs:Object.fromEntries(Object.entries(docs).filter(([id,value])=>!id.startsWith('t_') || value?.src!=='phagi')),version:2,civilDayFrom:civilFrom,
+  ...(confirmedLegacy().length?{}:{legacyShadPending:localLegacy})
 });
 B.importAll = obj => {
   if (!obj || obj.app !== 'bamboo' || !obj.docs || typeof obj.docs !== 'object' || Array.isArray(obj.docs)) throw new Error('Это не резервная копия «Зова леса»');
-  const marks=Object.entries(obj.shadMarks || {});
-  if(marks.some(([n,v])=>!/^[1-9]\d*$/.test(n) || !v || !Number.isInteger(v.s) || v.s<0 || v.s>4))
-    throw new Error('Некорректные архивные отметки');
   if(!confirmedLegacy().length){
-    const imported=obj.legacyXpPending;
-    if(Number.isFinite(imported?.at) && imported.entries && imported.credits){
-      localLegacy=imported;
-      rememberLocal(legacyImportKey,localLegacy);
-    }else if(marks.length){
+    const imported=obj.legacyShadPending;
+    if(Number.isFinite(imported?.at) && imported.entries)localLegacy=imported;
+    else if(obj.shadMarks){
       const at=Math.min(Date.parse(obj.at)||legacySource.at,legacySource.at);
-      localLegacy=legacySnapshot(at,Object.fromEntries(marks));
-      rememberLocal(legacyImportKey,localLegacy);
+      localLegacy={at,entries:eligibleStage(at,obj.shadMarks)};
     }
+    rememberLocal(legacyImportKey,localLegacy);
   }
   importing=true;
   try {
-    for (const id of Object.keys(obj.docs)){
-      if (id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
-      const val = obj.docs[id];
-      if (val !== null && typeof val !== 'object') continue;
-      B.put(id, val, true);
+    for(const id of Object.keys(obj.docs)){
+      if(id==='__proto__' || id==='constructor' || id==='prototype')continue;
+      const val=obj.docs[id];
+      if(val!==null && typeof val!=='object' || id.startsWith('t_') && val?.src==='phagi')continue;
+      B.put(id,val,true);
     }
   } finally { importing=false; }
   if(Number.isFinite(obj.civilDayFrom) && obj.civilDayFrom>0){
@@ -468,12 +415,7 @@ B.importAll = obj => {
     rememberLocal(civilKey,localCivilFrom);
   }
   useCivilMarkers();
-  if(!docs[workoutXpKey] && obj.workoutXpPending?.days){
-    localWorkoutXp=obj.workoutXpPending;
-    rememberLocal(workoutXpLocalKey,localWorkoutXp);
-  }
-  if(db && firstSnap)archiveWorkoutXp(true);
-  else archiveWorkoutXp(false);
+  B.retiredWorkouts?.purge(docs);
   B.clearUndo();
   changed();
 };
@@ -484,9 +426,9 @@ B.setCfg = patch => B.put('cfg', Object.assign({}, docs.cfg || {}, patch));
 B.projects = () => B.list('p_').filter(p => !p.arch).sort((a, b) => (a.order || 0) - (b.order || 0));
 B.proj = id => docs['p_' + id];
 B.projName = id => { const p = B.proj(id); if (!p) return ''; const par = p.parent && B.proj(p.parent); return par ? par.name + ' · ' + p.name : p.name; };
-B.allPlannerTasks = () => B.list('t_').filter(t => !t.deleted);
+B.allPlannerTasks = () => B.list('t_').filter(t => !t.deleted && t.src!=='phagi');
 B.tasks = () => B.allPlannerTasks().filter(t => !t.calendarEntry);   // удалённые из планов прошлых дней остаются скрытыми, чтобы итоги дней не менялись
-B.task = id => docs['t_' + id];
+B.task = id => { const task=docs['t_'+id]; return task?.src==='phagi'?undefined:task; };
 B.saveTask = (t, quiet) => {
   const previous=B.task(t.id), reminder=t.remind;
   if(t.calendarEntry && previous?.calendarEntry && t.calendarEntry===previous.calendarEntry && (t.due!==previous.due || t.time!==previous.time || t.est!==previous.est)){
@@ -610,7 +552,7 @@ B.toggleHabitMark = (id, date) => {
   });
   return on;
 };
-B.habits = () => B.list('h_').filter(h => !h.arch).sort((a, b) => (a.order || 0) - (b.order || 0));
+B.habits = () => B.list('h_').filter(h => !h.arch && h.auto!=='sport').sort((a, b) => (a.order || 0) - (b.order || 0));
 B.habitPins = () => {
   const ids = B.get('habitPins')?.ids;
   return Array.isArray(ids) ? [...new Set(ids)].filter(id => {
@@ -624,7 +566,6 @@ B.trackerHabits = () => {
 };
 
 B.books = () => B.list('b_');
-B.workouts = () => B.list('w_').sort((a, b) => (b.date + (b.at || 0)).localeCompare(a.date + (a.at || 0)));
 B.readMin = date => (B.day(date).read || []).reduce((a, r) => a + (r.min || 0), 0);
 
 B.newTask = o => Object.assign({id: B.uid(), title: '', proj: 'inbox', pri: 4, due: '', time: '', est: 0,
@@ -638,7 +579,7 @@ B.nextStep = t => (t.subs || []).find(s => !s.done);
 
 /* ---------- опыт, уровни, серии ----------
    Опыт дают только дела и привычки: задача +5 (важная или с короной +8), подзадача +4,
-   привычка +10 (минимальная версия +5; чтение и тренировка тоже привычки и считаются здесь же).
+   привычка +10 (минимальная версия +5).
    Чтение и разбор отражаются в своих разделах и сериях. */
 B.XP = {task: 5, taskP1: 8, sub: 4, habit: 10};
 B.need = L => 100 + 25 * L;           // опыта от уровня L до L+1
@@ -660,41 +601,34 @@ B.habitVal = (h, date) => {
     if (m >= (h.min || 30)) return 1;
     return h.mini && m >= (h.miniMin || 10) ? 0.5 : 0;
   }
-  if (h.auto === 'sport') return sportSet().has(date) ? 1 : 0;
   const d = B.day(date), v = d.h && d.h[h.id];
-  // карточки на «Фагах»: от h.min (по умолчанию 10) повторённых за день отмечается сама, ручная отметка тоже считается
-  if (h.auto === 'cards' && !v){ const x = B.phxDay(date); return x && (x.cards || 0) >= (h.min || 10) ? 1 : 0; }
   return v ? (v === 0.5 ? 0.5 : 1) : 0;
 };
 B.habitDone = (h, date) => B.habitVal(h, date) > 0;
-let sportMemo = null, sportVer = -1;
-function sportSet(){ if (sportVer !== calcVer){ sportMemo = new Set(B.list('w_').map(w => w.date)); sportVer = calcVer; } return sportMemo; }
-const workoutXpKey='historicalWorkoutXp', workoutXpLocalKey='bamboo-workout-xp-local';
-let localWorkoutXp=readLocal(workoutXpLocalKey);
-function archiveWorkoutXp(confirmed){
-  if(docs[workoutXpKey] || (!confirmed && localWorkoutXp))return;
-  const start=B.cfg().start, cutoff=legacyDayOf(civilFrom-1);
-  const habits=B.list('h_').filter(h=>h.auto==='sport');
-  const worked=[...new Set(B.list('w_').map(row=>row?.date))].filter(date=>date>=start && date<=cutoff).sort();
-  const days={}, weekly=new Map();
-  for(const date of worked){
-    for(const habit of habits){
-      if((habit.created && date<habit.created) || (habit.arch && habit.archAt && date>=habit.archAt))continue;
-      if(habit.kind==='weekly'){
-        const key=habit.id+'_'+B.weekStart(date), count=(weekly.get(key)||0)+1;
-        weekly.set(key,count);
-        if(count>(habit.target||3))continue;
-      }
-      days[date]=(days[date]||0)+B.XP.habit;
-    }
+const habitXpKey=(date,id)=>'xpHabit_'+date+'_'+encodeURIComponent(id);
+const earnsXp=at=>Number.isFinite(+at) && +at>=civilFrom;
+const markValue=value=>value===0.5?0.5:(value?1:0);
+function recordHabitXp(date,before,after){
+  if(before===after || (!before && !after) || date<B.ymd(new Date(civilFrom)))return;
+  for(const id of new Set([...Object.keys(before||{}),...Object.keys(after||{})])){
+    const value=markValue(after?.[id]);
+    if(value===markValue(before?.[id]) || B.get('h_'+id)?.auto==='sport')continue;
+    const key=habitXpKey(date,id);
+    if(value)B.put(key,{at:Date.now(),value},true);
+    else if(B.get(key))B.put(key,null,true);
   }
-  const archive=Object.keys(days).length?{days}:localWorkoutXp;
-  if(!archive)return;
-  if(confirmed)B.put(workoutXpKey,archive,true,true);
-  else {
-    localWorkoutXp=archive;
-    rememberLocal(workoutXpLocalKey,archive);
+}
+function earnedHabitValue(h,date){
+  if(h.auto==='sport')return 0;
+  if(h.auto==='read'){
+    const minutes=(B.day(date).read||[]).filter(row=>earnsXp(row.at)).reduce((sum,row)=>sum+(row.min||0),0);
+    if(minutes>=(h.min||30))return 1;
+    return h.mini && minutes>=(h.miniMin||10)?0.5:0;
   }
+  if(h.auto==='molbio')return 0;
+  const mark=B.get(habitXpKey(date,h.id));
+  if(mark && earnsXp(mark.at))return Math.min(markValue(mark.value),markValue(B.day(date).h?.[h.id]));
+  return 0;
 }
 B.hasReview = (d, note = {text:d.notebook}) => !!((note.text || '').trim() || (d.review && ((d.review.done || '').trim() || (d.review.why || '').trim())));
 /* Разбор относится к дню его первой записи. */
@@ -727,11 +661,6 @@ B.calc = () => {
     (t.subs || []).forEach(s => { if (s.done && s.doneAt) push(subBy, B.dayOf(s.doneAt), s); });
     (t.postpones || []).forEach(p => push(postBy, B.dayOf(p.at), p));
   });
-  // сданное ДЗ с «Фагов» — как сделанная задача (+5); ДЗ к вебам ШАДа не считаются здесь, их опыт идёт через стадию веба
-  const phBy = {};
-  for (const id in B.phx.dl){ const x = B.phx.dl[id]; if (x.done && x.doneAt && !x.shad) push(phBy, x.doneAt, x); }
-  const archived=readLegacy().days, workoutXp=(docs[workoutXpKey] || localWorkoutXp)?.days;
-
   const days = {}, weekHab = {};
   let total = 0, xpAll = 0;
   const N = Math.max(0, B.diff(start, today));
@@ -741,16 +670,15 @@ B.calc = () => {
     const top = (d.top || []).map(B.task).filter(t => t && (!t.deleted || date < today));
     const crownSet = new Set(top.map(t => t.id));
     const dn = doneBy[date] || [];
-    if (dn.length) p.tasks = dn.reduce((a, t) => a + (t.pri === 1 || crownSet.has(t.id) ? B.XP.taskP1 : B.XP.task), 0);
-    if (subBy[date]) p.subs = subBy[date].length * B.XP.sub;
-    if (phBy[date]) p.tasks = (p.tasks || 0) + phBy[date].length * B.XP.task;
-    if (archived[date]) p.legacy=archived[date];
+    const taskXp=dn.filter(t=>earnsXp(t.doneAt)).reduce((sum,t)=>sum+(t.pri===1 || crownSet.has(t.id)?B.XP.taskP1:B.XP.task),0);
+    if(taskXp)p.tasks=taskXp;
+    const subXp=(subBy[date]||[]).filter(sub=>earnsXp(sub.doneAt)).length*B.XP.sub;
+    if(subXp)p.subs=subXp;
     let hab = 0;
     habits.forEach(h => {
-      if(workoutXp && h.auto==='sport')return;
       if (h.created && date < h.created) return;
       if (h.arch && h.archAt && date >= h.archAt) return;
-      const hv = B.habitVal(h, date);
+      const hv=earnedHabitValue(h,date);
       if (!hv) return;
       if (h.kind === 'weekly'){
         const k = h.id + ws; weekHab[k] = (weekHab[k] || 0) + 1;
@@ -758,14 +686,14 @@ B.calc = () => {
       }
       hab += hv;
     });
-    const habitXp=Math.round(hab*B.XP.habit)+(workoutXp?.[date]||0);
+    const habitXp=Math.round(hab*B.XP.habit);
     if(habitXp)p.habits=habitXp;
     const rm = (d.read || []).reduce((a, r) => a + (r.min || 0), 0);
     const note = B.dailyNote(date), rvOk = B.reviewDone(date, note);
 
     let xp = 0; for (const k in p) xp += p[k];
     // день: разбор есть — «good»; что-то сделано без разбора — «some»; пусто — «empty»
-    const active = dn.length || habitXp || rm || subBy[date] || phBy[date];
+    const active = dn.length || habitXp || rm || subBy[date];
     const result = date >= today ? 'open' : rvOk ? 'good' : active ? 'some' : 'empty';
     xpAll += Math.max(0, xp);
     total = Math.max(0, total + xp);

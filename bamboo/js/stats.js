@@ -1,7 +1,7 @@
 /* «Итоги» внутри экрана «Сегодня». Опыт и разбор по дням, неделям и месяцам.
    Для недели ещё разбор: причины переносов и вопрос «что меняю на следующей неделе» (документ wk_<понедельник>). */
 (function(){
-function dayReport(day, sessions, lessons){
+function dayReport(day, sessions){
   const d=B.day(day), calc=B.calc().days[day], future=day>B.today();
   const history=future?{plan:[],active:[],done:[]}:B.boardData.history(day);
   const tasks=B.list('t_'), dateOf=ts=>ts ? B.dayOf(ts) : '';
@@ -33,9 +33,6 @@ function dayReport(day, sessions, lessons){
     фокус:sessionList.map(x=>({дело:x.title,мин:x.minutes,конец:B.hm(x.at)})),
     старые_записи_помодоро:d.pomo || undefined,
     управление_фокусом:B.focusHistory.activity(day),
-    Фаги:{день:B.phxDay(day),сроки:B.phxOn(day),занятия:(lessons?.lessons||[]).filter(x=>x.day===day)
-      .map(x=>({урок:x.title,время:x.start,материалы:x.files,задания:x.tasks})),
-      ответы:(lessons?.reviews||[]).filter(x=>String(x.submitted||'').startsWith(day)).map(x=>x.title)},
     итоги:calc?{опыт:calc.xp,источники:calc.p,уровень:B.levelOf(calc.total).L}:undefined,
     записи:{разбор:d.review,мысли:d.notes,план:d.plan,условие:d.when}
   };
@@ -52,14 +49,13 @@ function efficiency(rows){
   return {балл:habitCount?Math.round(50*productive/rows.length+30*habitSum/habitCount+20*study/rows.length):null,
     дней:rows.length,дней_с_результатом:productive,баллы_привычек:habitSum,возможных_отметок:habitCount,учебных_дней:study};
 }
-function weekPrompt(from=B.weekStart(B.today()), lessons=null){
+function weekPrompt(from=B.weekStart(B.today())){
   const today=B.today(),start=B.cfg().start, sessions=B.focusHistory.sessions(),days=Array.from({length:7},(_,i)=>B.add(from,i));
-  const rows=days.map(d=>dayReport(d,sessions,lessons));
+  const rows=days.map(d=>dayReport(d,sessions));
   const tracked=rows.filter(r=>r.дата<=today && r.дата>=start);
-  const prev=tracked.map(r=>B.add(r.дата,-7)).filter(d=>d>=start).map(d=>dayReport(d,sessions,null));
+  const prev=tracked.map(r=>B.add(r.дата,-7)).filter(d=>d>=start).map(d=>dayReport(d,sessions));
   const data={выбранная_неделя:from,конец:days[6],дата_выгрузки:today,начало_учёта:start,
     индекс:efficiency(tracked),предыдущая_неделя:prev.length===tracked.length?efficiency(prev):null,
-    уроки_Фагов:lessons&&!lessons.failed?'доступны':'облачные данные недоступны',
     план_изменений:B.get('wk_'+from)?.change,дни:rows};
   return 'Разбери мою неделю по записям «Зова леса». Что получилось, что мешало, какие привычки изменились? Приведи конкретные дни и три решения для следующей недели. Событие в календаре означает план. Отмечай неполные данные и будущие дни.\n'
     +'Индекс эффективности v2 (0–100) = округлить(50 × доля дней с результатом + 30 × доля выполненных ежедневных привычек + 20 × доля учебных дней). Результат — завершённое дело, шаг или полный фокус-сеанс. Учебный день — страницы Альбертса или суммарно 25 минут чтения и фокуса. Мини-версия привычки даёт 0,5. Без наблюдаемых дней или ежедневных привычек балл не определён. Сравни только одинаковые дни недели при сопоставимой полноте учёта. Укажи разницу в баллах и объясни её по компонентам.\n'
@@ -67,23 +63,11 @@ function weekPrompt(from=B.weekStart(B.today()), lessons=null){
 }
 B.weekPrompt=weekPrompt;
 B.acts.aiWeek=async el=>{
-  const from=el?.dataset.week || B.weekStart(B.today());
-  const prepare=async()=>{
-    let feed=null;
-    if(B.cloud){
-      try{feed=await BVAUTH.teachingWeek(from);}
-      catch{feed=null;}
-    }
-    return weekPrompt(from,feed);
-  };
-  const pending=prepare();
-  try{
-    if(typeof ClipboardItem==='function' && navigator.clipboard?.write){
-      await navigator.clipboard.write([new ClipboardItem({'text/plain':pending.then(t=>new Blob([t],{type:'text/plain'}))})]);
-    }else await navigator.clipboard.writeText(await pending);
+  const content = weekPrompt(el?.dataset.week || B.weekStart(B.today()));
+  try {
+    await navigator.clipboard.writeText(content);
     B.toast('Промпт за неделю скопирован');
-  }catch{
-    const content=await pending;
+  } catch {
     B.sheet(`<h2>Промпт за неделю</h2><textarea id="week-copy" readonly rows="12">${B.esc(content)}</textarea><button class="btn primary" data-act="weekCopyAgain">Скопировать текст</button>`);
     B.acts.weekCopyAgain();
   }
@@ -163,7 +147,7 @@ function levelCard(){
       <p>Для перехода с первого уровня на второй нужно ${B.need(1)} XP. Каждый следующий переход требует ещё ${B.need(2)-B.need(1)} XP.</p>
       <ul><li>Задача из быстрого ввода «Новое дело» — ${xp.task} XP, задача первого приоритета или главная задача дня — ${xp.taskP1} XP. Выполненный шаг — ${xp.sub} XP.</li>
       <li>Отметка привычки — ${xp.habit} XP, её минимальная версия — ${xp.habit/2} XP. Для еженедельной привычки учитываются отметки в пределах её цели.</li>
-      <li>За сданное задание на «Фагах» начисляется ${xp.task} XP.</li></ul>
+      </ul>
       <p>У записи, созданной в календаре с типом «Задача», своя отметка выполнения. Она даёт опыт, если связана с привычкой.</p>
     </details></section>`;
 }

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function planner(width = 390, saved = {}) {
+function planner(width = 390, saved = {}, beforeLoad = () => {}) {
   const noop = () => {};
   const data = new Map(Object.entries(saved));
   class Evening extends Date {
@@ -17,6 +17,7 @@ function planner(width = 390, saved = {}) {
     setTimeout: noop, clearTimeout: noop, setInterval: noop, requestAnimationFrame: () => 1
   };
   page.window = page;
+  beforeLoad(page);
   vm.createContext(page);
   function load(name) { vm.runInContext(fs.readFileSync('bamboo/js/' + name + '.js','utf8'),page); }
   load('core');
@@ -214,49 +215,50 @@ test('action undo keeps unrelated edits and refuses to overwrite a later edit of
   assert.equal(B.get('event').start, '11:00');
 });
 
-test('legacy study XP survives backup round trip without restoring the timetable or stages', () => {
+test('legacy study checkmarks survive backup without awarding old XP', () => {
   const {B}=planner(), day=B.today(), at=+B.parse(day);
   B.importAll({app:'bamboo',docs:{cfg:{start:day}},shadMarks:{1:{s:2,at,o:{h:{date:day}}}}});
-  assert.equal(B.calc().days[day].p.legacy,20);
-  assert.equal(B.calc().total,20);
+  assert.equal(B.legacyShadProgress(1).watched,true);
+  assert.equal(B.calc().total,0);
   assert.equal(B.shad,undefined);
   const copy=JSON.parse(JSON.stringify(B.exportAll()));
   const dest=planner().B;
   dest.importAll(copy);
-  assert.equal(dest.calc().total,20);
+  assert.equal(dest.legacyShadProgress(1).watched,true);
+  assert.equal(dest.calc().total,0);
   assert.equal(copy.shadMarks,undefined);
 });
 
-test('legacy XP remains fixed across offline reloads even if the separate tracker changes', () => {
+test('legacy study checkmarks remain fixed across offline reloads', () => {
   const prior='2026-11-17', at=+new Date(prior+'T12:00:00');
   const docs=JSON.stringify({cfg:{start:prior}});
   const {B,page}=planner(390,{'bamboo-docs':docs,'shad-track-progress':JSON.stringify({1:{s:2,at}})});
-  assert.equal(B.calc().total,20);
+  assert.equal(B.legacyShadProgress(1).homework,false);
   const reopened=planner(390,{
     'bamboo-docs':docs,
-    'bamboo-legacy-xp-source':page.localStorage.getItem('bamboo-legacy-xp-source'),
+    'bamboo-legacy-shad-source':page.localStorage.getItem('bamboo-legacy-shad-source'),
     'shad-track-progress':JSON.stringify({1:{s:4,at}})
   });
-  assert.equal(reopened.B.calc().days[prior].p.legacy,20);
+  assert.equal(reopened.B.legacyShadProgress(1).homework,false);
 });
 
-test('parallel confirmed archives count each legacy topic once and respect the earliest transition', () => {
+test('parallel tracker snapshots respect earlier viewing evidence and never award XP', () => {
   const {B,page}=planner(), day=B.today(), stamp=+B.parse(day), cutoff=page.Date.now();
   B.importAll({app:'bamboo',docs:{
     cfg:{start:day},
-    legacyXp_first:{at:cutoff,entries:{1:{s:3,at:stamp},2:{s:2,at:stamp}},credits:{1:{b:7,at:stamp}}},
-    legacyXp_second:{at:cutoff+5000,entries:{1:{s:3,at:stamp},2:{s:0,at:cutoff+1000},3:{s:2,at:stamp}},
+    legacyShad_first:{at:cutoff,entries:{1:{s:3,at:stamp},2:{s:2,at:stamp}},credits:{1:{b:7,at:stamp}}},
+    legacyShad_second:{at:cutoff+5000,entries:{1:{s:3,at:stamp},2:{s:0,at:cutoff+1000},3:{s:2,at:stamp}},
       credits:{1:{b:7,at:stamp},3:{b:5,at:cutoff+1000}}}
   }});
-  assert.equal(B.calc().total,97);
+  assert.equal(B.calc().total,0);
   assert.equal(B.legacyShadProgress(2).watched,true);
   assert.equal(B.legacyShadProgress(1).homework,true);
 });
 
-test('legacy XP freezes at transition and reads cloud bonuses without subscribing to legacy stages', async () => {
+test('cloud connects only to Bamboo and reads standalone course checkmarks once', async () => {
   const {B,page}=planner(), day=B.today(), stamp=+B.parse(day);
-  let snapshot, remoteReads=0, persist;
-  const subscriptions=[], writes=[], stampFuture=page.Date.now()+1000;
+  let snapshot, persist;
+  const subscriptions=[], reads=[], writes=[], stampFuture=page.Date.now()+1000;
   page.setTimeout=(fn,ms)=>{if(ms===600)persist=fn;};
   const rows={
     shad:[{id:'w01',data:{s:3,at:stamp}},{id:'w02',data:{s:4,at:stampFuture}}],
@@ -265,29 +267,35 @@ test('legacy XP freezes at transition and reads cloud bonuses without subscribin
   page.BVAUTH={ready:Promise.resolve({role:'admin'})};
   page.claude={use:async()=>({
     collection:name=>({
-      list:async()=>{remoteReads++;return rows[name];},
+      list:async()=>{reads.push(name);return rows[name];},
       onSnapshot(fn){subscriptions.push(name);if(name==='bamboo')snapshot=fn;}
     }),
     doc:path=>({get:async()=>({exists:false}),set:async value=>writes.push([path,value])})
   })};
   const offline=planner().B.exportAll();
   B.importAll(JSON.parse(JSON.stringify(offline)));
-  assert.equal(B.list('legacyXp_').length,0);
+  assert.equal(B.list('legacyShad_').length,0);
   await B.connect();
-  const documents={docs:[{id:'cfg',data:()=>({start:day})}]};
+  const documents={docs:[{id:'cfg',data:()=>({start:day})},{
+    id:'t_external',data:()=>({id:'external',src:'phagi',due:day,done:true,doneAt:page.Date.now()})
+  }]};
   snapshot(documents);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(B.calc().total,57);
-  assert.deepEqual(subscriptions,['bamboo','phx']);
-  assert.equal(remoteReads,2);
+  assert.equal(B.calc().total,0);
+  assert.equal(B.task('external'),undefined);
+  assert.equal(B.legacyShadProgress(1).homework,true);
+  assert.equal(B.legacyShadProgress(2),undefined);
+  assert.deepEqual(subscriptions,['bamboo']);
+  assert.deepEqual(reads,['shad']);
   await persist();
-  assert.equal(writes.length,1);
-  assert.match(writes[0][0],/^bamboo\/legacyXp_/);
+  const archive=writes.find(([path])=>path.startsWith('bamboo/legacyShad_'));
+  assert.ok(archive);
+  assert.ok(writes.every(([path])=>path.startsWith('bamboo/')));
   rows.shad[0].data={s:4,at:stamp};
-  snapshot({docs:[...documents.docs,{id:writes[0][0].slice('bamboo/'.length),data:()=>writes[0][1]}]});
+  snapshot({docs:[...documents.docs,{id:archive[0].slice('bamboo/'.length),data:()=>archive[1]}]});
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(B.calc().total,57);
-  assert.equal(remoteReads,2);
+  assert.equal(B.calc().total,0);
+  assert.deepEqual(reads,['shad']);
 });
 
 for (const width of [390,1440]) test('Today shows ordinary SHAD-related tasks without a separate study interface at width ' + width, () => {
@@ -298,16 +306,12 @@ for (const width of [390,1440]) test('Today shows ordinary SHAD-related tasks wi
   vm.runInContext(fs.readFileSync('bamboo/js/calendar.js','utf8'),page);
   const day=B.today();
   B.saveTask(B.newTask({id:'manual',title:'Ручная задача ШАДа',due:day,time:'13:00'}));
-  B.phx.dl = {
-    shad:{id:'shad',due:day,shad:1,title:'Старое автоматическое ДЗ'},
-    fix:{id:'fix',due:day,shad:1,fix:true,title:'Исправление автоматического ДЗ'},
-    personal:{id:'personal',due:day,title:'Обычное задание на Фагах'}
-  };
+  B.put('e_manual-phagi',{id:'manual-phagi',title:'Мои материалы про Фаги',type:'event',start:day,end:B.add(day,1),url:'https://example.test/lesson'});
   const entries = B.calendarView.itemsBetween(day,day);
-  assert.deepEqual(Array.from(entries, e=>e.title), ['Обычное задание на Фагах','Ручная задача ШАДа']);
+  assert.deepEqual(Array.from(entries, e=>e.title), ['Мои материалы про Фаги','Ручная задача ШАДа']);
   const html=B.views.today.render();
   assert.match(html,/Ручная задача ШАДа/);
-  assert.doesNotMatch(html,/План ШАД|Хвосты ШАД|Вебинары недели|openWeekPool|shadSet/);
+  assert.doesNotMatch(html,/План ШАД|Хвосты ШАД|Вебинары недели|openWeekPool|shadSet|data-id="@phagi"/);
 });
 
 test('stored habit pins survive backup and restore, including archived definitions', () => {
@@ -322,7 +326,7 @@ test('stored habit pins survive backup and restore, including archived definitio
   assert.equal(restored.get('h_b').arch, true);
 });
 
-test('restoring prior trackers preserves history and its experience without tracker views', () => {
+test('restoring prior trackers preserves history but leaves old experience reset', () => {
   function archivedProfile() {
     const {B,page} = planner();
     page.AlbertsPlan = require('../js/alberts-model.js');
@@ -345,8 +349,7 @@ test('restoring prior trackers preserves history and its experience without trac
   assert.equal(restored.readMin(day),27);
   assert.equal(restored.habitVal(restored.get('h_lang'),day),1);
   assert.equal(restored.habitVal(restored.get('h_read'),day),1);
-  assert.equal(restored.habitVal({auto:'sport'},day),1);
-  assert.equal(restored.calc().days[day].p.habits,2*restored.XP.habit);
+  assert.equal(restored.calc().days[day].xp,0);
   assert.equal(restored.calc().days[day].xp,original.calc().days[day].xp);
   assert.equal(restored.calc().best,1);
   assert.equal(restored.calc().xpAll,original.calc().xpAll);
@@ -365,7 +368,7 @@ test('a personal calendar task named like a workout keeps occurrence-specific or
   C.toggle(first);
   assert.equal(C.done(first),true);
   assert.equal(C.done(second),false);
-  assert.equal(B.workouts().length,0);
+  assert.equal(B.list('w_').length,0);
   assert.equal(B.get('ec_cal_gym-series_'+day).calendarId,event.id);
   const shifted=B.add(day,1), moved={...first,id:'gym-moved',start:shifted+'T18:00',end:shifted+'T19:45',repeat:null,on:shifted};
   C.moveCompletions(event,moved,day,1,true);
@@ -375,13 +378,13 @@ test('a personal calendar task named like a workout keeps occurrence-specific or
   assert.equal(C.done(moved),false);
 });
 
-test('retired workout plans stay archived and old automatic workout XP remains', () => {
+test('retired workout plans are hidden and old automatic workout earns no XP', () => {
   const {B}=linkedPlanner(), day=B.today(), next=B.add(day,1);
   const plan={id:'retired-gym',sportPlan:true,activity:'gym',type:'task',title:'План тренировки',start:day,end:next};
   B.put('e_'+plan.id,plan);
   B.put('w_cal_retired-gym_'+day,{id:'cal_retired-gym_'+day,calendarId:plan.id,date:day,type:'gym',at:+B.parse(day)});
   B.put('h_sport',{id:'sport',auto:'sport',kind:'weekly',target:3,created:day});
-  assert.equal(B.calc().days[day].p.habits,B.XP.habit);
+  assert.equal(B.calc().days[day].xp,0);
   assert.equal(B.calData.events().length,0);
   assert.equal(B.calData.allEvents()[0].id,plan.id);
   assert.equal(B.boardData.completed().length,0);
@@ -391,7 +394,7 @@ test('retired workout plans stay archived and old automatic workout XP remains',
   assert.deepEqual(Array.from(B.boardData.historyLogs(day),x=>x.id),['personal']);
   assert.equal(B.exportAll().docs['w_cal_retired-gym_'+day].calendarId,plan.id);
 });
-test('unchecking or moving an old calendar workout preserves the historical workout and XP', () => {
+test('unchecking or moving a legacy ordinary calendar task preserves its linked record before cleanup', () => {
   const {B}=linkedPlanner(), today=B.today(), next=B.add(today,1);
   const event={id:'legacy-gym',type:'task',title:'Зал',start:today,end:next,on:today};
   const id='cal_'+event.id+'_'+today;
@@ -401,8 +404,8 @@ test('unchecking or moving an old calendar workout preserves the historical work
   assert.equal(B.calData.done(event),true);
   B.historyStep(()=>B.calData.toggle(event));
   assert.equal(B.calData.done(event),false);
-  assert.equal(B.workouts().length,1);
-  assert.equal(B.calc().days[today].p.habits,B.XP.habit);
+  assert.equal(B.list('w_').length,1);
+  assert.equal(B.calc().days[today].xp,0);
   B.undo();
   assert.equal(B.calData.done(event),true);
 
@@ -411,7 +414,7 @@ test('unchecking or moving an old calendar workout preserves the historical work
   assert.equal(B.calData.done(event),false);
   assert.equal(B.calData.done(moved),true);
   assert.equal(B.get('w_'+id).date,today);
-  assert.equal(B.calc().days[today].p.habits,B.XP.habit);
+  assert.equal(B.calc().days[today].xp,0);
 });
 
 test('completing a regular calendar task leaves the workout tracker alone', () => {
@@ -545,15 +548,15 @@ test('The upper navigation keeps legacy calendar, study, and notes routes reacha
     ['#/tasks/calendar/day','#/calendar/day',/data-cal-mode="day"/],
     ['#/tasks/week','#/calendar/week',/data-cal-mode="week"/],
     ['#/tasks/month','#/calendar/month',/data-cal-mode="month"/],
-    ['#/tasks/plan','#/today',/<h1>Сегодня<\/h1>/],
-    ['#/tasks/alberts','#/today',/<h1>Сегодня<\/h1>/],
-    ['#/study/alberts','#/today',/<h1>Сегодня<\/h1>/],
+    ['#/tasks/plan','#/today',/<h1 data-today-date>18\.11\.26<\/h1>/],
+    ['#/tasks/alberts','#/today',/<h1 data-today-date>18\.11\.26<\/h1>/],
+    ['#/study/alberts','#/today',/<h1 data-today-date>18\.11\.26<\/h1>/],
     ['#/study/shad','#/shad',/<h1>ШАД<\/h1>/],
     ['#/tasks/shad','#/shad',/<h1>ШАД<\/h1>/],
     ['#/notes/testing','#/notes',/<h1>Заметки<\/h1>/],
-    ['#/habits/history','#/today',/<h1>Сегодня<\/h1>/],
-    ['#/sport','#/today',/<h1>Сегодня<\/h1>/],
-    ['#/stats','#/today/stats',/<h1>Сегодня<\/h1>/],
+    ['#/habits/history','#/today',/<h1 data-today-date>18\.11\.26<\/h1>/],
+    ['#/sport','#/today',/<h1 data-today-date>18\.11\.26<\/h1>/],
+    ['#/stats','#/today/stats',/<h1 data-today-date>18\.11\.26<\/h1>/],
     ['#/read/book','#/notes',/<h1>Заметки<\/h1>/],
     ['#/notes','#/notes',/<h1>Заметки<\/h1>/]
   ]){
@@ -593,8 +596,8 @@ test('ICS import opens the shared calendar choices with the inbox selected', () 
   assert.doesNotMatch(options,/Архив/);
 });
 
-function linkedPlanner({hidden} = {}) {
-  const {B,page}=planner();
+function linkedPlanner({hidden,saved,beforeLoad} = {}) {
+  const {B,page}=planner(390,saved,beforeLoad);
   if (hidden) page.localStorage.setItem('bamboo-calendar',JSON.stringify({hidden}));
   Object.assign(page,{TextEncoder,URLSearchParams});
   page.document.querySelector=()=>null;
@@ -740,12 +743,130 @@ test('Today updates its weekly invitation at Sunday evening and civil midnight w
   now=+new Date(2026,10,23,0);
   timer.fn();
   assert.equal(slot.hidden,true);
-  assert.equal(B.today(),'2026-11-22');
+  assert.equal(B.today(),'2026-11-23');
   now=+new Date(2026,10,22,19);
   B.put('wk_'+week,{change:'Итоги уже записаны'});
   B.views.today.mount();
   assert.equal(slot.hidden,true);
   assert.doesNotMatch(B.views.today.render(),/Подведи итоги недели/);
+});
+
+test('midnight refreshes Today and its streak, preserves the quick draft and crosses month and year', () => {
+  let now=+new Date(2026,11,31,23,59), clock;
+  const listeners=new Map();
+  const {B,page}=linkedPlanner({beforeLoad(page){
+    page.Date=class extends Date {
+      constructor(...args){super(...(args.length?args:[now]));}
+      static now(){return now;}
+    };
+    page.addEventListener=(name,fn)=>listeners.set(name,[...(listeners.get(name)||[]),fn]);
+    page.setTimeout=(fn,delay)=>{if(delay===60000 || delay===86400000)clock=fn;return 1;};
+  }});
+  const old=B.today(), next='2027-01-01', calls=[];
+  for(const [id,due] of [['old-main',old],['new-main',next]])B.saveTask(B.newTask({id,title:id,due}));
+  B.editDay(old,d=>{d.top=['old-main'];});
+  B.editDay(next,d=>{d.top=['new-main'];});
+  B.setDone(B.task('old-main'),true);
+  B.inputs.todayQuickDraft({value:'Черновик через полночь'});
+  const header={textContent:'31.12.26'}, ui={
+    '[data-today-date]':header,'[data-today-level]':{},'[data-today-xp]':{},'[data-main-task-streak]':{},'#dlgScrim':{hidden:true}
+  };
+  B.$=key=>ui[key] || null;
+  B.sheetOpen=()=>false;
+  page.document.activeElement={matches:()=>true};
+  B.render=()=>calls.push('render');
+  B.on('day-change',date=>calls.push(date));
+  assert.equal(B.mainTaskStreak().count,1);
+
+  now=+new Date(2027,0,1,0,0);
+  clock();
+  assert.equal(B.today(),next);
+  assert.equal(header.textContent,'01.01.27');
+  assert.equal(ui['[data-main-task-streak]'].textContent,'1 день подряд');
+  assert.deepEqual(calls,[next]);
+  assert.match(B.views.today.render(),/value="Черновик через полночь"/);
+  assert.equal(B.mainTaskForDay(next).id,'task:new-main');
+  B.setDone(B.task('new-main'),true);
+  assert.equal(B.mainTaskStreak().count,2);
+
+  now=+new Date(2027,0,3,7,30);
+  for(const fn of listeners.get('zov-clock-resume'))fn();
+  assert.equal(header.textContent,'03.01.27');
+  assert.equal(ui['[data-main-task-streak]'].textContent,'0 дней подряд');
+  assert.deepEqual(calls,[next,'2027-01-03']);
+});
+
+test('night marks retain their historical day while pre-reset XP stays zero', () => {
+  const cutoff=+new Date(2026,10,18,14), night=+new Date(2026,10,18,2,30);
+  const {B}=planner(390,{'bamboo-civil-day-from':JSON.stringify(cutoff)});
+  B.setCfg({start:'2026-11-17'});
+  B.saveTask(B.newTask({id:'historic-night',title:'Закрыто ночью',due:'2026-11-17',done:true,doneAt:night}));
+  assert.equal(B.dayOf(night),'2026-11-17');
+  assert.equal(B.dayOf(+new Date(2026,10,19,2,30)),'2026-11-19');
+  assert.equal(B.calc().days['2026-11-17'].done,1);
+  assert.equal(B.calc().total,0);
+  const restored=planner().B;
+  restored.importAll(JSON.parse(JSON.stringify(B.exportAll())));
+  assert.equal(restored.calc().days['2026-11-17'].done,1);
+  assert.equal(restored.calc().total,0);
+  assert.equal(restored.dayOf(+new Date(2026,10,18,15)),'2026-11-18');
+});
+
+test('XP resets once and keeps newly proven tasks, steps and habit marks after a later restore', () => {
+  const date='2026-11-18', early=+new Date(date+'T20:45:00'), reset=+new Date(date+'T21:00:00');
+  const {B}=planner(390,{'bamboo-docs':JSON.stringify({
+    cfg:{start:date}, t_before:{id:'before',title:'Старое сделано',due:date,done:true,doneAt:early},
+    ['d_'+date]:{h:{sleep:1}},h_sleep:{id:'sleep',kind:'daily'},h_walk:{id:'walk',kind:'daily'}
+  })});
+  assert.equal(B.calc().level,1);
+  assert.equal(B.calc().into,0);
+  assert.equal(B.calc().need,125);
+  B.saveTask(B.newTask({id:'new',due:date,subs:[{done:true,doneAt:reset}]}));
+  B.setDone(B.task('new'),true);
+  B.historyStep(()=>B.toggleHabitMark('walk',date));
+  assert.equal(B.calc().total,19);
+  B.undo();
+  assert.equal(B.calc().total,9);
+  B.redo();
+  assert.equal(B.calc().total,19);
+
+  const copy=JSON.parse(JSON.stringify(B.exportAll()));
+  const restored=planner(390,{},page=>{
+    const fixed=reset+60000;
+    page.Date=class extends Date {static now(){return fixed;}};
+  }).B;
+  restored.importAll(copy);
+  assert.equal(restored.calc().total,19);
+  restored.importAll({app:'bamboo',docs:{t_stale:{id:'stale',due:date,done:true,doneAt:early}}});
+  assert.equal(restored.calc().total,19);
+});
+
+test('a later signed-in device honors the first XP epoch and ignores late old records', async () => {
+  const day='2026-11-18', reset=+new Date(day+'T19:00:00'), newer=reset+3600000;
+  let remote, created=[];
+  const {B,page}=planner(390,{},page=>{
+    page.Date=class extends Date {static now(){return newer;}};
+  });
+  page.BVAUTH={ready:Promise.resolve({role:'admin'})};
+  page.claude={use:async()=>({
+    collection:name=>({onSnapshot(fn){if(name==='bamboo')remote=fn;},list:async()=>[]}),
+    doc:path=>({set:async()=>created.push(path)})
+  })};
+  await B.connect();
+  const base={
+    cfg:{start:day},civilDay_first:{at:reset},
+    t_new:{id:'new',due:day,done:true,doneAt:reset+60},
+    t_old:{id:'old',due:day,done:true,doneAt:reset-60},
+    h_walk:{id:'walk',kind:'daily'},['d_'+day]:{h:{walk:1}},
+    ['xpHabit_'+day+'_walk']:{at:reset+60,value:1}
+  };
+  const publish=docs=>remote({docs:Object.entries(docs).map(([id,value])=>({id,data:()=>value}))});
+  publish(base);
+  assert.equal(B.calc().total,15);
+  publish({...base,t_laterOld:{id:'laterOld',due:day,done:true,doneAt:reset-100}});
+  assert.equal(B.calc().total,15);
+  assert.deepEqual(Array.from(B.list('civilDay_'),row=>row.at),[reset]);
+  assert.ok(created.every(path=>!path.includes('civilDay_')));
 });
 
 test('calendar week and expanded month keep ordinary events and add checkboxes only to tasks', () => {
@@ -853,7 +974,7 @@ test('today board includes checkable slots and live tasks in planner order', () 
   B.put('p_shad',{id:'shad',name:'ШАД'});
   putTask('Ручная задача ШАДа',day,{proj:'shad',ord:15});
   B.put('e_manual',{id:'manual',title:'Ручное событие ШАДа',proj:'shad',start:day+'T09:00',end:day+'T09:50'});
-  B.phx.dl={normal:{id:'normal',due:day,title:'Только просмотр'}};
+  B.phx={dl:{normal:{id:'normal',due:day,title:'Только просмотр'}}};
   const ids=()=>Array.from(B.boardData.all(),c=>c.id);
   assert.deepEqual(ids(),['event:slot:single','task:Первая','task:Ручная задача ШАДа','task:Вторая','task:Обед','event:py:'+day]);
   B.boardData.move(B.boardData.get('event:py:'+day),'done');
@@ -1091,6 +1212,7 @@ test('a cloud snapshot restores earned days without crediting old completed main
   let snapshot;
   page.BVAUTH={ready:Promise.resolve({role:'admin'})};
   page.claude={use:async()=>({
+    doc:()=>({set:async()=>{}}),
     collection:name=>({onSnapshot(fn){if(name==='bamboo')snapshot=fn;}})
   })};
   await B.connect();

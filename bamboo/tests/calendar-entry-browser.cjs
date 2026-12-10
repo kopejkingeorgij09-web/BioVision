@@ -94,6 +94,47 @@ async function run() {
       await cancel();
     }
 
+    await page.evaluate(date=>{
+      B.calendarView.selectDate(date);
+      B.acts.acMode({dataset:{v:'month'}});
+    },day);
+    const emptyCell=page.locator('.ac-month-day[data-all="'+next+'"]');
+    await emptyCell.click({button:'right',position:{x:4,y:4}});
+    await createMenu.getByRole('menuitem',{name:'Задача'}).click();
+    assert.equal(await field('taskDate').inputValue(),next);
+    assert.equal(await field('taskTime').inputValue(),'');
+    assert.equal(await field('project').isVisible(),false);
+    assert.equal(await field('notes').isVisible(),false);
+    await cancel();
+    await page.evaluate(()=>B.acts.acMode({dataset:{v:'day'}}));
+    await page.locator('[data-act=acAdd]').click();
+    await page.locator('[role=menuitem][data-kind=event]').click();
+    await field('title').fill('Материалы к семинару');
+    await field('startAt').fill(day+'T14:00');
+    await field('endAt').fill(day+'T15:40');
+    await form.locator('summary').first().click();
+    await field('notes').fill('Учебный пример');
+    const pdf='file:///Users/Shared/Sample%20reading.pdf';
+    await field('url').fill(pdf);
+    assert.equal(await form.locator('[data-act=acOpenPDF]').isVisible(),false);
+    assert.equal(await form.getByText('Чтобы открыть PDF на другом устройстве, прикрепи сам файл.').isVisible(),true);
+    assert.equal(await form.locator('a[href^="file:"]').count(),0);
+    await save();
+    await page.evaluate(()=>{
+      B.openLocalPDF=url=>window.__pdfOpened=url;
+    });
+    await page.locator('.ac-open').filter({hasText:'Материалы к семинару'}).first().click();
+    assert.equal(await field('endAt').inputValue(),day+'T15:40');
+    await form.locator('summary').first().click();
+    assert.equal(await field('notes').inputValue(),'Учебный пример');
+    assert.equal(await field('url').inputValue(),pdf);
+    const openPDF=form.getByRole('button',{name:'Открыть PDF на этом Mac'});
+    await openPDF.dispatchEvent('click');
+    assert.equal(await page.evaluate(()=>window.__pdfOpened),undefined);
+    await openPDF.click();
+    assert.equal(await page.evaluate(()=>window.__pdfOpened),pdf);
+    await cancel();
+
     await open('legacy');
     assert.equal(await field('endAt').inputValue(),next+'T00:40');
     await field('title').fill('Отменено');
@@ -171,14 +212,14 @@ async function run() {
     };
     await openOccurrence(links.one);
     await field('title').fill('Отдельное дело');
-    await field('startAt').fill(links.future+'T12:00');
-    await field('endAt').fill(links.future+'T12:45');
+    await field('taskDate').fill(links.future);
+    await field('taskTime').fill('12:00');
     await save();
     await openOccurrence(links.future);
     await field('scope').selectOption('future');
     await field('title').fill('Новая часть серии');
-    await field('startAt').fill(links.shifted+'T15:00');
-    await field('endAt').fill(links.shifted+'T15:45');
+    await field('taskDate').fill(links.shifted);
+    await field('taskTime').fill('15:00');
     await save();
     await page.reload();
     await page.waitForFunction(()=>window.B?.boardData && document.querySelector('.ac'));

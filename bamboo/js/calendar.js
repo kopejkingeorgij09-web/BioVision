@@ -119,7 +119,7 @@ function eventItem(e){
 }
 function plannerOrigin(e){
   if(e.plannerOrigin) return e.plannerOrigin;
-  if(e.icsUid || /^mirea(?:[-_:]|$)/i.test(e.id) || /^РТУ МИРЭА\s*·/im.test(e.notes || '')) return 'import';
+  if(e.icsUid) return 'import';
   return 'personal';
 }
 function plannerEventDays(from,to,accept){
@@ -564,6 +564,7 @@ function taskDetails(details,absoluteReminder){
   return `<div class="ac-task-fields"><div class="ac-edit-row">
     <label class="field">Важность<select name="priority">${[1,2,3,4].map(n=>option(n,B.PRI[n],details.pri||4)).join('')}</select></label>
     <label class="field">Цвет<select name="taskColor">${option('','Цвет календаря',color)}${B.TCOLORS.map(([v,,label])=>option(v,label,color)).join('')}${color && !B.TCOLORS.some(([v])=>v===color)?option(color,color,color):''}</select></label></div>
+    <label class="field" hidden>Длительность, мин<input type="number" name="taskDuration" min="1" max="157785120"></label>
     <label class="entry-check"><input type="checkbox" name="taskBig" ${details.big?'checked':''}> Большое дело</label>
     <label class="entry-check"><input type="checkbox" name="taskDeadline" ${details.dl?'checked':''}> Дедлайн</label>
     ${absoluteReminder?`<label class="field">Напомнить в<input type="datetime-local" ${field('absoluteReminder',details.remind?.at || '')}></label>`:''}
@@ -594,6 +595,45 @@ function plannerAttachments(planner){
     return `<div class="ac-attachment">${link?`<a ${f.url?'target="_blank" rel="noopener noreferrer"':`download="${esc(f.name)}"`} href="${esc(link)}">${esc(f.name||'Файл')}</a>`:esc(f.name||'Файл')}<label><input type="checkbox" name="detachPlanner" value="${esc(f.id)}"> Убрать</label></div>`;
   }).join('');
 }
+function showEntrySchedule(form, task, ctx) {
+  const f=form.elements;
+  form.querySelector('.ac-event-schedule').hidden=task;
+  form.querySelector('.ac-task-schedule').hidden=!task;
+  if(task){
+    f.taskDate.value=f.undated.checked?'':C.dateOf(f.startAt.value);
+    f.taskTime.value=f.undated.checked||f.allDay.checked?'':f.startAt.value.slice(11);
+    f.taskTime.disabled=!f.taskDate.value;
+    const start=f.startAt.value||ctx.e.undatedSlot?.start, end=f.endAt.value||ctx.e.undatedSlot?.end;
+    const duration=C.valid(start)&&C.valid(end)&&start.length===16&&end.length===16 ? C.span(start,end) : Number(ctx.details.est)||30;
+    f.taskDuration.value=Math.max(1,duration);
+    f.taskDuration.closest('label').hidden=!f.taskTime.value;
+  }
+}
+function updateTaskSchedule(form){
+  const f=form.elements, date=f.taskDate.value, time=f.taskTime.value, timed=!!(date&&time);
+  const duration=Math.max(1,Number(f.taskDuration.value)||30);
+  f.taskTime.disabled=!date;
+  f.taskDuration.closest('label').hidden=!timed;
+  if(timed&&(!C.validDate(date)||!f.taskDuration.validity.valid))return;
+  f.undated.checked=!date;
+  f.startAt.disabled=f.endAt.disabled=f.allDay.disabled=!date;
+  f.startAt.required=f.endAt.required=!!date;
+  f.allDay.checked=!timed;
+  f.startAt.type=f.endAt.type=timed?'datetime-local':'date';
+  f.startAt.value=timed?date+'T'+time:date;
+  f.endAt.value=timed?C.at(date,C.minuteOf(f.startAt.value)+duration):date;
+}
+function isLocalPDF(value){
+  if(!/^file:\/\/\//i.test(value))return false;
+  try{
+    const url=new URL(value);
+    return !url.host&&!url.search&&!url.hash&&/\.pdf$/i.test(decodeURIComponent(url.pathname));
+  }catch{return false;}
+}
+B.acts.acOpenPDF=(el,event)=>{
+  const url=el.closest('form')?.elements.url.value.trim();
+  if(event?.isTrusted&&url&&isLocalPDF(url))B.openLocalPDF?.(url);
+};
 function editor(e, original=null, selected=false, owner=null){
   const task=C.isTask(e);
   const keepDay=original&&protectedEntry(original);
@@ -609,16 +649,20 @@ function editor(e, original=null, selected=false, owner=null){
   const monthly = r.freq==='monthly'||r.freq==='yearly', pattern = r.days?.length&&monthly?'weekdays':'dates';
   const allDay=undated?e.undatedSlot?.start?.length!==16:allDayOf(e);
   const form=B.entryEditor({
-    id:'acEditor', classes:'ac-editor', title:e.title, notes:e.notes, project:e.proj || projectOf(e),
+    id:'acEditor', classes:'ac-editor', coreInDetails:true, title:e.title, notes:e.notes, project:e.proj || projectOf(e),
     heading:task?'Задача':'Событие', placeholder:task?'Новая задача':'Новое событие', titleAttrs:'maxlength="240" autofocus', noteAttrs:'maxlength="10000"',
     types:`<div class="ac-modes ac-types" role="group" aria-label="Тип записи"><button type="button" data-act="acType" data-v="event" aria-pressed="${!task}">Событие</button><button type="button" data-act="acType" data-v="task" aria-pressed="${task}">Задача</button></div>`,
-    schedule:`<label class="field">Начало<input type="${allDay?'date':'datetime-local'}" name="startAt" value="${esc(e.start)}" ${undated?'disabled':'required'}></label>
+    schedule:`<div class="ac-event-schedule" ${task?'hidden':''}><label class="field">Начало<input type="${allDay?'date':'datetime-local'}" name="startAt" value="${esc(e.start)}" ${undated?'disabled':'required'}></label>
       <label class="field">Конец<input type="${allDay?'date':'datetime-local'}" name="endAt" value="${esc(e.end && allDay?add(e.end,-1):e.end)}" ${undated?'disabled':'required'}></label>
       <label class="entry-check"><input type="checkbox" name="allDay" ${allDay?'checked':''} ${undated?'disabled':''}> Весь день</label>
-      <label class="entry-check"><input type="checkbox" name="undated" ${undated?'checked':''}> Без даты</label>`,
+      <label class="entry-check"><input type="checkbox" name="undated" ${undated?'checked':''}> Без даты</label></div>
+      <div class="ac-task-schedule" ${task?'':'hidden'}>
+        <label class="field">Дата<input type="date" name="taskDate" min="1900-01-01" max="2199-12-31"></label>
+        <label class="field">Время<input type="time" name="taskTime"></label>
+      </div>`,
     scope:original?.repeat && (!planner || planner.calendarEntry || predicted)?`<label class="field">Изменить<select name="scope">${scopeOptions()}</select></label>`:'',
     extraClass:'ac-extra', details:`
-      ${taskDetails(details,!!planner || !!e.reminderDraft)}
+      ${taskDetails(details,!!planner || !original || !!e.reminderDraft)}
       ${B.eventAlerts.field(e)}
       <label class="field">Повтор<select name="frequency">${option('','Никогда',r.freq||'')}${Object.entries(FREQ).map(([k,v])=>option(k,v,r.freq)).join('')}</select></label>
       <div class="ac-repeat" ${active?'':'hidden'}>
@@ -640,6 +684,8 @@ function editor(e, original=null, selected=false, owner=null){
       <label class="field">Место<input name="place" value="${esc(e.location||'')}" maxlength="240"></label>
       <label class="field">Ссылка<input name="url" type="url" value="${esc(e.url||'')}" placeholder="https://"></label>
       ${/^https?:\/\//i.test(e.url||'')?`<a class="link" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">Открыть ссылку</a>`:''}
+      <button type="button" class="btn ghost sm ac-open-pdf" data-act="acOpenPDF" hidden>Открыть PDF на этом Mac</button>
+      <small class="muted ac-local-pdf-help" hidden>Чтобы открыть PDF на другом устройстве, прикрепи сам файл.</small>
       <label class="field">Вложения<input type="file" name="files" multiple><small>До 700 КБ на файл, фотографии сжимаются.</small></label>
       ${(e.attachments||[]).map(getFile).filter(f=>f?.data?.startsWith('data:')).map(f=>
         `<div class="ac-attachment"><a href="${esc(f.data)}" download="${esc(f.name)}">${esc(f.name)}</a>
@@ -658,6 +704,15 @@ function editor(e, original=null, selected=false, owner=null){
     const target=focusOrigin?.isConnected && focusOrigin!==document.body?focusOrigin:ctx.returnSelector && B.$(ctx.returnSelector);
     target?.focus?.({preventScroll:true});
   });
+  showEntrySchedule(form,task,ctx);
+  const localPDFButton=form.querySelector('.ac-open-pdf'), pdfHelp=form.querySelector('.ac-local-pdf-help');
+  const updatePDF=()=>{
+    const local=isLocalPDF(form.elements.url.value.trim());
+    localPDFButton.hidden=!local||typeof B.openLocalPDF!=='function';
+    pdfHelp.hidden=!local;
+  };
+  form.elements.url.addEventListener('input',updatePDF);
+  updatePDF();
   editContext.initialValues=Object.fromEntries(Object.entries(editorFields).map(([key,name])=>[key,form.elements[name].value]));
   form.querySelector('.ac-task-fields').hidden=!task;
   if(e.reminderDraft){ctx.suggestedReminder=e.reminderDraft;form.elements.absoluteReminder.value=e.reminderDraft;form.querySelector('.entry-extra').open=true;}
@@ -684,7 +739,9 @@ function editor(e, original=null, selected=false, owner=null){
   }
   form.addEventListener('change',ev=>{
     const f=form.elements;
-    if(e.reminderDraft && ev.target===f.startAt && f.absoluteReminder.value===ctx.suggestedReminder){
+    const taskSlot=ev.target===f.taskDate||ev.target===f.taskTime||ev.target===f.taskDuration;
+    if(taskSlot&&ctx.task)updateTaskSchedule(form);
+    if(e.reminderDraft && (ev.target===f.startAt||taskSlot) && f.absoluteReminder.value===ctx.suggestedReminder){
       ctx.suggestedReminder=C.dateOf(f.startAt.value)+'T'+(f.startAt.value.slice(11)||'09:00');
       if(C.valid(ctx.suggestedReminder))f.absoluteReminder.value=ctx.suggestedReminder;
     }
@@ -734,7 +791,8 @@ function draftFrom(form,ctx){
   if (!draft.title) throw Error('Введи название.');
   const freq=f.frequency.value, until=f.repeatEnd.value==='until'?f.until.value:'';
   if (freq && f.repeatEnd.value==='until' && (!C.validDate(until)||until<C.dateOf(start))) throw Error('Выбери дату окончания повтора после начала.');
-  if (f.url.value && !/^https?:\/\//i.test(f.url.value)) throw Error('Ссылка должна начинаться с http:// или https://.');
+  const url=f.url.value.trim();
+  if (url && !/^https?:\/\//i.test(url) && !isLocalPDF(url)) throw Error('Добавь ссылку http://, https:// или путь file:/// к локальному PDF.');
   const m=freq==='monthly'||freq==='yearly', weekdays=m&&f.monthPattern.value==='weekdays';
   const monthDays=m&&!weekdays&&f.monthDays.value.trim()?f.monthDays.value.replace(/−/g,'-').split(',').map(Number):[];
   if(monthDays.some(n=>!Number.isInteger(n)||!n||Math.abs(n)>31)) throw Error('Числа месяца должны быть от 1 до 31, отрицательные считаются с конца.');
@@ -745,7 +803,7 @@ function draftFrom(form,ctx){
     month:freq==='yearly'&&monthDays.length+weekDays.length ? Number(start.slice(5,7)) : 0}:null;
   const type = ctx.type || ctx.e.type || 'event';
   return {...draft,type,habitId:ctx.e.habitId||'',
-    repeat:ctx.original&&!ctx.repeatEdited?ctx.e.repeat||null:repeat,location:f.place.value.trim(),url:f.url.value.trim(),
+    repeat:ctx.original&&!ctx.repeatEdited?ctx.e.repeat||null:repeat,location:f.place.value.trim(),url,
     alerts:B.eventAlerts.read(f.androidAlert,ctx.e)};
 }
 function writeOccurrence(original, on, draft, scope){
@@ -906,7 +964,7 @@ async function submitEditor(form){
       throw Error('Для переноса без даты выбери одно вхождение серии.');
     if(ctx.e.reminderDraft && !f.absoluteReminder.value && !draft.alerts.length)throw Error('Укажи время напоминания.');
     const asPlanner=plannerFormat(ctx,draft);
-    const newPlanner=!ctx.original && (ctx.e.reminderDraft || ctx.e.duplicatePlanner || (asPlanner && !draft.location && !draft.url && !draft.attachments.length));
+    const newPlanner=!ctx.original && (ctx.e.reminderDraft || ctx.e.duplicatePlanner || (draft.type==='task' && patch.remind?.at) || (asPlanner && !draft.location && !draft.url && !draft.attachments.length));
     B.historyStep(()=>{
       files.forEach(file=>B.put('ef_'+file.id,file));
       if(ctx.predicted){
@@ -947,6 +1005,7 @@ B.acts.acType=el=>{
   editContext.task=el.dataset.v==='task';
   const form=el.closest('form');
   form.querySelectorAll('[data-act="acType"]').forEach(btn=>btn.setAttribute('aria-pressed',btn===el));
+  showEntrySchedule(form,editContext.task,editContext);
   form.querySelector('.ac-task-fields').hidden=!editContext.task;
   form.querySelector('.entry-head h2').textContent=editContext.task?'Задача':'Событие';
   form.elements.title.placeholder=editContext.task?'Новая задача':'Новое событие';
@@ -957,7 +1016,7 @@ B.acts.acType=el=>{
 };
 // Only keep the transient menu while its calendar view is mounted.
 let dismissCreate;
-function createMenu(draft,anchor,point,includeReminder=false){
+function createMenu(draft,anchor,point){
   dismissCreate?.();
   const menu=document.createElement('div');
   menu.className='ac-create-menu';
@@ -968,8 +1027,7 @@ function createMenu(draft,anchor,point,includeReminder=false){
   if(timed && anchor.matches('[data-col]'))markDraft({...draft,title:interval},false);
   menu.innerHTML=`<p>${esc(fmt(C.dateOf(draft.start)))} · ${interval}</p>
     <button type="button" role="menuitem" data-kind="event">${icon('cal')}Событие</button>
-    <button type="button" role="menuitem" data-kind="task">${icon('list')}Задача</button>
-    ${includeReminder?`<button type="button" role="menuitem" data-kind="reminder">${icon('bell')}Напоминание</button>`:''}`;
+    <button type="button" role="menuitem" data-kind="task">${icon('list')}Задача</button>`;
   document.body.append(menu);
   const rect=anchor.getBoundingClientRect(), x=point?.x??rect.left, y=point?.y??rect.bottom;
   menu.style.left=B.clamp(x,6,innerWidth-menu.offsetWidth-6)+'px';
@@ -1008,17 +1066,20 @@ function createMenu(draft,anchor,point,includeReminder=false){
     const choice=ev.target.closest('button');
     if(!choice)return;
     dismiss();
-    if(choice.dataset.kind==='reminder')B.newTaskReminder(draft.start,draft.end);
-    else editor({...draft,type:choice.dataset.kind},null,true);
+    editor({...draft,type:choice.dataset.kind},null,true);
   });
   items[0].focus({preventScroll:true});
 }
 B.acts.acAdd=el=>{
   const draft=newTimed(date);
   if (touchEntry()) return editor({...draft,type:'event'},null,true);
-  createMenu(draft,el?.getBoundingClientRect?el:B.$('.ac-add'),null,true);
+  createMenu(draft,el?.getBoundingClientRect?el:B.$('.ac-add'));
 };
-B.acts.acNewDay=el=>createMenu(newAll(el.dataset.d),el,null,true);
+B.acts.acNewDay=el=>{
+  const draft=newAll(el.dataset.d);
+  if(touchEntry())editor({...draft,type:'event'},null,true);
+  else createMenu(draft,el);
+};
 function fromNode(el){
   const {k,id,on,start,end}=el.dataset;
   return {kind:k,id,on,start,end};

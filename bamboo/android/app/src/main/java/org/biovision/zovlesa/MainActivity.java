@@ -49,6 +49,7 @@ public final class MainActivity extends Activity {
     private StringBuilder download;
     private String name, mime;
     private byte[] pendingSave;
+    private boolean openSavedPDF;
     private AppUpdater updater;
     void updateStatus(org.json.JSONObject data){web.evaluateJavascript("window.zovUpdateStatus?.("+data.toString()+")",null);}
 
@@ -260,6 +261,7 @@ public final class MainActivity extends Activity {
                 case "updateCheck": updater.check(); break;
                 case "updateInstall": updater.install(); break;
                 case "start":
+                    openSavedPDF = packet.optBoolean("openPDF");
                     name = packet.getString("name").replaceAll("[\\\\/\\p{Cntrl}]", "_").trim();
                     if (name.isEmpty()) name = "zov-lesa";
                     if (name.length() > 200) name = name.substring(0, 200);
@@ -278,6 +280,8 @@ public final class MainActivity extends Activity {
                 case "end":
                     if (download == null) return;
                     pendingSave = Base64.decode(download.toString(), Base64.DEFAULT);
+                    openSavedPDF &= isPDF(pendingSave);
+                    if (openSavedPDF) mime = "application/pdf";
                     download = null;
                     startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE).setType(mime)
@@ -289,6 +293,7 @@ public final class MainActivity extends Activity {
         } catch (JSONException | IllegalArgumentException | ActivityNotFoundException e) {
             download = null;
             pendingSave = null;
+            openSavedPDF = false;
             toast("Не удалось сохранить файл");
         }
     }
@@ -301,19 +306,37 @@ public final class MainActivity extends Activity {
             cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
         } else if (request == SAVE) {
             byte[] bytes = pendingSave;
+            boolean showPDF = openSavedPDF;
             pendingSave = null;
+            openSavedPDF = false;
             if (result != RESULT_OK || data == null || data.getData() == null || bytes == null) return;
             Uri target = data.getData();
             new Thread(() -> {
                 try (OutputStream stream = getContentResolver().openOutputStream(target, "w")) {
                     if (stream == null) throw new IOException("Missing output");
                     stream.write(bytes);
-                    runOnUiThread(() -> toast("Файл сохранён"));
                 } catch (IOException | SecurityException e) {
                     runOnUiThread(() -> toast("Не удалось сохранить файл"));
+                    return;
                 }
+                runOnUiThread(() -> {
+                    if (showPDF && "content".equals(target.getScheme())) showSavedPDF(target);
+                    else toast("Файл сохранён");
+                });
             }).start();
         }
+    }
+
+    private static boolean isPDF(byte[] bytes) {
+        return bytes.length >= 5 && bytes[0] == '%' && bytes[1] == 'P'
+                && bytes[2] == 'D' && bytes[3] == 'F' && bytes[4] == '-';
+    }
+
+    private void showSavedPDF(Uri target) {
+        Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(target,"application/pdf")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivity(view); }
+        catch (ActivityNotFoundException | SecurityException e) { toast("PDF сохранён. Открой его в разделе «Файлы»"); }
     }
 
     private void toast(String message) {

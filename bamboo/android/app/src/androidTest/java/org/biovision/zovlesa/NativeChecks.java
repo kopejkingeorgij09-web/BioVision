@@ -71,8 +71,9 @@ public final class NativeChecks extends Instrumentation {
                 +"const cell=B.$('[data-all=\"'+day+'\"]');"
                 + "if(!cell.querySelector('.ac-all-new'))B.$('.ac-axis-label').click();"
                 +"B.$('[data-all=\"'+day+'\"] .ac-all-new').click();"
-                +"B.$('.ac-create-menu [data-kind=reminder]').click();"
-                +"const form=B.$('#acEditor');form.elements.title.value=title;form.requestSubmit();"
+                +"B.$('.ac-create-menu [data-kind=task]').click();"
+                +"const form=B.$('#acEditor');form.elements.title.value=title;form.querySelector('details.entry-extra').open=true;"
+                +"form.elements.absoluteReminder.value=day+'T09:00';form.requestSubmit();"
                 +"const task=B.tasks().find(t=>t.title===title);return [task.id,day,task.due,task.time];})()");
         check(created != null && created.startsWith("["), "All-day menu did not create a reminder");
         JSONArray result = new JSONArray(created);

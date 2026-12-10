@@ -3,9 +3,55 @@ import WebKit
 import Network
 import CryptoKit
 import UserNotifications
+import UniformTypeIdentifiers
 
 let releaseRoot = "https://kopejkingeorgij09-web.github.io/BioVision/releases/zov-lesa/"
 let bundleID = "org.biovision.zovlesa.mac"
+
+private let pdfHeader = Data("%PDF-".utf8)
+
+private func localPDFURL(_ value: String) -> URL? {
+    guard value.utf8.count <= 8192, value.prefix(8).lowercased() == "file:///",
+          let components = URLComponents(string: "file" + value.dropFirst(4)),
+          components.host?.isEmpty != false, components.query == nil, components.fragment == nil,
+          let url = components.url, url.isFileURL, url.pathExtension.lowercased() == "pdf",
+          url.path.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+    return url
+}
+
+private func checkedLocalPDF(_ selected: URL) -> URL? {
+    let candidate = selected.standardizedFileURL.resolvingSymlinksInPath()
+    guard candidate.isFileURL, candidate.pathExtension.lowercased() == "pdf",
+          (try? candidate.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+          let handle = try? FileHandle(forReadingFrom: candidate) else { return nil }
+    defer { try? handle.close() }
+    guard (try? handle.read(upToCount: pdfHeader.count)) == pdfHeader else { return nil }
+    return candidate
+}
+
+private func testLocalPDFValidation() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("zov-pdf-test-"+UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("Проверка доступа.pdf")
+    var page = CGRect(x: 0, y: 0, width: 120, height: 160)
+    let failure = NSError(domain: "ZovPDFTest", code: 1)
+    guard let pdf = CGContext(file as CFURL, mediaBox: &page, nil) else { throw failure }
+    pdf.beginPDFPage(nil)
+    pdf.endPDFPage()
+    pdf.closePDF()
+    let renamed = directory.appendingPathComponent("Проверка доступа.txt")
+    try FileManager.default.copyItem(at: file, to: renamed)
+    let invalid = directory.appendingPathComponent("Не PDF.pdf")
+    try Data("plain text".utf8).write(to: invalid)
+    let missing = directory.appendingPathComponent("Нет файла.pdf")
+    guard localPDFURL(file.absoluteString) == file,
+          checkedLocalPDF(file)?.path == file.resolvingSymlinksInPath().path,
+          localPDFURL(renamed.absoluteString) == nil,
+          checkedLocalPDF(invalid) == nil, checkedLocalPDF(missing) == nil,
+          localPDFURL("file://remote.invalid/document.pdf") == nil,
+          localPDFURL("https://example.com/document.pdf") == nil else { throw failure }
+}
 
 final class LocalWebServer {
     private var listener: NWListener?
@@ -361,12 +407,95 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     @objc func settings(){web.evaluateJavaScript("location.hash='#/settings'",completionHandler:nil)}
+    private var pdfPromptOpen = false
+
+    private func showPDFError() {
+        let alert = NSAlert()
+        alert.messageText = "PDF не удалось открыть"
+        alert.informativeText = "Выбери доступный PDF на этом Mac или прикрепи файл к событию, чтобы открыть его на других устройствах."
+        alert.addButton(withTitle: "Выбрать PDF…")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { self.chooseLocalPDF() }
+            else { self.pdfPromptOpen = false }
+        }
+    }
+
+    private func displayPDF(_ url: URL) {
+        guard let file = checkedLocalPDF(url), NSWorkspace.shared.open(file) else {
+            showPDFError()
+            return
+        }
+        pdfPromptOpen = false
+    }
+
+    private func chooseLocalPDF() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.beginSheetModal(for: window) { result in
+            if result == .OK, let url = panel.url { self.displayPDF(url) }
+            else { self.pdfPromptOpen = false }
+        }
+    }
+
+    private func openLocalPDF(_ value: String) {
+        guard !pdfPromptOpen, let url = localPDFURL(value) else { return }
+        pdfPromptOpen = true
+        let alert = NSAlert()
+        alert.messageText = "Открыть PDF на этом Mac?"
+        alert.informativeText = url.path
+        alert.addButton(withTitle: "Открыть")
+        alert.addButton(withTitle: "Выбрать PDF…")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { self.displayPDF(url) }
+            else if response == .alertSecondButtonReturn { self.chooseLocalPDF() }
+            else { self.pdfPromptOpen = false }
+        }
+    }
+
+    private func openPDFAttachment(_ encoded: String, name: String) {
+        guard !pdfPromptOpen else { return }
+        pdfPromptOpen = true
+        guard encoded.utf8.count <= 1_000_000, let data = Data(base64Encoded: encoded),
+              data.starts(with: pdfHeader) else { showPDFError(); return }
+        let scalars = URL(fileURLWithPath: name).lastPathComponent.unicodeScalars
+            .filter { !CharacterSet.controlCharacters.contains($0) }.prefix(120)
+        let filename = String(String.UnicodeScalarView(scalars))
+        let fallback = "Вложение.pdf"
+        let safeName = filename.lowercased().hasSuffix(".pdf") ? filename : fallback
+        let alert = NSAlert()
+        alert.messageText = "Открыть вложение PDF?"
+        alert.informativeText = safeName
+        alert.addButton(withTitle: "Открыть")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { self.pdfPromptOpen = false; return }
+            do {
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent("zov-preview-"+UUID().uuidString)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                let file = directory.appendingPathComponent(safeName)
+                try data.write(to: file, options: .atomic)
+                self.displayPDF(file)
+            } catch { self.showPDFError() }
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         let origin=message.frameInfo.securityOrigin
         guard message.frameInfo.isMainFrame, origin.host=="127.0.0.1", origin.port == Int(server.port),
-              let raw=message.body as? String else {return}
+              let raw=message.body as? String, raw.utf8.count<=1_005_000 else {return}
         guard let bytes=raw.data(using:.utf8),let data=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any] else {return}
         switch data["op"] as? String {
+        case "openLocalPDF":
+            if let url=data["url"] as? String {openLocalPDF(url)}
+        case "openPDFAttachment":
+            if let payload=data["base64"] as? String, let name=data["name"] as? String {
+                openPDFAttachment(payload,name:name)
+            }
         case "updateCheck":checkUpdate()
         case "updateInstall":installUpdate()
         case "updateStatus":status("idle","Проверь наличие новой версии приложения")
@@ -446,6 +575,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func run(_ executable:String,_ arguments:[String])throws{let task=Process();task.executableURL=URL(fileURLWithPath:executable);task.arguments=arguments;try task.run();task.waitUntilExit();if task.terminationStatus != 0{throw NSError(domain:"Process",code:Int(task.terminationStatus))}}
 }
 let args=ProcessInfo.processInfo.arguments
+if args.contains("--self-test") {
+    do { try testLocalPDFValidation(); print("PASS: synthetic PDF and missing, invalid or remote paths") }
+    catch { fputs("FAIL: local PDF validation \(error)\n",stderr);exit(1) }
+}
 if args.count==5 && args[1]=="--verify-archive" {
     do{_ = try AppDelegate().unpackArchive(URL(fileURLWithPath:args[2]),expected:args[3],build:Int(args[4]) ?? 0);print("PASS: archive hash, app identity, version and code signature");exit(0)}catch{fputs("REJECTED: \(error)\n",stderr);exit(1)}
 }

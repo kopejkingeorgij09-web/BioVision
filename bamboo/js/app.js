@@ -7,6 +7,20 @@ const NAV = [
 ];
 const editing = 'input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]';
 
+const desktop = window.ZovDesktop;
+if (typeof desktop?.postMessage === 'function') {
+  B.openLocalPDF = url => desktop.postMessage(JSON.stringify({op:'openLocalPDF',url}));
+  document.addEventListener('click', event => {
+    if (!event.isTrusted) return;
+    const link = event.target.closest('a[download]');
+    if (!link) return;
+    const format = /^data:(application\/pdf|application\/octet-stream);base64,([A-Za-z0-9+/=]+)$/i.exec(link.getAttribute('href') || '');
+    if (!format || (!/pdf$/i.test(format[1]) && !/\.pdf$/i.test(link.download))) return;
+    event.preventDefault();
+    desktop.postMessage(JSON.stringify({op:'openPDFAttachment',name:link.download,base64:format[2]}));
+  },true);
+}
+
 /* ---------- маршрут ---------- */
 /* ярлыки Android (долгое нажатие на иконку) и «Поделиться»: открывают быстрый ввод поверх «Сегодня» */
 function capture(text){

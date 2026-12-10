@@ -508,3 +508,9 @@ body:has(#main > .ac[data-day-fullscreen]) #main {margin:0}
   content:"";box-sizing:border-box;position:absolute;inset-inline:0;top:var(--ac-key-hour,37.5%);height:var(--ac-hour);
   border:2px solid var(--accent);border-radius:5px;z-index:3;pointer-events:none;
 }
+
+/* The two forms share the existing entry grid while keeping one set of saved times. */
+.ac-event-schedule,.ac-task-schedule { display:contents }
+@media (min-width:360px) and (max-width:520px) {
+  .entry-editor .entry-grid:has(.ac-task-schedule:not([hidden])) { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) }
+}

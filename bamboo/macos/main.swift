@@ -244,32 +244,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 guard case .success(let value) = result, value as? Bool == true else {
                     fputs("FAIL: Mac legacy history/navigation/update bridge \(result)\n",stderr);exit(1)
                 }
-                self.testTheme("dark",appearance:.darkAqua) {
-                    self.testTheme("light",appearance:.aqua) {
-                        print("PASS: WebView theme reaches the native window")
-                        self.testCalendarLayout()
+                self.testTheme("dark", appearance:.darkAqua, shade:8) {
+                    self.testTheme("gray", appearance:.darkAqua, shade:24) {
+                        self.testTheme("light", appearance:.aqua, shade:255) {
+                            print("PASS: black, gray and light WebView themes reach the native window")
+                            self.testCalendarLayout()
+                        }
                     }
                 }
             }
         }
     }
-    private func testTheme(_ theme:String, appearance:NSAppearance.Name, finish:@escaping ()->Void) {
+    private func testTheme(_ theme:String, appearance:NSAppearance.Name, shade:Int, finish:@escaping ()->Void) {
         web.evaluateJavaScript("window.ZovTheme.set('\(theme)');window.ZovTheme.current()") { result,error in
             guard result as? String == theme else {
                 fputs("FAIL: applying theme \(theme) in WebView \(String(describing:error))\n",stderr)
                 exit(1)
             }
-            self.waitForTheme(appearance,remaining:30,finish:finish)
+            self.waitForTheme(appearance,shade:shade,remaining:30,finish:finish)
         }
     }
-    private func waitForTheme(_ appearance:NSAppearance.Name, remaining:Int, finish:@escaping ()->Void) {
-        if window.appearance?.name == appearance {finish();return}
+    private func waitForTheme(_ appearance:NSAppearance.Name, shade:Int, remaining:Int, finish:@escaping ()->Void) {
+        if window.appearance?.name == appearance,
+           let color = window.backgroundColor.usingColorSpace(.sRGB),
+           [color.redComponent,color.greenComponent,color.blueComponent].allSatisfy({abs($0*255-CGFloat(shade))<1}) {
+            finish();return
+        }
         guard remaining > 0 else {
             fputs("FAIL: native window did not change appearance\n",stderr)
             exit(1)
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+0.1) {
-            self.waitForTheme(appearance,remaining:remaining-1,finish:finish)
+            self.waitForTheme(appearance,shade:shade,remaining:remaining-1,finish:finish)
         }
     }
     private func testCalendarLayout() {
@@ -522,10 +528,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     private func applyTheme(_ theme:String, persist:Bool) {
-        guard theme == "light" || theme == "dark" else { return }
-        let dark = theme == "dark"
-        let shade:CGFloat = 8.0 / 255.0
-        let color = dark ? NSColor(srgbRed:shade,green:shade,blue:shade,alpha:1) : .white
+        let shade:CGFloat
+        switch theme {
+        case "light": shade = 1
+        case "dark": shade = 8.0 / 255.0
+        case "gray": shade = 24.0 / 255.0
+        default: return
+        }
+        let dark = theme != "light"
+        let color = NSColor(srgbRed:shade,green:shade,blue:shade,alpha:1)
         window.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
         window.backgroundColor = color
         web.underPageBackgroundColor = color

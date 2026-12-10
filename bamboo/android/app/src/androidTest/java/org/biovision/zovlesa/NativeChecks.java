@@ -274,6 +274,7 @@ public final class NativeChecks extends Instrumentation {
             java.lang.reflect.Field field=MainActivity.class.getDeclaredField("web");field.setAccessible(true);web=(WebView)field.get(activity);
             waitForBundledUI();
             checkTheme("dark", 0xff080808);
+            checkTheme("gray", 0xff181818);
             checkTheme("light", 0xffffffff);
             check("true".equals(js("(()=>{const day=B.add(B.today(),-1);"
                 +"B.saveDay(day,{notebook:'Прежняя личная запись'});"

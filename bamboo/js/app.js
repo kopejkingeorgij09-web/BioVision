@@ -171,6 +171,7 @@ B.views.settings = {
   title: 'Настройки',
   render(){
     const me = window.BVAUTH && BVAUTH.me;
+    const theme = window.ZovTheme?.current();
     return `<div class="page settings-page">
       <header class="page-h"><div><div class="eyebrow">Настройки</div><h1>не хуйня</h1></div><button type="button" class="btn ghost" data-act="settingsKeys">${icon('key')} Горячие клавиши</button></header>
       <div class="cols">
@@ -194,7 +195,8 @@ B.views.settings = {
               <label for="app-theme">Тема</label>
               <select id="app-theme" data-in="appTheme">
                 <option value="light">Светлая</option>
-                <option value="dark" ${window.ZovTheme?.current()==='dark'?'selected':''}>Чёрная</option>
+                <option value="dark" ${theme==='dark'?'selected':''}>Чёрная</option>
+                <option value="gray" ${theme==='gray'?'selected':''}>Серая</option>
               </select>
             </div>
           </section>

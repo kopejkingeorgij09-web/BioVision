@@ -148,9 +148,13 @@ public final class MainActivity extends Activity {
     }
 
     private void applyTheme(String theme, boolean persist) {
-        if (!"light".equals(theme) && !"dark".equals(theme)) return;
-        boolean dark = "dark".equals(theme);
-        int color = dark ? 0xff080808 : Color.WHITE;
+        if (!"light".equals(theme) && !"dark".equals(theme) && !"gray".equals(theme)) return;
+        boolean dark = !"light".equals(theme);
+        int color = switch (theme) {
+            case "dark" -> 0xff080808;
+            case "gray" -> 0xff181818;
+            default -> Color.WHITE;
+        };
         root.setBackgroundColor(color);
         web.setBackgroundColor(color);
         getWindow().setStatusBarColor(color);

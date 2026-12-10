@@ -647,6 +647,65 @@ test('Today uses an explicit main task and keeps it selected after ordinary comp
   assert.equal(B.day(date).top[0],'selected');
 });
 
+test('a task saved on the Board appears on the calendar and can become the main task with Inbox hidden',()=>{
+  const {B,page}=linkedPlanner({hidden:['inbox']}), date=B.today();
+  page.location.hash='#/board';
+  let save, sheet;
+  B.sheet=markup=>{sheet=markup;};
+  B.closeSheet=()=>{};
+  B.$=selector=>{
+    assert.equal(selector,'#board-editor');
+    return {addEventListener:(type,handler)=>{assert.equal(type,'submit');save=handler;}};
+  };
+  B.acts.boardAdd({dataset:{lane:'plan',day:date}});
+  save({
+    preventDefault(){},
+    currentTarget:{elements:{
+      title:{value:'Дело с доски'},notes:{value:''},steps:{value:''},lane:{value:'plan'}
+    }}
+  });
+  const task=B.tasks().find(item=>item.title==='Дело с доски');
+  assert.equal(task.due,date);
+  assert.match(B.views.board.render(),/Дело с доски/);
+  B.put('e_inbox-event',{id:'inbox-event',type:'event',title:'Событие во Входящих',
+    proj:'inbox',start:date+'T12:00',end:date+'T13:00'});
+  const calendar=()=>B.views.calendar.render('day');
+  B.$=()=>null;
+  B.acts.acAllToggle();
+  assert.match(calendar(),/Дело с доски/);
+  assert.doesNotMatch(calendar(),/Событие во Входящих/);
+  B.acts.todayMainPick({dataset:{d:date}});
+  assert.match(sheet,/Дело с доски/);
+  assert.doesNotMatch(sheet,/Событие во Входящих/);
+  B.acts.todayMainSelect({dataset:{d:date,key:'task:'+task.id+':'+date}});
+  assert.equal(B.mainTaskForDay(date).item.id,task.id);
+
+  B.inputs.acFilter({dataset:{id:'@tasks'},checked:false},{type:'change'});
+  assert.doesNotMatch(calendar(),/Дело с доски/);
+  B.editDay(date,day=>{day.top=[];});
+  B.acts.todayMainPick({dataset:{d:date}});
+  assert.match(sheet,/Дело с доски/);
+  B.acts.todayMainSelect({dataset:{d:date,key:'task:'+task.id+':'+date}});
+  assert.equal(B.mainTaskForDay(date).item.id,task.id);
+});
+
+test('Inbox visibility covers older planner task forms without changing calendar event filters',()=>{
+  const {B}=linkedPlanner({hidden:['inbox']}), date=B.today();
+  const slot={start:date+'T12:00',end:date+'T13:00',type:'task'};
+  const older=B.newTask({id:'older',title:'Прежняя задача',due:date});
+  delete older.proj;
+  B.saveTask(older);
+  B.saveTask(B.newTask({id:'advanced',title:'Задача с календарной записью',due:date,
+    calendarEntry:{...slot,id:'planner/advanced',plannerId:'advanced'}}));
+  B.put('e_standalone',{...slot,id:'standalone',title:'Самостоятельная запись',proj:'inbox'});
+  const ids=()=>Array.from(B.calendarView.itemsBetween(date,date),item=>item.id);
+  assert.deepEqual(ids(),['older','planner/advanced']);
+  B.inputs.acFilter({dataset:{id:'inbox'},checked:true},{type:'change'});
+  assert.deepEqual(ids(),['older','planner/advanced','standalone']);
+  B.inputs.acFilter({dataset:{id:'@tasks'},checked:false},{type:'change'});
+  assert.deepEqual(ids(),[]);
+});
+
 test('Today completes a crowned calendar task through the shared occurrence action',()=>{
   const {B}=linkedPlanner(), date=B.today();
   const event={id:'primary',type:'task',title:'Выбранное вхождение',

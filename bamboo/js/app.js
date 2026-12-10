@@ -189,6 +189,16 @@ B.views.settings = {
         </div>
         <div class="col">
           <section class="card">
+            <h2>Оформление</h2>
+            <div class="field">
+              <label for="app-theme">Тема</label>
+              <select id="app-theme" data-in="appTheme">
+                <option value="light">Светлая</option>
+                <option value="dark" ${window.ZovTheme?.current()==='dark'?'selected':''}>Чёрная</option>
+              </select>
+            </div>
+          </section>
+          <section class="card">
             <h2>${icon('copy')}Резервная копия</h2>
             <p class="muted">Копия всех записей, включая историю и заметки.</p>
             <div class="row"><button class="btn" data-act="export">Скачать копию</button><label class="btn ghost">Загрузить из файла<input type="file" accept="application/json,.json" data-in="import" hidden></label></div>
@@ -202,6 +212,9 @@ B.views.settings = {
       ${B.keyboardGuide()}
     </div>`;
   }
+};
+B.inputs.appTheme = (el, event) => {
+  if (event.type === 'change') window.ZovTheme?.set(el.value);
 };
 B.acts.login = async () => {
   const msg = B.$('#loginMsg'); msg.textContent = 'Проверяю…';

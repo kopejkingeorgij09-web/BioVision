@@ -1,7 +1,7 @@
 // Service worker: нужен, чтобы сайт можно было установить как приложение.
 // Версионированные ресурсы (?v=...) отдаются сразу из кеша для быстрого старта; HTML и JSON идут сначала в сеть (no-cache мимо кеша GitHub Pages).
 // Запросы к другим доменам (Supabase, шрифты) не трогаем.
-const CACHE = 'zov-lesa-v39';
+const CACHE = 'zov-lesa-v40';
 // The first visit can precede worker activation. Save the same shell
 // assets the installed app will request on its first offline launch.
 async function cacheShell(){

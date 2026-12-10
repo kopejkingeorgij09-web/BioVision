@@ -136,7 +136,7 @@ B.inputs.wkChange = el => B.put('wk_' + el.dataset.w, {change: el.value, at: Dat
 
 function levelCard(){
   const c=B.calc(), xp=B.XP;
-  return `<section class="card level-guide"><h2>${icon('tree')}Уровень ${c.level}</h2>
+  return `<section class="card level-guide"><h2>Уровень ${c.level}</h2>
     <p>Накоплено <b>${B.num(c.total)} XP</b>. До уровня ${c.level+1} осталось <b>${B.num(c.need-c.into)} XP</b>.</p>
     ${B.bar(c.frac)}
     <details><summary>Как считаются уровни</summary>

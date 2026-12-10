@@ -64,6 +64,22 @@ public final class NativeChecks extends Instrumentation {
         throw new AssertionError("Calendar reminder " + id + " expected in native schedule: " + present);
     }
 
+    private void checkTheme(String theme, int color) throws Exception {
+        check("true".equals(js("window.ZovTheme.set(" + JSONObject.quote(theme)
+                + ");window.ZovTheme.current()===" + JSONObject.quote(theme))), "Web theme did not change");
+        for (int attempt = 0; attempt < 30; attempt++) {
+            AtomicReference<Boolean> matching = new AtomicReference<>(false);
+            runOnMainSync(() -> {
+                android.graphics.drawable.Drawable background = ((View) web.getParent()).getBackground();
+                matching.set(background instanceof android.graphics.drawable.ColorDrawable
+                        && ((android.graphics.drawable.ColorDrawable) background).getColor() == color);
+            });
+            if (matching.get()) return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Android system bar background did not switch to " + theme);
+    }
+
     private void checkCalendarReminder(Context context) throws Exception {
         String created = js("(()=>{const day=B.add(B.today(),2), title='Calendar reminder '+Date.now();"
                 +"B.calendarView.selectDate(day);location.hash='#/calendar';B.render(true);"
@@ -257,6 +273,8 @@ public final class NativeChecks extends Instrumentation {
             Activity activity=startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             java.lang.reflect.Field field=MainActivity.class.getDeclaredField("web");field.setAccessible(true);web=(WebView)field.get(activity);
             waitForBundledUI();
+            checkTheme("dark", 0xff080808);
+            checkTheme("light", 0xffffffff);
             check("true".equals(js("(()=>{const day=B.add(B.today(),-1);"
                 +"B.saveDay(day,{notebook:'Прежняя личная запись'});"
                 +"B.saveTask(B.newTask({id:'nativetoday',title:'Дело дня',due:B.today()}));"

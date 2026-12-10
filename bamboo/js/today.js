@@ -107,7 +107,8 @@ function agendaAttrs(e){
 }
 function mainChoices(date){
   const cards = new Set(crownCandidates(date).map(card=>card.id));
-  return dayEntries(date).filter(item=>!item.ghost && !item.done && cards.has(cardIdFor(item)));
+  const entries = B.calendarView?.itemsBetween(date,date,{includeHidden:true}) || [];
+  return entries.filter(item=>!item.ghost && !item.done && cards.has(cardIdFor(item)));
 }
 B.mainTaskForDay = date => {
   const day = B.day(date);
@@ -546,7 +547,7 @@ B.views.today = {
         <div class="today-header-actions">
           <button type="button" class="btn today-notes" data-act="dayNotes" data-d="${c.today}" aria-haspopup="dialog"${B.dailyNote(c.today).text.trim() ? ' data-filled aria-label="Заметки, есть запись за сегодня"' : ''}>${icon('pen')}Заметки</button>
           <a class="today-stat" href="#/today/stats" data-act="todayStatsOpen" aria-controls="today-stats" aria-expanded="${showStats}" title="Уровень, опыт за сегодня и серия главного дела">
-            <span>${icon('tree')}<b data-today-level>${c.level}</b> ур.</span><span><b data-today-xp>${r.xp > 0 ? '+' : ''}${r.xp || 0}</b> XP</span>
+            <span><b data-today-level>${c.level}</b> ур.</span><span><b data-today-xp>${r.xp > 0 ? '+' : ''}${r.xp || 0}</b> XP</span>
             <span data-main-task-streak>${mainTaskStreakText(c.today)}</span>
           </a>
         </div>

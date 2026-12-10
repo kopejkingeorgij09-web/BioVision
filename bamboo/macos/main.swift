@@ -141,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         workspaceEvents.addObserver(self, selector:#selector(clockDidWake(_:)), name:NSWorkspace.didWakeNotification, object:nil)
         window = NSWindow(contentRect: NSRect(x:0,y:0,width:1180,height:820), styleMask:[.titled,.closable,.miniaturizable,.resizable], backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false
+        applyTheme(selfTest ? "light" : UserDefaults.standard.string(forKey:"webTheme") ?? "light", persist:false)
         window.title = appName; window.minSize = NSSize(width:420,height:600); window.contentView = web; window.center(); window.makeKeyAndOrderFront(nil)
         let menu=NSMenu(),app=NSMenu(title:appName),item=NSMenuItem(title:appName,action:nil,keyEquivalent:"");item.submenu=app;menu.addItem(item)
         app.addItem(withTitle:"Настройки…",action:#selector(settings),keyEquivalent:",").target=self
@@ -243,8 +244,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 guard case .success(let value) = result, value as? Bool == true else {
                     fputs("FAIL: Mac legacy history/navigation/update bridge \(result)\n",stderr);exit(1)
                 }
-                self.testCalendarLayout()
+                self.testTheme("dark",appearance:.darkAqua) {
+                    self.testTheme("light",appearance:.aqua) {
+                        print("PASS: WebView theme reaches the native window")
+                        self.testCalendarLayout()
+                    }
+                }
             }
+        }
+    }
+    private func testTheme(_ theme:String, appearance:NSAppearance.Name, finish:@escaping ()->Void) {
+        web.evaluateJavaScript("window.ZovTheme.set('\(theme)');window.ZovTheme.current()") { result,error in
+            guard result as? String == theme else {
+                fputs("FAIL: applying theme \(theme) in WebView \(String(describing:error))\n",stderr)
+                exit(1)
+            }
+            self.waitForTheme(appearance,remaining:30,finish:finish)
+        }
+    }
+    private func waitForTheme(_ appearance:NSAppearance.Name, remaining:Int, finish:@escaping ()->Void) {
+        if window.appearance?.name == appearance {finish();return}
+        guard remaining > 0 else {
+            fputs("FAIL: native window did not change appearance\n",stderr)
+            exit(1)
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.1) {
+            self.waitForTheme(appearance,remaining:remaining-1,finish:finish)
         }
     }
     private func testCalendarLayout() {
@@ -496,12 +521,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
+    private func applyTheme(_ theme:String, persist:Bool) {
+        guard theme == "light" || theme == "dark" else { return }
+        let dark = theme == "dark"
+        let shade:CGFloat = 8.0 / 255.0
+        let color = dark ? NSColor(srgbRed:shade,green:shade,blue:shade,alpha:1) : .white
+        window.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
+        window.backgroundColor = color
+        web.underPageBackgroundColor = color
+        if persist && !ProcessInfo.processInfo.arguments.contains("--self-test") {
+            UserDefaults.standard.set(theme,forKey:"webTheme")
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         let origin=message.frameInfo.securityOrigin
         guard message.frameInfo.isMainFrame, origin.host=="127.0.0.1", origin.port == Int(server.port),
               let raw=message.body as? String, raw.utf8.count<=1_005_000 else {return}
         guard let bytes=raw.data(using:.utf8),let data=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any] else {return}
         switch data["op"] as? String {
+        case "theme":
+            if let theme=data["theme"] as? String {applyTheme(theme,persist:true)}
         case "openLocalPDF":
             if let url=data["url"] as? String {openLocalPDF(url)}
         case "openPDFAttachment":

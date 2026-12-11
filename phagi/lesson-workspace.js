@@ -140,6 +140,6 @@ function lessonHome(todo){
     return `<article class="lesson-card"><button class="back" data-act="occ" data-k="ev" data-id="${esc(ev.id)}" data-occ="${esc(day)}"><strong>${esc(ev.title)}</strong> · ${fmtDay(occurrenceDay(ev,day))}</button>${pillsHTML(evFiles(ev,day))}${bundleStatus(tasks,uid)?`<p class="small muted" data-homework-bundle>${bundleStatus(tasks,uid)}</p>`:''}${tasks.sort((a,b)=>(a.due||'9').localeCompare(b.due||'9')).map(row).join('')}</article>`;
   }
   const others=todo.filter(t=>!grouped.has(t.id));
-  return `<h2>Мои уроки</h2>${all.slice(0,3).map(card).join('')}${all.length>3?`<details><summary>Другие уроки · ${all.length-3}</summary>${all.slice(3).map(card).join('')}</details>`:''}
-    ${others.length?`<h3>Другие задания</h3>${others.map(t=>taskRow(t)).join('')}`:''}${!all.length&&!others.length?'<p class="muted">Здесь появятся материалы и задания к урокам.</p>':''}`;
+  return `<h2>${!all.length&&others.length?'К сдаче':'Мои уроки'}</h2>${all.slice(0,3).map(card).join('')}${all.length>3?`<details><summary>Другие уроки · ${all.length-3}</summary>${all.slice(3).map(card).join('')}</details>`:''}
+    ${others.length?`${all.length?'<h3>Другие задания</h3>':''}<div class="list">${others.map(t=>taskRow(t)).join('')}</div>`:''}${!all.length&&!others.length?'<p class="muted">Здесь появятся материалы и задания к урокам.</p>':''}`;
 }

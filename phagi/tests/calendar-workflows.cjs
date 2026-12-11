@@ -146,7 +146,12 @@ async function openSession(browser, data, {teacher, width, dark}) {
   await page.goto(site,{waitUntil:'domcontentloaded'});
   const ready = () => page.waitForFunction(({teacher,one})=>typeof S!=='undefined' && T()===teacher && (teacher||S.joined)
     && S.events.some(e=>e.id===one),{teacher,one});
-  const go = view => page.locator(`#nav [data-v="${view}"]`).click();
+  const go = async view => {
+    const item = page.locator(`#nav [data-v="${view}"]`);
+    await item.waitFor({state:'attached'});
+    if (!(await item.isVisible())) await page.locator('#more-toggle').click();
+    await item.click();
+  };
   const event = (id,date) => page.locator(`.calendar-entry[data-act="occ"][data-id="${id}"][data-d="${date}"]`);
   const cell = date => page.locator(`.calendar-day[data-calendar-date="${date}"] .calendar-number`);
   const close = () => page.locator('#dlg [data-dact="close"]').click();

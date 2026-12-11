@@ -79,6 +79,8 @@ const nav = async (page, view) => {
   const item = page.locator(`#nav [data-v="${view}"]`);
   const back = page.locator('#main .back[data-act=go][data-v=tasks]').first();
   if (!(await item.isVisible()) && await back.isVisible()) await back.click();
+  await item.waitFor({state:'attached'});
+  if (!(await item.isVisible())) await page.locator('#more-toggle').click();
   await item.click();
 };
 async function openTask(page, id) {

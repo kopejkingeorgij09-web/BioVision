@@ -2,31 +2,28 @@
 <html lang="ru">
 <head>
 <script src="phage-mascot.js?v=2"></script>
-<script src="companion.js?v=4"></script>
-<script src="cloud.js?v=20"></script>
+<script src="companion.js?v=5"></script>
+<script src="cloud.js?v=21"></script>
 <script src="calendar-move.js?v=3"></script>
 <script src="forest/progress.js?v=2"></script>
 <script src="forest/vector-trees.js?v=1"></script>
 <script src="forest/vector-grove.js?v=1"></script>
 <script src="forest/scene.js?v=3"></script>
 <link rel="stylesheet" href="forest/forest.css?v=3">
-<script src="lesson-workspace.js?v=3"></script>
+<script src="lesson-workspace.js?v=4"></script>
 <script src="prepare-lesson.js?v=3"></script>
 <link rel="stylesheet" href="lesson-workspace.css?v=1">
 <script src="lesson-files.js?v=2"></script>
 <meta charset="utf-8">
-<meta name="ph-ver" content="2026-12-03-vector-forest">
+<meta name="ph-ver" content="2026-12-11-atlas">
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Фаги естественных наук</title>
-<link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=2"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="art/mark.svg"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="art/mark-180.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
 <style>
 :root{
-  --bg:#F1F6F2;--card:#FFFFFF;--ink:#0E4A38;--text:#16231E;--muted:#58695F;--line:#D2E1D7;--soft:#E7F0EA;
-  --accent:#C2366B;--bio:#2F8A3B;--chem:#B5701A;--math:#5B3FA8;--phys:#1F6FA8;--eng:#0E8A8F;--other:#6B7A73;--focus:#2C7BE5;
+  --bg:#F4F7F7;--card:#FFFFFF;--ink:#095F60;--text:#16231E;--muted:#58695F;--line:#D2E1D7;--soft:#E7F0EA;
+  --accent:#BB4455;--bio:#2F8A3B;--chem:#B5701A;--math:#5B3FA8;--phys:#1F6FA8;--eng:#0E8A8F;--other:#6B7A73;--focus:#2C7BE5;
 
   --r-c:#3F78AD;--r-r:#D06F0A;--r-s:#0E8FA8;--r-e:#8E3FC8;--r-l:#B08000;
   --agar1:#FBF3D2;--agar2:#EEDDA4;--agar3:#D9C27E;--rim:#C9D8CF;--sporec:#B08A3A;
@@ -1025,8 +1022,8 @@ nav:empty{display:none}
 .sum-ls{display:flex;flex-wrap:wrap;gap:6px}.sum-l{font:inherit;font-size:13.5px;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:6px 10px;cursor:pointer}
 .sum-l:hover{border-color:var(--ink)}.sum-l small{color:var(--muted)}.sum-w{font-size:13.5px;padding:6px 10px;border-radius:10px;background:var(--soft)}
 .sum-t .sum-l{margin-right:8px}.sum-t{padding:10px 0;border-top:1px solid var(--line)}.sum-t:first-of-type{border-top:0}.sum-t p{margin:6px 0 0}
-#ph-upd{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:9998;background:var(--ink,#0E4A38);color:#fff;padding:10px 12px 10px 16px;border-radius:14px;box-shadow:0 10px 30px -10px rgba(0,0,0,.5);font-size:14.5px;display:flex;gap:10px;align-items:center;max-width:calc(100vw - 24px)}
-#ph-upd button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:6px 12px;background:#fff;color:var(--ink,#0E4A38);cursor:pointer}
+#ph-upd{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:9998;background:var(--ink,#095F60);color:#fff;padding:10px 12px 10px 16px;border-radius:14px;box-shadow:0 10px 30px -10px rgba(0,0,0,.5);font-size:14.5px;display:flex;gap:10px;align-items:center;max-width:calc(100vw - 24px)}
+#ph-upd button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:6px 12px;background:#fff;color:var(--ink,#095F60);cursor:pointer}
 .srbtn{all:unset;box-sizing:border-box;flex:none;cursor:pointer;display:flex;align-items:center;gap:9px;height:40px;padding:0 8px 0 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:14px;min-width:230px;transition:border-color .15s,color .15s}
 .srbtn:hover{border-color:var(--ink);color:var(--text)}
 .srbtn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
@@ -1145,13 +1142,6 @@ body.bvon .top,body.bvon .wrap{max-width:min(1680px,100%)}
 body.bvfull .top,body.bvfull #nav,body.bvfull .bv-room-head{display:none}
 body.bvfull .wrap{grid-template-columns:minmax(0,1fr);max-width:none;padding-top:6px;padding-bottom:24px}
 body.bvfull #bvhost{grid-column:1}
-/* карточка Биовиза на главной */
-.bvcard{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;margin-top:16px;background:linear-gradient(120deg,color-mix(in srgb,var(--bio) 12%,var(--card)),var(--card) 60%)}
-.bvcard .bvi{width:58px;height:58px;border-radius:16px;display:grid;place-items:center;background:color-mix(in srgb,var(--bio) 18%,var(--card));color:var(--ink)}
-.bvcard .bvi svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.bvcard h2{margin:0 0 4px}.bvcard p{margin:0 0 12px}
-.bvcard .row{gap:8px}
-@media(max-width:600px){.bvcard{grid-template-columns:minmax(0,1fr)}.bvcard .bvi{display:none}}
 #bvhost[hidden]{display:none!important}
 /* ошибки из Биовиза в «Журнале» */
 .bvpl{margin:8px 0 0;padding-left:22px}.bvpl li{margin:0 0 10px;font-size:14px;line-height:1.45}.bvpl li span{display:block}
@@ -1186,26 +1176,7 @@ body.bvfull #bvhost{grid-column:1}
 .btn:active{transform:translateY(1px)}
 .btn:not(.ghost):not(.danger):not(.sm){box-shadow:0 8px 16px -12px color-mix(in srgb,var(--ink) 90%,transparent)}
 nav button{transition:background .15s,color .15s}
-.hero{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center;padding:22px 26px;margin:4px 0 18px;border-radius:22px;border:1px solid color-mix(in srgb,var(--bio) 22%,var(--line));
-  background:radial-gradient(110% 150% at 100% 0%,color-mix(in srgb,var(--accent) 11%,transparent),transparent 58%),linear-gradient(135deg,color-mix(in srgb,var(--bio) 15%,var(--card)),var(--card) 72%);box-shadow:var(--sh1)}
-.hero>*{position:relative;z-index:1;min-width:0}
-.hero .hk{font:700 11px var(--d);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
-.hero h1{font:700 28px/1.15 var(--d);color:var(--ink);letter-spacing:-.4px;margin:4px 0 6px}
-.hero p{margin:0 0 14px;color:var(--muted);font-size:15px;max-width:60ch}
-.hchips{display:flex;flex-wrap:wrap;gap:8px}
-.hchip{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:14px;font-weight:600;color:var(--text);transition:border-color .15s,transform .15s,box-shadow .15s}
-.hchip:hover{border-color:var(--c,var(--ink));transform:translateY(-1px);box-shadow:var(--sh1)}
-.hchip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.hchip b{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 8px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--ink)) 16%,var(--card));color:var(--c,var(--ink));font:700 13px var(--d)}
-.hchip.zero b{background:var(--soft);color:var(--muted)}
-.hdate{display:flex;flex-direction:column;align-items:center;justify-content:center;width:104px;height:104px;border-radius:26px;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh1)}
-.hdate b{font:700 38px/1 var(--d);color:var(--ink)}
-.hdate span{font-size:12px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.08em;margin-top:4px}
-.hacts{display:flex;flex-direction:column;gap:8px;align-items:stretch}
 @media(max-width:600px){
-  .hero{grid-template-columns:minmax(0,1fr);padding:18px 16px;border-radius:18px;gap:14px}
-  .hero h1{font-size:23px}.hero p{font-size:14px;margin-bottom:12px}
-  .hdate{display:none}.hacts{flex-direction:row;flex-wrap:wrap}.hacts .btn{flex:1 1 auto;text-align:center}
   .item.trow{flex-wrap:wrap;row-gap:8px}.item.trow>.grow{flex:1 1 100%}
   .top .logo b{font-size:15px;line-height:1.15}.top .logo span{display:none}
   #who{display:none}
@@ -1343,34 +1314,33 @@ nav button{transition:background .15s,color .15s}
   .tk-row{grid-template-columns:40px 1fr}.tk-state{grid-column:2;justify-items:start;grid-auto-flow:column;justify-content:start;align-items:center;gap:8px}}
 </style>
 <link rel="stylesheet" href="academic.css?v=3">
-<link rel="stylesheet" href="bioviz/library.css?v=2">
+
 <link rel="stylesheet" href="learning-lab.css?v=2">
 <link rel="stylesheet" href="tracker.css?v=1">
 <link rel="stylesheet" href="month-calendar.css?v=5">
 <link rel="stylesheet" href="phage-mascot.css?v=2">
-<link rel="stylesheet" href="companion.css?v=4">
+<link rel="stylesheet" href="companion.css?v=5">
+<link rel="stylesheet" href="campus.css?v=1">
+<link rel="stylesheet" href="bioviz/atlas.css?v=1">
 </head>
 <body>
 <header class="top">
   <div class="logo">
     <button id="phage-brand" type="button" aria-label="Бактериофаг, открыть напоминания" aria-controls="phage-panel" aria-expanded="false"></button>
-    <div><b>Фаги естественных наук</b><span>биология, химия, математика</span></div>
+    <button class="brand-home" data-act="go" data-v="home">Фаги естественных наук</button>
   </div>
   <div class="top-r"><button id="srbtn" class="srbtn" type="button" hidden aria-label="Поиск" aria-keyshortcuts="Control+K"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span>Поиск</span><kbd>Ctrl K</kbd></button><button id="thbtn" class="thbtn" type="button" aria-label="Тема оформления" title="Тема оформления" aria-haspopup="true" aria-expanded="false" aria-controls="thmenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.4-1.3-1.7-1.3-3 0-1.1.9-2 2-2h2.1A4.2 4.2 0 0 0 21 9.8C21 6 17 3 12 3z"/><circle cx="7.6" cy="11.4" r="1.1"/><circle cx="10.4" cy="7.4" r="1.1"/><circle cx="15.2" cy="7.6" r="1.1"/></svg></button><div id="rolesw" class="rolesw" role="group" aria-label="Режим" hidden><button type="button" data-role="teacher">Учитель</button><button type="button" data-role="student">Ученик</button></div><div id="who"></div></div>
 </header>
-<div class="wrap"><nav id="nav" aria-label="Разделы"></nav><main id="main"></main><section id="bv-room" hidden aria-label="Биовиз"><header class="bv-room-head"><h1>Биовиз</h1>
-<div role="navigation" class="bv-shelf-nav" aria-label="Разделы Биовиза"><a data-bio="library" href="?bio=library">Книги</a><a data-bio="viz" href="?bio=viz">Визуализации</a><a data-bio="quiz" href="?bio=quiz">Банк задач</a></div></header>
-<section id="bv-shelf" hidden aria-labelledby="bv-library-title">
-<div class="bv-shelf-interior"><div class="bv-shelf-heading"><h2 id="bv-library-title">Учебники</h2><label class="bv-find" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg><input type="search" aria-label="Найти тему в книгах" placeholder="Найти тему в книгах" autocomplete="off"></label></div>
-<span class="bv-find-status" aria-live="polite" style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden"></span><div class="bv-results" hidden></div>
-<div class="bv-books"><article class="bv-book" data-book="replication"><div class="bv-book-entry"><a href="?bio=replication" class="bv-jacket" data-art="replication" tabindex="-1" aria-hidden="true"><img src="bioviz/replication/media/cover.webp" width="760" height="560" alt="" loading="lazy"></a><div><div class="bv-book-kind">Молекулярная биология</div><h2><a href="?bio=replication">Репликация ДНК</a></h2><p>Как начинается синтез ДНК, что происходит на каждой стороне вилки и как расходятся дочерние молекулы.</p><div class="bv-book-actions"><a class="bv-read-link" href="?bio=replication">Читать →</a><button type="button" class="bv-contents-toggle" hidden aria-expanded="false" aria-controls="bv-topics-replication">Оглавление</button></div><p class="bv-resume-label" hidden></p></div></div><div class="bv-topics" id="bv-topics-replication" hidden></div></article><article class="bv-book" data-book="repair"><div class="bv-book-entry"><a href="?bio=repair" class="bv-jacket" data-art="repair" tabindex="-1" aria-hidden="true"><img src="bioviz/repair/fig/muts.png" width="760" height="560" alt="" loading="lazy"></a><div><div class="bv-book-kind">Молекулярная биология</div><h2><a href="?bio=repair">Точность репликации и репарация ДНК</a></h2><p>Как полимераза исправляет ошибку, как клетка выбирает цепь для репарации и что происходит с повреждённой ДНК.</p><div class="bv-book-actions"><a class="bv-read-link" href="?bio=repair">Читать →</a><button type="button" class="bv-contents-toggle" hidden aria-expanded="false" aria-controls="bv-topics-repair">Оглавление</button></div><p class="bv-resume-label" hidden></p></div></div><div class="bv-topics" id="bv-topics-repair" hidden></div></article><article class="bv-book" data-book="microbiology"><div class="bv-book-entry"><a href="?bio=microbiology" class="bv-jacket" data-art="microbiology" tabindex="-1" aria-hidden="true"><img src="bioviz/microbiology/media/mb-ecoli-sem.jpg" width="600" height="405" alt="" loading="lazy"></a><div><div class="bv-book-kind">Микробиология</div><h2><a href="?bio=microbiology">Бактериальная клетка</a></h2><p>Строение, обмен веществ, рост и генетика бактерий. Схемы и микрофотографии сопровождают объяснение механизмов.</p><div class="bv-book-actions"><a class="bv-read-link" href="?bio=microbiology">Читать →</a><button type="button" class="bv-contents-toggle" hidden aria-expanded="false" aria-controls="bv-topics-microbiology">Оглавление</button></div><p class="bv-resume-label" hidden></p></div></div><div class="bv-topics" id="bv-topics-microbiology" hidden></div></article></div></div></section>
-<div id="bv-work" hidden><div id="bvhost" hidden></div></div><div id="bv-reading" hidden></div></section></div>
+<div class="wrap"><nav id="nav" aria-label="Разделы"></nav><main id="main"></main><section id="bv-room" hidden aria-label="Атлас">
+<header class="bv-room-head"><h1>Атлас</h1>
+<div role="navigation" class="atlas-tabs" aria-label="Разделы атласа"><a data-bio="viz" href="?bio=viz">Визуализации</a><a data-bio="quiz" href="?bio=quiz">Банк задач</a></div></header>
+<div id="atlas"></div>
+<div id="bv-work" hidden><div id="bvhost" hidden></div></div></section></div>
 <dialog id="dlg"><div id="dlgbox"></div></dialog>
 <dialog id="lab" aria-label="Лаборатория"><div class="vw-h lab-h"><span id="labtabs" class="grow"></span><button class="btn ghost sm" data-lab="close">Закрыть</button></div><div id="labbody"></div></dialog>
 <dialog id="an" aria-label="Пометки на фото"><div class="vw-h an-h"><span class="an-tools"><button class="sw on" data-an="c" data-c="#E0245E" style="--sw:#E0245E" aria-label="Красный"></button><button class="sw" data-an="c" data-c="#1E9E4A" style="--sw:#1E9E4A" aria-label="Зелёный"></button><button class="sw" data-an="c" data-c="#2C6BE5" style="--sw:#2C6BE5" aria-label="Синий"></button><span class="sep"></span><button class="icon on" data-an="w" data-w="3" aria-label="Тонкая линия"><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="2.2" fill="currentColor"/></svg></button><button class="icon" data-an="w" data-w="8" aria-label="Толстая линия"><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="5.5" fill="currentColor"/></svg></button><span class="sep"></span><button class="icon" data-an="undo" aria-label="Отменить">↶</button><button class="btn ghost sm" data-an="clear">Стереть всё</button></span><span class="grow"></span><button class="btn ghost sm" data-an="close">Закрыть</button><button class="btn sm" data-an="save">Сохранить</button></div><div id="anbody"></div></dialog>
 <dialog id="vw" aria-label="Просмотр файла"><div class="vw-h"><b id="vwname" class="grow"></b><button class="icon" data-vw="out" aria-label="Уменьшить">−</button><button class="icon" data-vw="in" aria-label="Увеличить">+</button><button class="btn ghost sm" data-vw="dl" id="vwdl" hidden>Скачать</button><button class="btn sm" data-vw="close">Закрыть</button></div><div id="vwbody"></div></dialog>
-<dialog id="sr" aria-label="Поиск"><div class="sr-h"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="srq" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Карточки, задания, файлы, занятия…" aria-label="Что найти"><button class="sr-x" data-sr="clear" aria-label="Стереть" hidden>×</button><button class="btn ghost sm" data-sr="close">Закрыть</button></div><div id="srbody"></div></dialog>
-<button id="phage-fab" type="button" hidden aria-label="Напоминания бактериофага" aria-controls="phage-panel" aria-expanded="false"></button>
+<dialog id="sr" aria-label="Поиск"><div class="sr-h"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="srq" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Модели, задания, карточки, файлы…" aria-label="Что найти"><button class="sr-x" data-sr="clear" aria-label="Стереть" hidden>×</button><button class="btn ghost sm" data-sr="close">Закрыть</button></div><div id="srbody"></div></dialog>
 <section id="phage-panel" hidden aria-label="Напоминания бактериофага">
   <button id="phage-portrait" class="phage-portrait" type="button" aria-label="Свернуть напоминания" aria-controls="phage-note" aria-expanded="false">
     <span class="phage-wake" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -1384,7 +1354,13 @@ nav button{transition:background .15s,color .15s}
   <button type="button" data-act="go" data-v="forest" aria-label="Мой лес"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4c-8 0-14 4-14 10a5 5 0 0 0 5 5c6 0 10-6 9-15ZM4 21c3-5 7-9 12-12"/></svg><b>…</b></button>
 </div>
 <button id="totop" type="button" hidden aria-label="Наверх" title="Наверх"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
-<script src="bioviz/classroom.js?v=2"></script>
+<script src="bioviz/genome.js?v=1"></script>
+<script src="bioviz/cell.js?v=1"></script>
+<script src="bioviz/physiology.js?v=1"></script>
+<script src="bioviz/atlas.js?v=1"></script>
+<script src="bioviz/classroom.js?v=3"></script>
+<script src="theory.js?v=1"></script>
+<script src="campus.js?v=1"></script>
 <script>
 /* ---------- helpers ---------- */
 const $=s=>document.querySelector(s);
@@ -1954,18 +1930,21 @@ const IC={sum:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   file:'<path d="M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.7a1.7 1.7 0 0 1-2.4-2.4L15 7.6"/>',
   post:'<path d="M3.5 10v4a1 1 0 0 0 1 1h2l5 4V5l-5 4h-2a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   person:'<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/>'};
-IC.forest=PhagiForest.TREES;
+IC.forest=PhagiForest.TREES;IC.theory=IC.mat;
 IC.marks=IC.journal;
 IC.bio='<path d="M9.5 3h5M10.5 3v6.2L5 18.4A1.8 1.8 0 0 0 6.6 21h10.8a1.8 1.8 0 0 0 1.6-2.6l-5.5-9.2V3"/><path d="M7.6 15h8.8"/>';
 function navHTML(){
   if(!['teacher','student'].includes(S.mode)||(S.mode==='student'&&!S.joined))return'';
   const dueCards=T()?0:myDecks().reduce((s,d)=>{const st=deckStats(d,(S.srs[meId()]||{})[d.id]);return s+st.due+st.newToday},0);
   const items=T()
-    ?[['home','Главная',pending().length],['sum','Сводка',sumAlerts()],['cal','Расписание'],['track','Трекер'],['tasks','Задания'],['cards','Карточки'],['bio','Биовиз'],['journal','Журнал'],['people','Ученицы']]
-    :[['home','Главная'],['cal','Расписание'],['track','Трекер',tkLate(meId())],['tasks','Задания',myTasks().filter(t=>actionNeeded(status(t,meId()).k)).length],['cards','Карточки',dueCards],...(forestOn()?[['forest','Лес']]:[]),['bio','Биовиз'],['marks','Журнал',errPile(meId()).length+bvPile(meId()).length]];
+    ?[['home','Главная',pending().length],['sum','Сводка',sumAlerts()],['cal','Расписание'],['track','Трекер'],['tasks','Задания'],['cards','Карточки'],['bio','Атлас'],['theory','Теория PDF'],['journal','Журнал'],['people','Ученицы']]
+    :[['home','Главная'],['cal','Расписание'],['track','Трекер',tkLate(meId())],['tasks','Задания',myTasks().filter(t=>actionNeeded(status(t,meId()).k)).length],['cards','Карточки',dueCards],...(forestOn()?[['forest','Лес']]:[]),['bio','Атлас'],['theory','Теория PDF'],['marks','Журнал',errPile(meId()).length+bvPile(meId()).length]];
   const cur=S.view==='task'?'tasks':['deck','review','stview'].includes(S.view)?'cards':S.view==='fix'?'marks':S.view;
   const kb=/Mac|iPhone|iPad/.test(navigator.platform||'')?'⌥':'Alt+';
-  return items.map(([v,l,n],i)=>`<button data-act="go" data-v="${v}" aria-current="${cur===v}" aria-label="${l}${n?`, ${n}`:''}" title="${l}${i<9?` (${kb}${i+1})`:''}"><span class="ni" aria-hidden="true"><svg viewBox="0 0 24 24">${IC[v]}</svg></span><span class="nl">${l}</span>${n?`<span class="badge">${n}</span>`:''}</button>`).join('');
+  return campusMenu(items,cur,kb);
+}
+function campusNavItem([v,l,n],i,cur,kb){
+  return `<button data-act="go" data-v="${v}" aria-current="${cur===v}" aria-label="${l}${n?`, ${n}`:''}" title="${l}${i<9?` (${kb}${i+1})`:''}"><span class="ni" aria-hidden="true"><svg viewBox="0 0 24 24">${IC[v]}</svg></span><span class="nl">${l}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;
 }
 
 function forestDue(t){
@@ -2010,44 +1989,36 @@ function agendaList(list,empty){
 
 /* приветствие на главной: время суток, дата и сводка с переходами в разделы */
 function heroGreet(){const h=new Date().getHours();return h<5?'Доброй ночи':h<12?'Доброе утро':h<18?'Добрый день':'Добрый вечер'}
-function heroChip(n,label,view,c){return `<button class="hchip${n?'':' zero'}" data-act="go" data-v="${view}" style="--c:${c}"><b>${n}</b>${label}</button>`}
-function heroDate(){const d=new Date();return `<div class="hdate" aria-hidden="true"><b>${d.getDate()}</b><span>${d.toLocaleDateString('ru-RU',{weekday:'short'})}</span></div>`}
 const heroKick=()=>new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
 function homeHTML(){
-  const t0=today(),soon=occs(t0,addDays(t0,6)).filter(o=>o.type!=='due').slice(0,6);
+  const t0=today(),week=occs(t0,addDays(t0,6)).filter(o=>o.type!=='due'),soon=week.slice(0,6);
   if(T()){
     const pend=pending();
     const absent=[];occs(t0,addDays(t0,13)).filter(o=>o.type==='ev').forEach(o=>S.people.forEach(p=>{const r=myRsvp(p.id,o.ev.id,o.key);if(r&&r.st!=='yes')absent.push({o,p,r})}));
-    const actT=S.tasks.filter(t=>t.kind!=='material'&&t.due&&t.due>=t0).length,lessons=soon.filter(o=>o.type==='ev'&&!o.cancel).length;
-    return `<section class="hero"><div><span class="hk">${esc(heroKick())}</span><h1>${heroGreet()}!</h1>
-      <p>${pend.length?`Ждут проверки ${pend.length} ${plural(pend.length,'работа','работы','работ')}.`:'Все сданные работы проверены.'}${lessons?` На неделе ${lessons} ${plural(lessons,'занятие','занятия','занятий')}.`:''}</p>
-      <div class="hchips">${heroChip(pend.length,'на проверку','journal','var(--accent)')}${heroChip(actT,'активных заданий','tasks','var(--bio)')}${heroChip(lessons,'занятий на неделе','cal','var(--phys)')}${heroChip(S.people.length,plural(S.people.length,'ученица','ученицы','учениц'),'people','var(--math)')}</div></div>
-      <div class="hacts"><button class="btn" data-act="newtask">Новое задание</button><button class="btn ghost" data-act="newevent">Новое событие</button><button class="btn ghost" data-act="newdeck">Новая колода</button></div></section>
+    const actT=S.tasks.filter(t=>t.kind!=='material'&&(!t.due||t.due>=t0)).length,lessons=week.filter(o=>o.type==='ev'&&!o.cancel).length;
+    return `${campusHeading(pend.length,actT,lessons)}
     ${pend.length||absent.length?`<section class="sheet"><h2>Требует внимания</h2><div class="list">
       ${pend.map(({t,uid})=>`<button class="item" data-act="openanswer" data-uid="${esc(uid)}" data-id="${t.id}"><span class="grow"><span class="t">${esc(name(uid))}</span> <span class="muted">сдала «${esc(t.title)}»</span></span><span class="st sub">Проверить</span></button>`).join('')}
       ${absent.map(({o,p,r})=>`<button class="item" ${occAttrs(o)}><span class="grow"><span class="t">${esc(p.label)}</span> <span class="muted">${r.st==='no'?'не сможет':'опоздает'}: ${esc(o.ev.title)}, ${fmtDay(o.date)}</span>${r.note?`<br><span class="small">${esc(r.note)}</span>`:''}</span><span class="st late">${RS[r.st]}</span></button>`).join('')}
     </div></section>`:''}
-    <div class="grid2"><section class="sheet"><h2>Ближайшая неделя</h2>${agendaList(soon,'Занятий на неделе нет. Добавьте их в расписание.')}</section>
+    <div class="grid2"><section class="sheet"><div class="campus-row"><h2>Ближайшие занятия</h2><button class="back" data-act="go" data-v="cal">Все →</button></div>${agendaList(soon,'На ближайшие семь дней занятий нет.')}</section>
     <section class="sheet"><h2>Новое объявление</h2>
       <textarea id="post" rows="3" placeholder="Например: переносим занятие на воскресенье">${esc(val('post'))}</textarea>
       <div class="row" style="margin-top:10px"><select id="postto" class="grow" style="width:auto" aria-label="Кому"><option value="">Всем ученицам</option>${S.people.map(p=>`<option value="${p.id}" ${val('postto')===p.id?'selected':''}>Только ${esc(p.label)}</option>`).join('')}</select><button class="btn" data-act="post">Опубликовать</button></div></section></div>
-    <section class="sheet bvcard"><span class="bvi"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.bio}</svg></span><div><h2>Биовиз</h2><p class="muted">Анимации биологических процессов и банк задач: тренажёр, задания ЕГЭ трёх уровней и олимпиадные задачи от школьного до заключительного этапа.</p>
-  <div class="row"><button class="btn" data-act="bvopen" data-m="viz">Визуализации</button><button class="btn ghost" data-act="bvopen" data-m="ege">Задания ЕГЭ</button><button class="btn ghost" data-act="bvopen" data-m="ol">Олимпиады</button></div></div></section>
+    ${campusAtlas()}
     <section class="sheet" style="margin-top:16px"><h2>Объявления</h2>${postsHTML()}</section>`;
   }
   const todo=myTasks().filter(t=>actionNeeded(status(t,meId()).k)).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
   const cards=myDecks().reduce((s,d)=>{const st=deckStats(d,(S.srs[meId()]||{})[d.id]);return s+st.due+st.newToday},0);
   const late=todo.filter(t=>status(t,meId()).k==='late').length,errs=errPile(meId()).length+(typeof bvPile==='function'?bvPile(meId()).length:0);
-  return `<section class="hero"><div><span class="hk">${esc(heroKick())}</span><h1>${heroGreet()}, ${esc(S.myLabel||'')}!</h1>
-    <p>${todo.length?`${late?`Просрочено ${late} ${plural(late,'задание','задания','заданий')}, начни с ${late===1?'него':'них'}.`:`К сдаче ${todo.length} ${plural(todo.length,'задание','задания','заданий')}.`}`:'Все задания сданы.'}${cards?` Карточек на сегодня: ${cards}.`:''}</p>
-    <div class="hchips">${heroChip(todo.length,'к сдаче','tasks',late?'var(--accent)':'var(--bio)')}${heroChip(cards,'карточек сегодня','cards','var(--chem)')}${heroChip(errs,'ошибок разобрать','marks','var(--accent)')}</div></div>${heroDate()}</section>
+  return `${campusHeading(todo.length,cards,errs,late)}
+  ${recentTheory()}
   <div class="grid2">
   <section class="sheet">${lessonHome(todo)}</section>
-  <section class="sheet"><h2>Ближайшие занятия</h2>${agendaList(soon,'На этой неделе занятий нет.')}</section>
+  <section class="sheet"><div class="campus-row"><h2>Ближайшие занятия</h2><button class="back" data-act="go" data-v="cal">Все →</button></div>${agendaList(soon,'На этой неделе занятий нет.')}</section>
   </div>
   <section class="sheet" style="margin-top:16px"><div class="row" style="flex-wrap:wrap">${forestOn()?`<button type="button" class="forest-home-link" data-act="go" data-v="forest" aria-label="Мой лес"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.forest}</svg></button>`:streakHTML(meId(),true)}<div class="grow"><h2 style="margin:0">Карточки на сегодня</h2><p class="muted small" style="margin:4px 0 0">${cards?`${cards} ${plural(cards,'карточка','карточки','карточек')} ждут повторения`:'На сегодня всё повторено'}</p></div>${cards?`<button class="btn" data-act="go" data-v="cards">Повторить</button>`:''}</div></section>
-  <section class="sheet bvcard"><span class="bvi"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.bio}</svg></span><div><h2>Биовиз</h2><p class="muted">Анимации биологических процессов и банк задач: тренажёр, задания ЕГЭ трёх уровней и олимпиадные задачи от школьного до заключительного этапа.</p>
-  <div class="row"><button class="btn" data-act="bvopen" data-m="viz">Визуализации</button><button class="btn ghost" data-act="bvopen" data-m="ege">Задания ЕГЭ</button><button class="btn ghost" data-act="bvopen" data-m="ol">Олимпиады</button></div></div></section>
+  ${campusAtlas()}
   <section class="sheet" style="margin-top:16px"><h2>Объявления</h2>${postsHTML()}</section>`;
 }
 
@@ -2185,7 +2156,7 @@ function tasksHTML() {
   const filtering=S.tSubj||T()&&(student||S.tSt);
   const reset=filtering?`<button class="study-plain" data-act="${T()?'tfreset':'tsubj'}" data-s="">Сбросить</button>`:'';
   const toolbar=controls?`<div class="study-filters">${controls}${reset}</div>`:'';
-  const header=`<header class="study-head"><h1>Задания</h1>${add}</header>`;
+  const header=`<header class="study-head"><h1>Задания</h1><div class="row">${T()?'<button class="btn ghost" data-act="sendpdf">Отправить PDF</button>':''}${add}</div></header>`;
   const deadline=(a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.title.localeCompare(b.title,'ru');
   const recent=(a,b)=>(b.due||b.createdAt||'').localeCompare(a.due||a.createdAt||'');
   const now=today();
@@ -2286,20 +2257,20 @@ function taskHTML(){
   if(!t)return `<button class="back" data-act="go" data-v="tasks">← К заданиям</button><div class="empty">Задание удалено или ещё загружается.</div>`;
   const links=(t.links||[]).filter(okUrl),max=maxOf(t);
   const lessonEv=t.lesson&&visEvents().find(e=>e.id===t.lesson.eventId);
-  let html=`<button class="back" data-act="go" data-v="tasks">← К заданиям</button>
+  let html=`${S.pdfOrigin===t.id&&t.kind==='material'?'<button class="back" data-act="go" data-v="theory">← К теории</button>':'<button class="back" data-act="go" data-v="tasks">← К заданиям</button>'}
   <section class="sheet"><div class="row" style="justify-content:space-between"><span>${subj(t.subject)}${byTag(t)}</span><span class="muted small">${t.kind==='material'?'Материал':(t.kind==='test'?'Тест с автопроверкой, ':'')+(t.kind==='material'?'':(t.due?'срок '+fmtDay(t.due):'без срока'))}${max&&t.kind!=='material'?', максимум '+esc(max)+' б.':''}${t.kind==='test'&&t.time?', на время: '+t.time+' мин':''}</span></div>
   <h1 style="font:700 22px/1.25 var(--d);color:var(--ink);margin:10px 0 12px">${esc(t.due&&t.kind!=='material'?calendarDeadlineTitle(t):t.title)}</h1>
   ${lessonEv?`<p class="small"><button class="back" style="margin:0;color:var(--ink)" data-act="occ" data-k="ev" data-id="${lessonEv.id}" data-occ="${occurrenceKey(lessonEv,t.lesson.date)}">К занятию «${esc(lessonEv.title)}», ${fmtDay(occurrenceDay(lessonEv,occurrenceKey(lessonEv,t.lesson.date)))}</button></p>`:''}
   ${t.body?`<div class="body">${rich(t.body)}</div>`:''}
   ${filesHTML(t.files)}
-  ${links.length?`<div class="links" style="margin-top:12px">${links.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join('')}</div>`:''}
+  ${links.length?`<div class="links" style="margin-top:12px">${links.map(materialLink).join('')}</div>`:''}
   ${canEditTD(t)?`<div class="actions" style="margin-top:16px">${canManageCalendar()&&t.due&&t.kind!=='material'?`<button class="btn ghost sm" data-act="movedeadline" data-id="${esc(t.id)}">Перенести срок</button>`:''}<button class="btn ghost sm" data-act="edittask" data-id="${t.id}">Изменить</button><button class="btn danger sm" data-act="deltask" data-id="${t.id}">Удалить</button></div>`:''}
   </section>`;
   if(ownAsg(t)){
     html+=`<section class="sheet"><h2>Кому задано</h2><p style="margin:0">${toNames(t)}</p><p class="muted small" style="margin:8px 0 0">Ученицы видят задание у себя в «Заданиях» и в расписании. Сданные работы и оценки видит учитель на своей странице.</p></section>`;
     if(t.kind==='test')html+=`<details class="sheet" data-k="pv-${t.id}"><summary style="cursor:pointer;font-weight:600">Ключ теста: правильные ответы (${(t.q||[]).length} ${plural((t.q||[]).length,'вопрос','вопроса','вопросов')})</summary>${testBody(t,(t.q||[]).map(q=>q.t==='text'?q.acc[0]:q.t==='single'?q.ans[0]:q.ans),true,'pv')}</details>`;
     return html}
-  if(t.kind==='material')return html;
+  if(t.kind==='material')return html+(T()?`<section class="sheet"><h2>Получатели</h2>${toNames(t)||'Материал пока никому не отправлен'}</section>`:'');
   if(T()){
     const context=reviewContext(t),to=context?(t.to||[]).filter(uid=>uid===context.uid):t.to||[];
     if(context)html+=`<div class="actions"><button data-act="open" data-id="${esc(t.id)}" class="back">Все ответы по заданию</button><button class="btn ghost sm" data-act="nextanswer">${pending().some(x=>x.uid!==context.uid||x.t.id!==t.id)?'Следующая работа':'К очереди проверки'}</button></div>`;
@@ -2879,12 +2850,12 @@ function bvPile(uid){return Object.entries(S.bverr[uid]||{}).filter(([,v])=>v&&!
 function bvPileHTML(uid,mine){
   const all=Object.values(S.bverr[uid]||{});if(!all.length)return '';
   const pile=bvPile(uid),fixed=all.length-pile.length,by={};pile.forEach(x=>by[x.c]=(by[x.c]||0)+1);
-  const meta=x=>[BVC[x.c]||'Биовиз',(BVL[x.c]||[])[x.lv]||'',x.tries>1?`ошибок: ${x.tries}`:''].filter(Boolean).join(' · ');
-  return `<section class="sheet pile"><h2>${mine?'Ошибки в Биовизе':esc(name(uid))+': ошибки в Биовизе'}${pile.length?`<span class="cnt">${pile.length}</span>`:''}</h2>
+  const meta=x=>[BVC[x.c]||'Атлас',(BVL[x.c]||[])[x.lv]||'',x.tries>1?`ошибок: ${x.tries}`:''].filter(Boolean).join(' · ');
+  return `<section class="sheet pile"><h2>${mine?'Ошибки в атласе':esc(name(uid))+': ошибки в атласе'}${pile.length?`<span class="cnt">${pile.length}</span>`:''}</h2>
   ${pile.length?`<p class="muted small" style="margin:-4px 0 10px">${Object.entries(by).map(([c,n])=>`${BVC[c]||c}: ${n}`).join(' · ')}${fixed?` · исправлено: ${fixed}`:''}</p>
   <details class="ansd" data-k="bvp-${uid}"><summary><span class="ansd-o">Показать задания</span><span class="ansd-c">Скрыть задания</span></summary><ol class="bvpl">${pile.slice(0,60).map(x=>{const q=String(x.q||'');return `<li><span class="muted small">${esc(meta(x))}</span>${esc(q.length>240?q.slice(0,240)+'…':q)}</li>`}).join('')}</ol>${pile.length>60?`<p class="muted small">И ещё ${pile.length-60}.</p>`:''}</details>
-  ${mine?`<p class="muted small" style="margin:10px 0 12px">Задания из тренажёра, ЕГЭ и олимпиад, решённые неверно. Верный ответ убирает задание из стопки.</p><button class="btn" data-act="bvopen" data-m="err">Перерешать в Биовизе</button>`:`<p class="muted small" style="margin:10px 0 0">Ученица перерешивает их в Биовизе, в подборке «Мои ошибки».</p>`}`
-  :`<p class="muted" style="margin:0">${mine?'Все ошибки в Биовизе исправлены.':`Все ошибки исправлены (${fixed}).`}</p>`}</section>`;
+  ${mine?`<p class="muted small" style="margin:10px 0 12px">Задания из тренажёра, ЕГЭ и олимпиад, решённые неверно. Верный ответ убирает задание из стопки.</p><button class="btn" data-act="bvopen" data-m="err">Перерешать в атласе</button>`:`<p class="muted small" style="margin:10px 0 0">Ученица перерешивает их в Биовизе, в подборке «Мои ошибки».</p>`}`
+  :`<p class="muted" style="margin:0">${mine?'Все ошибки в атласе исправлены.':`Все ошибки исправлены (${fixed}).`}</p>`}</section>`;
 }
 function fixedCount(uid){let n=0;S.tasks.forEach(t=>{const s=(S.subs[uid]||{})[t.id],f=(S.fix[uid]||{})[t.id];if(s&&f&&f.at===s.updatedAt)n+=Object.keys(f.done||{}).length});return n}
 function fixHTML(){
@@ -3216,15 +3187,21 @@ function sumHTML(){
     return `<div class="sum-t"><button class="sum-l" data-act="open" data-id="${esc(t.id)}">${esc(t.title||'Тест')}</button><span class="muted small">сдали ${subs.length} из ${(t.to||[]).length}</span>
       ${hard.length?`<p class="small">Трудные: ${hard.slice(0,8).map(x=>`№${x.i+1}${x.q.tag?' ('+esc(x.q.tag)+')':''}`).join(', ')}${hard.length>8?' и ещё '+(hard.length-8):''}. Полный разбор — в тесте.</p>`:'<p class="small muted">Все вопросы решены хотя бы в половине работ.</p>'}</div>`}).join('');
   return `<div class="page-h"><h1>Сводка</h1></div><p class="muted">Кто что сдал, что ждёт проверки и где ошибаются чаще всего. Нажмите на задание, чтобы открыть его.</p>
-    ${S.people.length?cards:'<div class="empty">Учениц пока нет.</div>'}
+    <div class="learner-overview">${S.people.length?cards:'<div class="empty">Учениц пока нет.</div>'}</div>
     ${hardRows?`<section class="sheet"><h2>Трудные вопросы последних тестов</h2>${hardRows}</section>`:''}`}
 function peopleHTML(){
   return `<div class="page-h"><h1>Ученицы</h1></div>
-  ${S.people.length?S.people.map(p=>`<section class="sheet"><div class="row"><label class="grow" style="margin:0">Имя в классе<input id="lbl-${p.id}" value="${esc(val('lbl-'+p.id,p.label))}" maxlength="40"></label>
+  ${S.people.length?S.people.map(p=>`<section class="sheet learner">
+  <header><span class="learner-initial" aria-hidden="true">${esc((p.label||'•')[0])}</span>
+  <div class="grow"><h2>${esc(p.label||'Без имени')}</h2><small class="muted">В классе с ${fmtTime(p.joinedAt)}<span data-prof="${p.id}"></span></small></div>
+  <div class="row"><button class="btn ghost sm" data-act="sendpdf" data-uid="${esc(p.id)}">Отправить PDF</button>
+    <button class="btn sm" data-act="newtask" data-uid="${esc(p.id)}">Задать работу</button></div></header>
+  <details class="study-fold" data-k="permissions-${esc(p.id)}"><summary>Имя и доступ</summary>
+  <div class="row"><label class="grow" style="margin:0">Имя в классе<input id="lbl-${p.id}" value="${esc(val('lbl-'+p.id,p.label))}" maxlength="40"></label>
   <button class="btn ghost sm" data-act="rename" data-uid="${p.id}" style="align-self:end">Сохранить</button><button class="btn danger sm" data-act="remove" data-uid="${p.id}" style="align-self:end">Убрать из класса</button></div>
-  <p class="muted small" style="margin:8px 0 0">В классе с ${fmtTime(p.joinedAt)}<span data-prof="${p.id}"></span></p>
+
   ${S.people.length>1?(()=>{const on=ASG().includes(p.id);return `<div class="row" style="margin-top:10px;gap:6px"><span class="muted small">Может задавать другим задания и карточки:</span><button class="btn ${on?'':'ghost '}sm" data-act="asgr" data-uid="${p.id}" aria-pressed="${on}">${on?'✓ Да':'Нет'}</button></div>`})():''}
-  ${S.people.length>1?`<div class="row" style="margin-top:10px;gap:6px"><span class="muted small">Видит чашку Петри:</span>${S.people.filter(q=>q.id!==p.id).map(q=>{const on=!!(S.peek[p.id]||{})[q.id];return `<button class="btn ${on?'':'ghost '}sm" data-act="peek" data-v="${p.id}" data-s="${q.id}" aria-pressed="${on}">${on?'✓ ':''}${esc(q.label)}</button>`}).join('')}</div>`:''}</section>`).join(''):`<div class="empty" style="margin-bottom:16px">Пока никто не присоединился.</div>`}
+  ${S.people.length>1?`<div class="row" style="margin-top:10px;gap:6px"><span class="muted small">Видит чашку Петри:</span>${S.people.filter(q=>q.id!==p.id).map(q=>{const on=!!(S.peek[p.id]||{})[q.id];return `<button class="btn ${on?'':'ghost '}sm" data-act="peek" data-v="${p.id}" data-s="${q.id}" aria-pressed="${on}">${on?'✓ ':''}${esc(q.label)}</button>`}).join('')}</div>`:''}</details></section>`).join(''):`<div class="empty" style="margin-bottom:16px">Пока никто не присоединился.</div>`}
   <section class="sheet"><h2>Как пригласить ученицу</h2>
   <p>Нажмите «Коды учениц», впишите имя и выдайте код вида FAG-XXXX-XXXX. Отправьте ученице ссылку на платформу и этот код: она введёт его на экране входа.</p>
   <p><button type="button" class="btn sm" onclick="window.PHCLOUD&&PHCLOUD.codes()">Коды учениц</button></p>
@@ -3241,7 +3218,7 @@ function mainHTML(){
     <p class="muted">Напиши, как тебя зовут, чтобы учитель понимал, чья работа.</p>
     <label>Имя<input id="joinname" maxlength="40" value="${esc(val('joinname'))}" autocomplete="given-name"></label>
     <button class="btn" data-act="join">Войти в класс</button></section>`;
-  const html=({home:homeHTML,cal:calHTML,tasks:tasksHTML,task:taskHTML,cards:cardsHTML,deck:deckHTML,review:reviewHTML,forest:forestView,stview:stViewHTML,journal:journalHTML,marks:marksHTML,fix:fixHTML,people:peopleHTML,sum:sumHTML,bio:bioHTML,track:trackHTML}[S.view]||homeHTML)();
+  const html=({home:homeHTML,theory:theoryHTML,cal:calHTML,tasks:tasksHTML,task:taskHTML,cards:cardsHTML,deck:deckHTML,review:reviewHTML,forest:forestView,stview:stViewHTML,journal:journalHTML,marks:marksHTML,fix:fixHTML,people:peopleHTML,sum:sumHTML,bio:bioHTML,track:trackHTML}[S.view]||homeHTML)();
   const c=PHC[S.view];
   return c&&IC[S.view]?html.replace('<div class="page-h"><h1>',`<div class="page-h"><h1><span class="phi" style="--c:${c}" aria-hidden="true"><svg viewBox="0 0 24 24">${IC[S.view]}</svg></span>`):html;
 }
@@ -3281,6 +3258,7 @@ function patchMain(M,html){
 }
 function draw(soft){
   checkLessonRoute();
+  document.body.dataset.view=S.view;
   refreshOccurrenceHomework();
   const a=document.activeElement,aid=a&&a.id;let ss,se;try{ss=a.selectionStart;se=a.selectionEnd}catch{}
   const sy=window.scrollY;
@@ -3298,6 +3276,7 @@ function draw(soft){
   held=false;lastMain=html;dSave(M);
   if(S.view!==lastView){lastView=S.view;M.classList.remove('vin');void M.offsetWidth;M.classList.add('vin');setTimeout(()=>M.classList.remove('vin'),320)}
   patchMain(M,html);
+  if(S.view==="theory")filterTheory();
   PhagiForest.sync?.(M,S.forest,forestRoutes);
   mountQuizNav();
   dRestore(M);
@@ -3487,9 +3466,14 @@ async function dlgFiles_(kind,list){
     const ins=(before&&!before.endsWith('\n')?'\n':'')+'@ _blob/'+added[0].id+'\n';ta.value=before+ins+ta.value.slice(pos);ta.focus();toast('Картинка вставлена после строки с курсором')}
 }
 /* ---------- file viewer ---------- */
-const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';let pdfjsP=null;
+const PDFJS=new URL('../bioviz/vendor/pdfjs/',document.baseURI);
 const loadScript=src=>new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error('script'));document.head.appendChild(sc)});
-function loadPdfjs(){if(!pdfjsP){pdfjsP=loadScript(PDFJS+'pdf.min.js').then(()=>loadScript(PDFJS+'pdf.worker.min.js')).then(()=>{const L=window.pdfjsLib;L.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';return L});pdfjsP.catch(()=>{pdfjsP=null})}return pdfjsP}
+async function loadPdfjs(){
+  if(!Promise.withResolvers)Promise.withResolvers=function(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return{promise,resolve,reject}};
+  const lib=await import(new URL('pdf.mjs',PDFJS).href);
+  lib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.mjs',PDFJS).href;
+  return lib;
+}
 const VW={blob:null,name:'',doc:null,zoom:1,io:null,token:0};
 function vwMsg(t){$('#vwbody').innerHTML=`<p class="msg">${t}</p>`}
 async function openViewer(id,name,type){
@@ -3501,20 +3485,26 @@ async function openViewer(id,name,type){
   const t=(type||blob.type||'').toLowerCase(),isPdf=/pdf/.test(t)||/\.pdf$/i.test(name||'');
   if(/^image\//.test(t)){const u=URL.createObjectURL(blob);$('#vwbody').innerHTML='';const im=new Image();im.src=u;im.alt=VW.name;$('#vwbody').append(im);return}
   if(!isPdf)return vwMsg('Этот файл нельзя показать здесь.'+(S.dl?' Нажмите «Скачать».':''));
-  try{const L=await loadPdfjs();VW.doc=await L.getDocument({data:new Uint8Array(ab.slice(0)),isEvalSupported:false}).promise}
+  try{
+    const L=await loadPdfjs();
+    if(tk!==VW.token)return;
+    const doc=await L.getDocument({data:new Uint8Array(ab),isEvalSupported:false,enableScripting:false,cMapPacked:true,cMapUrl:new URL('cmaps/',PDFJS).href,standardFontDataUrl:new URL('standard_fonts/',PDFJS).href}).promise;
+    if(tk!==VW.token){doc.destroy();return}
+    VW.doc=doc;
+  }
   catch(e){console.warn(e);if(tk===VW.token)vwMsg('Не получилось открыть PDF в просмотрщике.'+(S.dl?' Нажмите «Скачать», файл откроется на устройстве.':''));return}
   if(tk===VW.token)layoutPdf();
 }
 async function layoutPdf(){
   const doc=VW.doc,body=$('#vwbody'),tk=VW.token;if(!doc)return;
   if(VW.io)VW.io.disconnect();body.innerHTML='';
-  const p1=await doc.getPage(1),v1=p1.getViewport({scale:1});
+  const p1=await doc.getPage(1),v1=p1.getViewport({scale:1});if(tk!==VW.token)return;
   const W=Math.min(body.clientWidth-28,900)*VW.zoom,scale=W/v1.width;
   const pages=[];for(let i=1;i<=doc.numPages;i++){const w=document.createElement('div');w.className='pg';w.style.width=Math.round(W)+'px';w.style.height=Math.round(v1.height*scale)+'px';w.dataset.n=i;body.append(w);pages.push(w)}
   VW.io=new IntersectionObserver(es=>es.forEach(async e=>{if(!e.isIntersecting||e.target.dataset.done)return;e.target.dataset.done=1;VW.io.unobserve(e.target);
-    try{const pg=await doc.getPage(Number(e.target.dataset.n));if(tk!==VW.token)return;const vp=pg.getViewport({scale}),dpr=Math.min(window.devicePixelRatio||1,2);
+    try{const pg=await doc.getPage(Number(e.target.dataset.n));if(tk!==VW.token)return;const vp=pg.getViewport({scale:W/pg.getViewport({scale:1}).width}),dpr=Math.min(window.devicePixelRatio||1,2);
       const c=document.createElement('canvas');c.width=Math.floor(vp.width*dpr);c.height=Math.floor(vp.height*dpr);c.style.width=Math.round(vp.width)+'px';c.style.height=Math.round(vp.height)+'px';
-      e.target.style.height='auto';e.target.append(c);await pg.render({canvasContext:c.getContext('2d'),viewport:vp,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null}).promise}catch(x){console.warn(x)}
+      e.target.style.height='auto';e.target.append(c);await pg.render({canvasContext:c.getContext('2d'),viewport:vp,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null}).promise;e.target.dataset.rendered='true'}catch(x){if(tk===VW.token)e.target.textContent='Не удалось показать страницу. Скачай PDF, чтобы открыть его на устройстве.';console.warn(x)}
   }),{root:body,rootMargin:'600px 0px'});
   pages.forEach(p=>VW.io.observe(p));
 }
@@ -3941,7 +3931,7 @@ function askConfirm(msg,ok='Удалить'){return new Promise(res=>{
 })}
 const fv=name=>{const el=$('#dlgbox').querySelector(`[name="${name}"]`);return el?el.value:''};
 const fvAll=name=>[...$('#dlgbox').querySelectorAll(`[name="${name}"]:checked`)].map(x=>x.value);
-const toBox=(sel,label='Кому')=>`<fieldset><legend>${label}</legend>${S.people.length?'<p class="muted small" style="margin:2px 0 6px">Видят только отмеченные. Если никого не отметить, видите только вы.</p>'+S.people.filter(p=>T()||p.id!==meId()).map(p=>`<label class="check"><input type="checkbox" name="to" value="${p.id}" ${sel.has(p.id)?'checked':''}>${esc(p.label)}</label>`).join(''):'<p class="muted small" style="margin:4px 0">Пока никто не присоединился. Потом нажмите «Изменить» и отметьте учениц.</p>'}</fieldset>`;
+const toBox=(sel,label='Кому',required=false)=>`<fieldset><legend>${label}</legend>${S.people.length?(required?'<p class="muted small">Выбери получателей. Файлы учителя доступны участникам класса по ссылке. Не загружай личные документы.</p>':'<p class="muted small" style="margin:2px 0 6px">Видят только отмеченные. Если никого не отметить, видите только вы.</p>')+S.people.filter(p=>T()||p.id!==meId()).map(p=>`<label class="check"><input type="checkbox" name="to" value="${p.id}" ${sel.has(p.id)?'checked':''}>${esc(p.label)}</label>`).join(''):'<p class="muted small" style="margin:4px 0">Пока никто не присоединился. Потом нажмите «Изменить» и отметьте учениц.</p>'}</fieldset>`;
 const dlgErr=m=>{const e=$('#dlgbox .err');if(e)e.textContent=m};
 
 const TEST_HINT=`? Какой органоид синтезирует АТФ?
@@ -4256,6 +4246,7 @@ const actions={
   cardstab:el=>{S.cardsTab=el.dataset.v},
   journaltab:el=>{S.journalTab=el.dataset.v;S.journalPage=0},
   journalpage:el=>{S.journalPage=Number(el.dataset.n)||0},
+  atlasmodel:el=>bvOpen('viz',el.dataset.id),
   bvopen:el=>{BVS.want=el.dataset.m;S.view='bio';window.scrollTo(0,0);bvSync()},
   ai:()=>{aiStart()},aistop:()=>{aiStop()},
   openanswer:el=>openAnswer(el.dataset.id,el.dataset.uid),
@@ -4273,13 +4264,15 @@ const actions={
   },
   go:el=>{
     const view=el.dataset.v;
+    if(view==='bio' && S.view==='bio'){bvOpen('viz');return}
     if(view==='forest'){
       if(!forestOn())return;
       if(S.view==='review')actions.endreview();
     }
     review=null;S.fixTask=null;S.shadHw=null;S.view=view;if(S.view==='fix'){S.fixState=null;S.fixPos=0}if(S.view==='cal')S.calMonth=null;window.scrollTo(0,0)},
-  open:el=>{review=null;S.view='task';S.taskId=el.dataset.id;window.scrollTo(0,0)},
-  newtask:()=>openTaskDialog(null),
+  open:el=>{S.pdfOrigin=S.view==='theory'?el.dataset.id:null;review=null;S.view='task';S.taskId=el.dataset.id;window.scrollTo(0,0)},
+  newtask:el=>openTaskDialog(null,el.dataset.uid?{to:[el.dataset.uid]}:{}),
+  sendpdf:el=>sendTheory(el.dataset.uid),
   edittask:el=>openTaskDialog(S.tasks.find(t=>t.id===el.dataset.id)),
   deltask:async el=>{if(!await askConfirm('Удалить задание? Ученицы перестанут его видеть.'))return;const t=S.tasks.find(x=>x.id===el.dataset.id);await S.db.doc(tColl(t)+'/'+el.dataset.id).delete();S.view='tasks';toast('Задание удалено')},
   post:async()=>{const text=val('post').trim();if(!text)return toast('Напишите текст объявления');
@@ -4521,6 +4514,7 @@ function nextOcc(ev){
 }
 function srItems(){
   const out=[],add=(g,o)=>out.push({g,...o}),okF=f=>f&&safeId(f.id);
+  Atlas.entries.forEach(m=>add('atlas',{k:'bio',c:'var(--bio)',t:m.title,s:m.summary,x:(m.steps||[]).flat().join(' '),m:'Атлас · '+(m.steps?'Пошаговая схема':'Интерактивная модель'),go:{model:m.id}}));
   myDecks().forEach(d=>(d.cards||[]).forEach(c=>add('cards',{k:'cards',c:d.own?'var(--accent)':sc(d.subject),t:c.f,s:c.b,m:d.own?'Мои ошибки':d.title,go:{deck:d.id}})));
   myTasks().forEach(t=>{
     const kl=t.kind==='test'?'Тест':t.kind==='material'?'Материал':'Задание';
@@ -4552,7 +4546,7 @@ function hl(src,ws,max){
   rg.sort((p,q)=>p[0]-q[0]);const m=[];rg.forEach(r=>{const l=m[m.length-1];if(l&&r[0]<=l[1])l[1]=Math.max(l[1],r[1]);else m.push(r.slice())});
   let out=a>0?'…':'',pos=a;m.forEach(([i,j])=>{out+=esc(txt.slice(pos,i))+'<mark>'+esc(txt.slice(i,j))+'</mark>';pos=j});
   return out+esc(txt.slice(pos,b))+(b<txt.length?'…':'')}
-const SR_G=[['cards','Карточки'],['tasks','Задания, тесты и материалы'],['files','Файлы'],['events','Занятия'],['posts','Объявления'],['people','Ученицы']];
+const SR_G=[['atlas','Визуализации'],['cards','Карточки'],['tasks','Задания, тесты и материалы'],['files','Файлы'],['events','Занятия'],['posts','Объявления'],['people','Ученицы']];
 function srRow(it,ws,i){
   const has=v=>v&&ws.some(w=>srNorm(v).includes(w));
   const sub=has(it.s)||!has(it.x)?it.s:it.x;
@@ -4563,7 +4557,7 @@ function srIdle(){
   const rec=srRecent(),g=(k,l,c)=>`<span style="--c:${c}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${l}</span>`;
   return `${rec.length?`<section class="sr-g"><h3 class="sr-gh">Недавние запросы</h3><div class="sr-tips">${rec.map(r=>`<button class="sr-tip" data-sr="rec" data-q="${esc(r)}">${esc(r)}</button>`).join('')}</div></section>`:''}
   <div class="sr-empty"><b>Что найти?</b>Напишите слово или его начало: «митохонд» найдёт и «митохондрия», и «митохондрии».${T()?' Поиск идёт и по вопросам тестов.':''}</div>
-  <div class="sr-hint">${g('cards','Карточки','var(--bio)')}${g('tasks','Задания и тесты','var(--phys)')}${g('file','Файлы и PDF','var(--chem)')}${g('cal','Занятия','var(--math)')}${g('post','Объявления','var(--ink)')}${T()?g('person','Ученицы','var(--accent)'):''}</div>`}
+  <div class="sr-hint">${g('bio','Атлас','var(--ink)')}${g('cards','Карточки','var(--bio)')}${g('tasks','Задания и тесты','var(--phys)')}${g('file','Файлы и PDF','var(--chem)')}${g('cal','Занятия','var(--math)')}${g('post','Объявления','var(--ink)')}${T()?g('person','Ученицы','var(--accent)'):''}</div>`}
 function srRender(){
   const body=$('#srbody'),ws=srNorm(SR.q).split(/\s+/).filter(Boolean);
   $('#sr .sr-x').hidden=!SR.q;SR.list=[];SR.sel=0;
@@ -4579,6 +4573,7 @@ function srMark(scroll){document.querySelectorAll('#srbody .sr-r').forEach((r,i)
 function openSearch(){const d=$('#sr');if(d.open)return;$('#srq').value=SR.q;srRender();d.showModal();$('#srbody').scrollTop=0;setTimeout(()=>{const i=$('#srq');i.focus();i.select()},20)}
 function srGo(it){
   srRemember(SR.q.trim());$('#sr').close();const g=it.go;
+  if(g.model)return bvOpen('viz',g.model);
   if(g.file)return openViewer(g.file.id,g.file.name,g.file.type);
   if(g.ev)return openOcc('ev',g.ev,g.d);
   if(g.mine)return openOcc('mine',g.mine,g.d);
@@ -4615,8 +4610,8 @@ document.addEventListener('focusin',kbSync);document.addEventListener('focusout'
 /* ---------- theme: выбор оформления, remembered per user in this browser; until someone picks, it follows the system ---------- */
 // eff: светлая или тёмная основа темы (от неё зависят тени, Биовиз и правила [data-eff="dark"]); sw: цвета образца в меню
 const THEMES=[
-  {id:'',n:'Как в системе',d:'Светлая днём, тёмная, если так настроено устройство',sw:['#F1F6F2','#0C1512','#2F8A3B','#7FD6A8'],half:1},
-  {id:'light',n:'Светлая',d:'Агар и зелень',eff:'light',sw:['#F1F6F2','#0E4A38','#C2366B']},
+  {id:'',n:'Как в системе',d:'Светлая днём, тёмная, если так настроено устройство',sw:['#F4F7F7','#0C1512','#2F8A3B','#7FD6A8'],half:1},
+  {id:'light',n:'Светлая',d:'Морская волна',eff:'light',sw:['#F4F7F7','#095F60','#BB4455']},
   {id:'dark',n:'Тёмная',d:'Для вечера',eff:'dark',sw:['#0C1512','#7FD6A8','#FF77A6']},
   {id:'chloro',n:'Хлорофилл',d:'Клетки листа с хлоропластами',eff:'light',sw:['#EDF4E0','#2F5D11','#C2541E'],bio:1},
   {id:'reef',n:'Коралловый риф',d:'Морская вода, диатомеи и кораллы',eff:'light',sw:['#E9F5F6','#0B5068','#E8573A'],bio:1},
@@ -4681,15 +4676,15 @@ async function bvLoad(){
     if(!window.THREE)bvScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js').catch(()=>{});
     await bvScript('bioviz/bv.js?v=20261118-replication');
     BVS.st=2;
-    BV.hooks.replication={show(){if(BVHOST.on)bvOpen('replication');}};
+    BV.hooks.replication={show(){if(BVHOST.on)bvOpen('viz','g-fork');}};
     if(!BVHOST.on)BV.pause();else bvWant();
     bvModelTools(root);bvBackfill();
   }catch(e){
-    BVS.st=0;root.innerHTML='<div class="ld"></div>';root.querySelector('.ld').innerHTML='Не получилось загрузить Биовиз. Проверьте интернет. <button>Повторить</button>';
+    BVS.st=0;root.innerHTML='<div class="ld"></div>';root.querySelector('.ld').innerHTML='Не получилось загрузить модель. Проверьте интернет. <button>Повторить</button>';
     root.querySelector('button').onclick=()=>{document.querySelectorAll('script[src^="bioviz/bv.js"]').forEach(x=>x.remove());bvLoad()};
   }
 }
-new MutationObserver(()=>{bvTheme();document.getElementById('bv-reader')?.contentWindow?.PhagiBookSession?.theme();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-eff']});
+new MutationObserver(bvTheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-eff']});
 // ответ в Биовизе: неверный кладём в стопку ошибок ученицы, верный на задание из стопки помечает его исправленным
 function bvErrChanged(){if(BVS.st===2&&window.BV&&BV.tasksSync)BV.tasksSync()}
 function bvAnswer(a){
@@ -4712,8 +4707,7 @@ function bvWant(){
   const m=BVS.pending;BVS.pending=null;
   if(!m||!window.BV)return;
   if(m==='viz'){
-    const last=BV.store.get('lastMod','tour');
-    BV.go(['quiz','replication'].includes(last)?'tour':last);
+    BV.go(Atlas.current()?.id || 'tour');
   }else{
     BV.go('quiz');
     if(m!=='quiz'&&BV.tasksOpen)BV.tasksOpen(m);
@@ -4723,6 +4717,8 @@ function bvWant(){
 function bvFull(on,win){
   const h=$('#bvhost');if(!h)return;const was=document.body.classList.contains('bvfull');
   document.body.classList.toggle('bvfull',on);h.classList.toggle('full',on);
+  const show=$('[data-present]');
+  if(show){show.textContent=on?'Свернуть':'На весь экран';show.setAttribute('aria-pressed',String(on))}
   const button=h.shadowRoot?.querySelector('[data-classroom-full]');
   if(button){button.textContent=on?'Свернуть':'На весь экран';button.setAttribute('aria-pressed',String(on));}
   try{if(on&&!was&&!win&&!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen({navigationUI:'hide'}).catch(()=>{});

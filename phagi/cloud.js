@@ -35,14 +35,6 @@ const ready=(async()=>{const c=getCode();if(!c)return null;
   return me})();
 
 function css(){if(document.getElementById('ph-css'))return;const s=document.createElement('style');s.id='ph-css';s.textContent=`
-#ph-login{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:16px;background:var(--bg,#F1F6F2) var(--hex,none);background-size:42px 75px;font:16px/1.5 var(--f,system-ui,sans-serif);color:var(--text,#16231E)}
-#ph-login form{width:min(100%,380px);background:var(--card,#fff);border:1px solid var(--line,#D2E1D7);border-radius:20px;padding:24px;box-shadow:0 18px 40px -24px rgba(0,0,0,.4)}
-#ph-login h1{font:700 20px/1.2 var(--d,system-ui);color:var(--ink,#0E4A38);margin:0 0 6px}
-#ph-login p{margin:0 0 16px;color:var(--muted,#58695F);font-size:14px}
-#ph-login input{width:100%;box-sizing:border-box;font:600 18px ui-monospace,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line,#D2E1D7);background:var(--bg,#F1F6F2);color:inherit}
-#ph-login input:focus{outline:2px solid var(--focus,#2C7BE5);outline-offset:1px}
-#ph-login button{margin-top:12px;width:100%;padding:12px;border:0;border-radius:12px;background:var(--ink,#0E4A38);color:var(--card,#fff);font:600 16px var(--f,system-ui);cursor:pointer}
-#ph-login .err{color:var(--accent,#C2366B);font-size:14px;min-height:1.4em;margin-top:8px}
 #ph-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 #ph-bar button{font:500 12.5px var(--f,system-ui);padding:5px 10px;border-radius:999px;border:1px solid var(--line,#D2E1D7);background:var(--card,#fff);color:var(--muted,#58695F);cursor:pointer;opacity:.85}
 #ph-bar button:hover{opacity:1;color:var(--text,#16231E)}
@@ -57,9 +49,21 @@ function css(){if(document.getElementById('ph-css'))return;const s=document.crea
 `;document.head.append(s)}
 
 function loginScreen(teach){css();const d=document.createElement('div');d.id='ph-login';
-  d.innerHTML=`<form><div class="phage-welcome" aria-hidden="true">${PhagiMascot.svg({mode:'idle',variant:'portrait'})}</div><h1>Фаги естественных наук</h1><p>${teach?'Введите код учителя, чтобы перейти в режим учителя. Ответы и прогресс ученика сохранены.':'Введите код, который дал учитель. Он выглядит так: FAG-XXXX-XXXX.'}</p>
-  <input id="ph-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FAG-XXXX-XXXX" aria-label="Код входа">
-  <button type="submit">Войти</button><div class="err" role="alert"></div></form>`;
+  d.innerHTML=`<div class="entry">
+  <div class="entry-body">
+    <div class="entry-brand"><img src="art/mark.svg" width="46" height="46" alt="">Фаги естественных наук</div>
+    <form>
+      <h1>${teach?'Вход для учителя':'Вход в класс'}</h1>
+      <p>${teach?'Введи код учителя. Прогресс ученика сохранится.':'Введи свой код доступа, чтобы открыть занятия, задания и атлас.'}</p>
+      <label for="ph-code">Код доступа</label>
+      <input id="ph-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FAG-XXXX-XXXX" aria-describedby="entry-error">
+      <button type="submit">Войти <span aria-hidden="true">→</span></button>
+      <div id="entry-error" class="err" role="alert"></div>
+      ${teach?'':'<details><summary>Где взять код?</summary>Код выдаёт преподаватель. Если ты потерял код, попроси его повторно.</details>'}
+    </form>
+  </div>
+  <div class="entry-art"><div><span>Микробиология</span><strong>Бактериофаг T4</strong></div></div>
+  </div>`;
   document.body.append(d);const f=d.querySelector('form'),inp=d.querySelector('input'),er=d.querySelector('.err');inp.focus();
   f.onsubmit=async e=>{e.preventDefault();const c=inp.value.trim().toUpperCase();if(!c){er.textContent='Введите код.';return}
     er.textContent='Проверяю…';let r;try{r=await rpc('ph_login',{p_code:c})}catch(x){er.textContent='Нет связи с облаком. Проверьте интернет.';return}

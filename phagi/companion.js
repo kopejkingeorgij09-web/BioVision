@@ -48,10 +48,11 @@ function phageMood(a) {
   return a.age >= 7 ? 'urgent' : a.late.length || a.errors || a.soon.length ? 'notice' : 'idle';
 }
 function phageSync() {
-  const fab = document.getElementById('phage-fab');
-  if (!fab) return;
+  const brand=document.getElementById('phage-brand');
   if (!phageReady()) {
-    fab.hidden = true;
+    delete brand.dataset.reminders;
+    phageBadgeKey=null;
+
     if (T() && document.getElementById('phage-panel').dataset.state === 'open') phageRenderPanel(null);
     return;
   }
@@ -61,12 +62,12 @@ function phageSync() {
   const key = [mood,a.count,a.late.length,a.errors,phageReward].join('|');
   if (key !== phageBadgeKey) {
     phageBadgeKey = key;
-    fab.hidden = !phageReward && a.count === 0;
-    fab.dataset.mood = mood;
-    fab.title = phageReward || ('Напоминания · '+a.count);
-    fab.setAttribute('aria-label', 'Бактериофаг. '+fab.title);
-    fab.innerHTML = PhagiMascot.svg({mode:mood,variant:'badge'})+
-      '<span class="phage-count">'+(phageReward?'✦':a.count)+'</span>';
+
+    if(phageReward||a.count)brand.dataset.reminders=phageReward?'✦':String(a.count);
+    else delete brand.dataset.reminders;
+    brand.setAttribute('aria-label','Напоминания · '+a.count);
+    brand.title=phageReward || ("Напоминания · "+a.count);
+
   }
   if (document.getElementById('phage-panel').dataset.state === 'open') phageRenderPanel(a);
 }
@@ -93,7 +94,7 @@ function phageRenderPanel(a) {
   let links = teacher ? action('journal','Открыть журнал',rows.length ? rows.length+' '+plural(rows.length,'работа','работы','работ') : '') :
     tasks.slice(0,4).map(taskRow).join('');
   if (!teacher && a.tests) links += action('fix','Ошибки в тестах',String(a.tests));
-  if (!teacher && a.bio) links += action('bv','Ошибки в Биовизе',String(a.bio));
+  if (!teacher && a.bio) links += action('bv','Ошибки в атласе',String(a.bio));
   if (!teacher && tasks.length > 4) links += action('tasks','Все задания',String(tasks.length));
   const message = !teacher && !tasks.length && !a.count ? 'Ближайших сроков и ошибок для разбора нет.' : '';
   if (figure.dataset.mood !== mood) {
@@ -175,7 +176,7 @@ function phageAnimate(opening, fresh, done) {
 }
 
 function phageSetExpanded(expanded) {
-  for (const id of ['phage-brand','phage-fab','phage-portrait']) {
+  for (const id of ['phage-brand','phage-portrait']) {
     document.getElementById(id).setAttribute('aria-expanded', String(expanded));
   }
   document.getElementById('phage-portrait').setAttribute('aria-label',
@@ -225,8 +226,8 @@ function phageCelebrate(title) {
   document.body.append(host);setTimeout(()=>host.remove(),3600);
 }
 function mountPhage() {
-  const brand=document.getElementById('phage-brand'),fab=document.getElementById('phage-fab'),panel=document.getElementById('phage-panel');
-  brand.innerHTML=PhagiMascot.svg({mode:'idle',variant:'brand'});
+  const brand=document.getElementById('phage-brand'),panel=document.getElementById('phage-panel');
+  brand.innerHTML='<img src="art/mark.svg" width="42" height="42" alt="">';
   const portrait = document.getElementById('phage-portrait');
   const note = document.getElementById('phage-note');
   function toggle(e) {
@@ -235,7 +236,6 @@ function mountPhage() {
     const fresh = panel.hidden;
     if (fresh && phageReward) {
       const title=phageReward;phageReward=null;phageSync();phageCelebrate(title);
-      if(e.currentTarget===fab){if(fab.hidden)brand.focus({preventScroll:true});return;}
     }
     if (e.currentTarget !== portrait) phageOpener = e.currentTarget;
     const agenda = T() ? null : phageAgenda();
@@ -249,7 +249,7 @@ function mountPhage() {
     if (e.detail === 0) note.querySelector('.phage-close').focus({preventScroll:true});
     phageAuto(agenda?.age >= 7 ? 45000 : 25000);
   }
-  for (const button of [brand, fab, portrait]) button.addEventListener('click',toggle);
+  for (const button of [brand, portrait]) button.addEventListener('click',toggle);
   note.addEventListener('click',e=>{
     const b=e.target.closest('[data-phage]');if(!b)return;
     phageHide(b.dataset.phage==='later');

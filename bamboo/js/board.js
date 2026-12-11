@@ -10,6 +10,71 @@ const get = id => B.boardData.get(id);
 const laneLabel = c => icon(c.icon) + '<span>' + c.title + '</span>';
 let historyDate='', historyMonth='';
 
+const noiseLevel = 0.13, noiseFade = 0.08;
+let noiseContext, noiseBuffer, noiseVoice, noiseStarting = false, noiseFadeEnd = 0;
+
+function noiseButtonContent(){
+  return `${icon(noiseVoice ? 'stop' : 'play')} <span>Белый шум</span>`;
+}
+function updateNoiseButton(){
+  const button = B.$('[data-act="boardNoise"]');
+  if (!button) return;
+  button.setAttribute('aria-pressed', String(!!noiseVoice));
+  button.innerHTML = noiseButtonContent();
+}
+
+B.acts.boardNoise = async () => {
+  if (noiseStarting) return;
+  if (noiseVoice){
+    const {source, gain, startedAt} = noiseVoice;
+    const now = noiseContext.currentTime;
+    const currentLevel = noiseLevel * Math.min((now - startedAt) / noiseFade, 1);
+    noiseFadeEnd = now + noiseFade;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(currentLevel, now);
+    gain.gain.linearRampToValueAtTime(0, noiseFadeEnd);
+    source.stop(noiseFadeEnd);
+    noiseVoice = null;
+    updateNoiseButton();
+    return;
+  }
+
+  noiseStarting = true;
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    const context = noiseContext ||= new Audio();
+    await context.resume();
+
+    if (!noiseBuffer){
+      // The audio engine loops independent samples at the device rate, including across the seam.
+      noiseBuffer = context.createBuffer(1, context.sampleRate * 30, context.sampleRate);
+      const samples = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    const source = context.createBufferSource(), gain = context.createGain();
+    source.buffer = noiseBuffer;
+    source.loop = true;
+    source.connect(gain).connect(context.destination);
+    const startedAt = context.currentTime;
+    gain.gain.setValueAtTime(0, startedAt);
+    gain.gain.linearRampToValueAtTime(noiseLevel, startedAt + noiseFade);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (!noiseVoice && !noiseStarting && context.currentTime >= noiseFadeEnd){
+        context.suspend().catch(() => {});
+      }
+    };
+    source.start(startedAt);
+    noiseVoice = {source, gain, startedAt};
+  } catch {
+    B.toast('Не удалось включить белый шум');
+  } finally {
+    noiseStarting = false;
+    updateNoiseButton();
+  }
+};
+
 function move(id,destination){
   const card=get(id);
   if(!card || !lane(destination) || card.lane===destination || !B.boardData.all().some(c=>c.id===id))return;
@@ -88,8 +153,11 @@ function render(){
       ${tab==='live'?`<p>Сегодня · ${B.fmtW(today)}</p>`:''}</div>
       ${tab==='live'?`<div class="bd-actions"><a class="btn" href="#/calendar">${icon('cal')} К календарю</a>
       <button class="btn primary" data-act="boardAdd" data-lane="plan">${icon('plus')} Новое дело</button></div>`:''}</header>
-    <nav class="toggle bd-tabs" aria-label="Доска">${[['live','Дела'],['history','История']].map(([id,title])=>
-      `<a href="#/board${id==='live'?'':'/'+id}" class="${tab===id?'on':''}" ${tab===id?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
+    <div class="bd-toolbar">
+      <nav class="toggle bd-tabs" aria-label="Доска">${[['live','Дела'],['history','История']].map(([id,title])=>
+        `<a href="#/board${id==='live'?'':'/'+id}" class="${tab===id?'on':''}" ${tab===id?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
+      <button type="button" class="btn bd-noise" data-act="boardNoise" aria-pressed="${!!noiseVoice}">${noiseButtonContent()}</button>
+    </div>
     ${tab==='history' ? historyView() : `<div class="bd-grid">${columns.map(c=>{
       const items=cards.filter(item=>item.lane===c.id);
       return `<section class="bd-lane bd-${c.id}" data-board-lane="${c.id}" aria-labelledby="board-${c.id}">

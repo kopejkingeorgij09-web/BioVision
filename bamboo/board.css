@@ -96,7 +96,10 @@
   .bd-nav .bn span { font-size:10px }
 }
 
-.bd-tabs {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;width:fit-content}
+.bd-toolbar {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.bd-tabs {display:flex;flex-wrap:wrap;gap:6px;width:fit-content}
+.bd-noise {min-height:44px}
+.bd-noise[aria-pressed="true"] {background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
 .bd-tabs a {display:inline-flex;align-items:center;min-height:44px;padding:8px 17px;text-decoration:none;color:var(--ink-2);border-radius:8px}
 .bd-tabs .on {background:var(--sheet);color:var(--accent);box-shadow:var(--shadow)}
 
